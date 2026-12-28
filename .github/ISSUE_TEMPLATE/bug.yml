@@ -1,0 +1,19 @@
+name: Bug report
+description: Report a correctness, stability or performance issue.
+title: "[Bug]: "
+body:
+  - type: input
+    attributes:
+      label: Commit and runtime/OS
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Reproduction steps and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true

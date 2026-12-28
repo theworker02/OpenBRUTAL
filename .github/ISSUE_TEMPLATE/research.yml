@@ -1,0 +1,22 @@
+name: Research proposal
+description: Propose a measurable engine or systems research question.
+title: "[Research]: "
+body:
+  - type: textarea
+    attributes:
+      label: Research question
+      description: What technical uncertainty needs resolving?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposed method and references
+      description: Include relevant public specifications and competing approaches.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Acceptance criteria and reproducibility
+      description: Describe the baseline, inputs, hardware, tests and target output.
+    validations:
+      required: true

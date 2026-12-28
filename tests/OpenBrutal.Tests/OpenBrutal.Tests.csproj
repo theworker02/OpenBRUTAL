@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Core/OpenBrutal.Core.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Memory/OpenBrutal.Memory.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Collections/OpenBrutal.Collections.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Interop/OpenBrutal.Interop.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Mathematics/OpenBrutal.Mathematics.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Concurrency/OpenBrutal.Concurrency.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Vulkan/OpenBrutal.Vulkan.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.ECS/OpenBrutal.ECS.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Graphics/OpenBrutal.Graphics.csproj" />
+  </ItemGroup>
+</Project>

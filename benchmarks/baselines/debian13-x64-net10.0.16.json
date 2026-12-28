@@ -1,0 +1,82 @@
+{
+  "runtime": ".NET 10.0.16",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "architecture": "X64",
+  "logicalProcessors": 9,
+  "n": 100000,
+  "trials": 7,
+  "results": [
+    {
+      "name": "managed-list-add-sum",
+      "operations": 100000,
+      "medianMs": 0.4052,
+      "minMs": 0.251,
+      "maxMs": 1.5574,
+      "medianManagedBytes": 400056,
+      "checksum": 4999950000
+    },
+    {
+      "name": "native-vector-add-sum",
+      "operations": 100000,
+      "medianMs": 0.4789,
+      "minMs": 0.297,
+      "maxMs": 0.7983,
+      "medianManagedBytes": 80,
+      "checksum": 4999950000
+    },
+    {
+      "name": "arena-allocate-write",
+      "operations": 100000,
+      "medianMs": 0.8552,
+      "minMs": 0.6488,
+      "maxMs": 1.8554,
+      "medianManagedBytes": 104,
+      "checksum": 4999950000
+    },
+    {
+      "name": "pool-rent-return",
+      "operations": 100000,
+      "medianMs": 3.7639,
+      "minMs": 3.5029,
+      "maxMs": 5.0263,
+      "medianManagedBytes": 3700216,
+      "checksum": 4999950000
+    },
+    {
+      "name": "managed-dictionary",
+      "operations": 100000,
+      "medianMs": 2.2347,
+      "minMs": 1.3165,
+      "maxMs": 6.0845,
+      "medianManagedBytes": 2172752,
+      "checksum": 4999950000
+    },
+    {
+      "name": "native-hash-map",
+      "operations": 100000,
+      "medianMs": 10.9718,
+      "minMs": 6.8624,
+      "maxMs": 32.0723,
+      "medianManagedBytes": 136,
+      "checksum": 4999950000
+    },
+    {
+      "name": "ecs-create-set-read",
+      "operations": 100000,
+      "medianMs": 13.9937,
+      "minMs": 11.5191,
+      "maxMs": 24.8733,
+      "medianManagedBytes": 12896192,
+      "checksum": 4999950000
+    },
+    {
+      "name": "independent-job-graph",
+      "operations": 10000,
+      "medianMs": 22.4522,
+      "minMs": 2.654,
+      "maxMs": 77.9953,
+      "medianManagedBytes": 3460720,
+      "checksum": 10000
+    }
+  ]
+}

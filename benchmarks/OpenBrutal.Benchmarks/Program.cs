@@ -1,0 +1,40 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using OpenBrutal.Collections;
+using OpenBrutal.Memory;
+using OpenBrutal.ECS;
+using OpenBrutal.Concurrency;
+
+int n=args.Length==0?100_000:int.Parse(args[0]);
+if(n<1||n>1_000_000)throw new ArgumentOutOfRangeException(nameof(n));
+const int trials=7;
+long checksum=0;
+var results=new List<object>();
+Measure("managed-list-add-sum",()=>{var v=new List<int>(n);for(int i=0;i<n;i++)v.Add(i);long sum=0;foreach(int i in v)sum+=i;checksum=sum;});
+Measure("native-vector-add-sum",()=>{using var v=new NativeVector<int>(n);for(int i=0;i<n;i++)v.Add(i);long sum=0;foreach(int i in v.Span)sum+=i;checksum=sum;});
+Measure("arena-allocate-write",()=>{using var a=new NativeArena(checked(n*64));long sum=0;for(int i=0;i<n;i++){var s=a.Allocate<int>(1);s[0]=i;sum+=s[0];}checksum=sum;});
+Measure("pool-rent-return",()=>{using var p=new NativePool<int>(n);var handles=new PoolHandle[n];for(int i=0;i<n;i++)handles[i]=p.Rent(i);long sum=0;foreach(var h in handles){sum+=p.Get(h);p.Return(h);}checksum=sum;});
+Measure("managed-dictionary",()=>{var m=new Dictionary<int,int>(n);for(int i=0;i<n;i++)m[i]=i;long sum=0;for(int i=0;i<n;i++)sum+=m[i];checksum=sum;});
+Measure("native-hash-map",()=>{using var m=new NativeHashMap<int,int>(n);for(int i=0;i<n;i++)m.Set(i,i);long sum=0;for(int i=0;i<n;i++){m.TryGetValue(i,out int x);sum+=x;}checksum=sum;});
+Measure("ecs-create-set-read",()=>{var w=new World();for(int i=0;i<n;i++)w.Set(w.Create(),i);long sum=0;foreach(var e in w.Query<int>()){w.TryGet<int>(e,out int x);sum+=x;}checksum=sum;});
+int jobs=Math.Min(n,10_000);
+Measure("independent-job-graph",()=>{int done=0;var g=new JobGraph(Enumerable.Range(0,jobs).Select(i=>new Job(i.ToString(),_=>{Interlocked.Increment(ref done);return ValueTask.CompletedTask;})));g.RunAsync(Math.Max(1,Environment.ProcessorCount)).GetAwaiter().GetResult();checksum=done;},jobs);
+Console.WriteLine(JsonSerializer.Serialize(new {runtime=RuntimeInformation.FrameworkDescription,os=RuntimeInformation.OSDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),logicalProcessors=Environment.ProcessorCount,n,trials,results},new JsonSerializerOptions{WriteIndented=true}));
+
+void Measure(string name,Action work,int? operationCount=null)
+{
+    work();work();
+    double[] timings=new double[trials];
+    long[] managedBytes=new long[trials];
+    for(int trial=0;trial<trials;trial++)
+    {
+        long before=GC.GetTotalAllocatedBytes(precise:true);
+        long start=Stopwatch.GetTimestamp();
+        work();
+        timings[trial]=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        managedBytes[trial]=GC.GetTotalAllocatedBytes(precise:true)-before;
+    }
+    Array.Sort(timings);Array.Sort(managedBytes);
+    results.Add(new {name,operations=operationCount??n,medianMs=timings[trials/2],minMs=timings[0],maxMs=timings[^1],medianManagedBytes=managedBytes[trials/2],checksum});
+}

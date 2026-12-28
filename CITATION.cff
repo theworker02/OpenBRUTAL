@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+title: OpenBRUTAL
+message: If this framework is useful in research, cite the specific commit or release used.
+type: software
+authors:
+  - name: OpenBRUTAL contributors
+version: 0.1.0-alpha.1
+license: Apache-2.0
