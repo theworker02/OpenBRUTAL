@@ -23,3 +23,7 @@ Same Debian 13 x64 / SDK 10.0.405 / runtime 10.0.16 environment.
 - Typed render graph compiled the sample geometry → lighting → present plan and emitted five logical barriers. No native graph execution is implied.
 - [Alpha.2 benchmark data](../benchmarks/baselines/debian13-x64-net10.0.16-alpha2.json): 12 workloads, seven timed trials after two warmups. Independent 10k job medians: ready queue 6.783 ms vs waves 9.467 ms. Skewed 14-job DAG: ready queue 52.340 ms vs waves 78.432 ms. These are local exploratory comparisons of two executors, not performance guarantees or comparisons to BRUTAL.
 - GitHub Actions: previous alpha.1 run failed during checkout before compiling. CI now requests full history with exact event-commit verification, and configures a strict software Vulkan job. Hosted alpha.2 outcome requires separate verification.
+
+### SHA-256 checkout/build compatibility follow-up
+
+Hosted alpha.2 checkout and exact event-SHA verification succeeded, resolving alpha.1's checkout failure. The SDK's GitHub SourceLink URL generator then rejected the 64-hex Git revision during compilation. The narrow build-target workaround disables SourceLink URL generation only for a detected SHA-256 revision; it does not disable compilation/tests or change Git checkout. In a fresh real local SHA-256 Git repository, .NET 10 built the Core project with no warnings/errors and the full 64-hex commit was retained in AssemblyInformationalVersion. SHA-1 builds retain normal SourceLink behavior. Hosted rerun is a separate result.

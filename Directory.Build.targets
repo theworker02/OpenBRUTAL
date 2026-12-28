@@ -1,0 +1,13 @@
+<Project>
+  <!-- .NET 10's GitHub SourceLink provider rejects 64-hex SHA-256 Git revisions.
+       Preserve the actual revision for assembly metadata, disable only generated
+       source URLs for that object format until the provider supports it. -->
+  <Target Name="OpenBrutalHandleSha256SourceLink"
+          AfterTargets="InitializeSourceControlInformation"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(SourceRevisionId)', '^[0-9a-fA-F]{64}$')) Or $([System.Text.RegularExpressions.Regex]::IsMatch('$(GITHUB_SHA)', '^[0-9a-fA-F]{64}$'))">
+    <PropertyGroup>
+      <EnableSourceLink>false</EnableSourceLink>
+    </PropertyGroup>
+    <Message Importance="normal" Text="SHA-256 Git revision: skipping incompatible SourceLink URL generation (revision metadata retained)." />
+  </Target>
+</Project>
