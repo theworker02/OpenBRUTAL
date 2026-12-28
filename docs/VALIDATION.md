@@ -70,3 +70,7 @@ Debian 13 x64, .NET SDK 10.0.405/runtime 10.0.16, Mesa 25.0.7 llvmpipe (LLVM 19.
 - ECS: randomized 7,000-operation reference model, component-set migrations and handle validation. OBJ/PNG tests cover supported input, malformed references, CRC rejection and scanline filters.
 
 The software driver and native C fixtures do not establish performance or compatibility on physical GPUs, ARM64 or Windows WSI. Presentation teardown uses conventional device-idle draining, not explicit present fences. CI publishes the scene and logs as part of the software Vulkan artifact; hosted results are tracked separately.
+
+### Attachment-reuse synchronization follow-up
+
+The first hosted alpha.4 strict run completed all 78 functional cases but the runner's validation layer reported a write-after-read hazard when a frame slot reused its color image after a presentation blit. The incoming external subpass dependency now explicitly orders previous transfer reads and attachment writes before the next attachment layout transitions. The outgoing dependency still orders rendering before blit/readback. The full strict local suite passed again (78/78, no validation errors, screenshot and benchmark smoke); hosted confirmation is tracked in the follow-up CI run.

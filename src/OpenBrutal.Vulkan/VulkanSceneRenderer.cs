@@ -338,8 +338,20 @@ public static unsafe partial class VulkanRuntime
             attachments[1]=new(){format=depthFormat,samples=(int)VK_SAMPLE_COUNT_1_BIT,loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR,storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE,stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE,stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE,initialLayout=VK_IMAGE_LAYOUT_UNDEFINED,finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
             VkAttachmentReference c=new(){attachment=0,layout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},d=new(){attachment=1,layout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
             VkSubpassDescription sub=new(){pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS,colorAttachmentCount=1,pColorAttachments=&c,pDepthStencilAttachment=&d};
-            VkSubpassDependency dep=new(){srcSubpass=0,dstSubpass=uint.MaxValue,srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,dstStageMask=VK_PIPELINE_STAGE_TRANSFER_BIT,srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT};
-            VkRenderPassCreateInfo ri=new(){sType=VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,attachmentCount=2,pAttachments=attachments,subpassCount=1,pSubpasses=&sub,dependencyCount=1,pDependencies=&dep};
+            // Slot reuse must order the next implicit UNDEFINED-to-attachment layout transition
+            // after the preceding copy/blit read and preceding depth/color attachment accesses.
+            // A fence protects host-side reuse; this explicit dependency describes the GPU hazard.
+            const uint attachmentStages=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            const uint attachmentWrites=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            VkSubpassDependency* deps=stackalloc VkSubpassDependency[2];
+            deps[0]=new(){srcSubpass=uint.MaxValue,dstSubpass=0,
+                srcStageMask=VK_PIPELINE_STAGE_TRANSFER_BIT|attachmentStages,dstStageMask=attachmentStages,
+                srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT|attachmentWrites,dstAccessMask=attachmentWrites};
+            deps[1]=new(){srcSubpass=0,dstSubpass=uint.MaxValue,
+                srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,dstStageMask=VK_PIPELINE_STAGE_TRANSFER_BIT,
+                srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT};
+            VkRenderPassCreateInfo ri=new(){sType=VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,attachmentCount=2,pAttachments=attachments,subpassCount=1,pSubpasses=&sub,dependencyCount=2,pDependencies=deps};
             ulong rp=0;Check(D<vkCreateRenderPass>()(device,&ri,null,&rp),"vkCreateRenderPass(scene)");renderPass=Own(rp,h=>D<vkDestroyRenderPass>()(device,h,null));
             VkPushConstantRange range=new(){stageFlags=ShaderStages,size=128};ulong descriptor=descriptorLayout;
             VkPipelineLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,setLayoutCount=1,pSetLayouts=&descriptor,pushConstantRangeCount=1,pPushConstantRanges=&range};
