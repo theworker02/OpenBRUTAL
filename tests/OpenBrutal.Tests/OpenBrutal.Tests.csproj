@@ -11,4 +11,7 @@
     <ProjectReference Include="../../src/OpenBrutal.ECS/OpenBrutal.ECS.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Graphics/OpenBrutal.Graphics.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../tools/vulkan/layout-linux-x64.txt" Link="layout-linux-x64.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

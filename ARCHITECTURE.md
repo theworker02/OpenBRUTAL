@@ -24,13 +24,13 @@ flowchart TB
 
 ## Ownership and thread model
 
-The native buffer is a disposable owner. Spans are scoped borrows without runtime lifetime enforcement. Arena allocation is linear time in cleared bytes, amortized constant time in metadata. Pool handles carry an owner, a slot, and a generation; a generation is retired rather than wrapped. The arena, pool, vector, ring queue and ECS are single-threaded unless the caller supplies synchronization. Job graph execution is bounded and thread-safe only if job bodies follow their own data-access contracts. The scheduler currently uses wave barriers; it does not implement work stealing.
+The native buffer is a disposable owner. Spans are scoped borrows without runtime lifetime enforcement. Arena allocation is linear time in cleared bytes, amortized constant time in metadata. Pool handles carry an owner, a slot, and a generation; a generation is retired rather than wrapped. The arena, pool, vector, ring queue and ECS are single-threaded unless the caller supplies synchronization. Job graph execution is bounded and thread-safe only if job bodies follow their own data-access contracts. The scheduler queues ready jobs as their prerequisite counters reach zero, with a bounded worker count. It keeps the original wave executor as a baseline; it does not implement work stealing.
 
 ## Graphics
 
-Render graph compilation is backend independent. Imported resources have no writer in the graph; each non-imported version has exactly one producer. Read/write feedback requires explicit versions. The compiler produces a stable topological order and logical lifetime intervals. It does not infer access masks, pipeline stages, image layouts, resource aliasing, or physical GPU allocation.
+Render graph compilation is backend independent. Imported resources have no writer in the graph; each non-imported version has exactly one producer. Read/write feedback requires explicit versions. The compiler produces a stable topological order and logical lifetime intervals. The typed synchronization planner emits conservative logical stage/access scopes and image-layout transitions. It does not emit Vulkan commands, infer subresource states, allocate GPU memory, or alias resources.
 
-The Vulkan module currently exposes a deliberately narrow ABI boundary: dynamic loader initialization, instance version, instance creation, physical device count, and teardown. Native handles do not escape. The renderer will be developed via public specifications and tests.
+The Vulkan module uses a reproducible pinned Khronos registry to generate 24 core structures and 34 command delegates, with native C layout fixtures. It supports global/instance/device dispatch, extensions/layers, physical devices, queue selection, logical-device creation, a transfer command and coherent host-memory readback. Native handles do not escape. The graph planner and transfer demo are separate; a full renderer and window remain future work.
 
 ## Data layout
 

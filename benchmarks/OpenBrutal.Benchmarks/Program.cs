@@ -5,6 +5,7 @@ using OpenBrutal.Collections;
 using OpenBrutal.Memory;
 using OpenBrutal.ECS;
 using OpenBrutal.Concurrency;
+using OpenBrutal.Graphics;
 
 int n=args.Length==0?100_000:int.Parse(args[0]);
 if(n<1||n>1_000_000)throw new ArgumentOutOfRangeException(nameof(n));
@@ -20,7 +21,30 @@ Measure("native-hash-map",()=>{using var m=new NativeHashMap<int,int>(n);for(int
 Measure("ecs-create-set-read",()=>{var w=new World();for(int i=0;i<n;i++)w.Set(w.Create(),i);long sum=0;foreach(var e in w.Query<int>()){w.TryGet<int>(e,out int x);sum+=x;}checksum=sum;});
 int jobs=Math.Min(n,10_000);
 Measure("independent-job-graph",()=>{int done=0;var g=new JobGraph(Enumerable.Range(0,jobs).Select(i=>new Job(i.ToString(),_=>{Interlocked.Increment(ref done);return ValueTask.CompletedTask;})));g.RunAsync(Math.Max(1,Environment.ProcessorCount)).GetAwaiter().GetResult();checksum=done;},jobs);
+Measure("independent-job-graph-waves",()=>{int done=0;var g=new JobGraph(Enumerable.Range(0,jobs).Select(i=>new Job(i.ToString(),_=>{Interlocked.Increment(ref done);return ValueTask.CompletedTask;})));g.RunWavesAsync(Math.Max(1,Environment.ProcessorCount)).GetAwaiter().GetResult();checksum=done;},jobs);
+Measure("skewed-dag-ready-queue",()=>RunSkewed(false),14);
+Measure("skewed-dag-waves",()=>RunSkewed(true),14);
+int passes=Math.Min(n,2000);
+Measure("typed-render-graph-chain",()=>{
+    var resources=Enumerable.Range(0,passes).Select(i=>new ResourceDescription(i.ToString(),ResourceKind.Buffer)).ToArray();
+    var graph=ResourceSynchronization.Compile(resources,Enumerable.Range(0,passes).Select(i=>new SynchronizationPass(i.ToString(),
+        i==0?[new(i.ToString(),ResourceUsage.ComputeStorageWrite)]:[new((i-1).ToString(),ResourceUsage.ComputeStorageRead),new(i.ToString(),ResourceUsage.ComputeStorageWrite)])));
+    checksum=graph.Barriers.Count;
+},passes);
 Console.WriteLine(JsonSerializer.Serialize(new {runtime=RuntimeInformation.FrameworkDescription,os=RuntimeInformation.OSDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),logicalProcessors=Environment.ProcessorCount,n,trials,results},new JsonSerializerOptions{WriteIndented=true}));
+
+void RunSkewed(bool waves)
+{
+    int done=0;
+    var jobs=new List<Job>{new("slow",async token=>{await Task.Delay(25,token);Interlocked.Increment(ref done);})};
+    for(int i=0;i<13;i++)
+    {
+        int id=i;
+        jobs.Add(new Job("path"+id,async token=>{await Task.Delay(2,token);Interlocked.Increment(ref done);},id==0?[]:["path"+(id-1)]));
+    }
+    var graph=new JobGraph(jobs);
+    (waves?graph.RunWavesAsync(2):graph.RunAsync(2)).GetAwaiter().GetResult();checksum=done;
+}
 
 void Measure(string name,Action work,int? operationCount=null)
 {

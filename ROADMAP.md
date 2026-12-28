@@ -13,19 +13,26 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Build, test, benchmark and sample projects
 - [x] Windows/Linux CI configuration
 
-## 0.1.0-alpha.2 — hardening and ABI (contribution-ready)
+## 0.1.0-alpha.2 — generated ABI, ready scheduler and headless Vulkan
+- [x] **JOB-01**: dependency counters and ready queue with bounded worker concurrency; seeded DAG, cancellation and failure tests; wave benchmark baseline.
+- [x] **ABI-01 (first slice)**: 24 structs and 34 commands generated from a pinned Khronos registry, reproducibility check and 300 native C layout comparisons on Linux x64.
+- [x] Headless device/queue discovery, command pool, memory, fence and verified buffer transfer via Mesa software Vulkan.
+- [x] **GFX-02 (planning slice)**: typed resource uses, logical hazard and layout planning; tests.
+- [x] Strict Linux software-Vulkan and generated ABI CI job configured. Hosted workflow success pending.
+
+## 0.1.0-alpha.3 — hardening and ABI expansion
 - [ ] **MEM-01**: guarded allocation diagnostics, allocation counters, sanitizer/Valgrind experiments and lifetime misuse analysis. Accept: reproducible leak checks and documented overhead.
 - [ ] **MEM-02**: compare slab and free-list strategies under fragmentation; deterministic workload and peak resident bytes.
-- [ ] **ABI-01**: generate platform-specific Vulkan bindings from pinned Khronos registry XML. Accept: layout/size/offset assertions against compiled C on Windows/Linux.
+- [ ] **ABI-01 follow-up**: expand native bindings for render passes, images, shaders and graphics pipelines; verify compiled C fixtures on Windows and ARM64.
 - [ ] **COL-01**: hash-map adversarial and allocation-failure testing, alternate probing strategy comparison.
-- [ ] **JOB-01**: eliminate wave barriers using dependency counters and a bounded ready queue. Accept: cancellation, failure, no oversubscription, dependency race stress tests.
+- [ ] Scheduler follow-up: allocation overhead, persistent worker pool, bounded queue/backpressure and work-stealing experiments.
 - [ ] **TEST-01**: formal ABI and memory tests for ARM64, CI test output and fuzzing.
 
 ## 0.2.0 — graphics and platform
 - [ ] Native window API adapter and event/input abstraction.
-- [ ] Physical-device and queue selection, device/swapchain ownership, command pools, synchronization and validation-layer-enabled triangle sample.
-- [ ] Rendering graph barriers, resource versions, GPU resource lifetime deferred deletion and screenshot-based integration tests.
-- [ ] Headless Vulkan CI via software driver; GPU integration tests on real devices.
+- [ ] Window/surface, swapchain ownership, graphics pipeline and validation-layer-enabled triangle sample (headless transfer already implemented).
+- [ ] Translate typed resource synchronization plan to validated Vulkan barriers; GPU resource lifetime deferred deletion and screenshot-based integration tests.
+- [ ] Verify hosted headless Vulkan CI; GPU integration tests on real hardware.
 
 ## 0.3.0 — data-oriented engine services
 - [ ] ECS archetypes and chunk storage; query filters, structural change buffer and deterministic iteration option.

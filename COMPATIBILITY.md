@@ -7,9 +7,9 @@ OpenBRUTAL is independent of Ahwoo and BRUTAL. No affiliation is implied. No sou
 | Source/API compatibility | Not implemented or tested |
 | Binary compatibility | Not implemented |
 | BRUTAL package substitution | Not supported |
-| Vulkan | Minimal independently declared Vulkan 1.0 ABI + optional 1.1 version query |
-| Windows | CI configured; execution not yet established by CI |
-| Linux | Local build/test evidence in validation notes |
+| Vulkan | Generated Vulkan 1.0 command subset from pinned 1.4.309 registry; optional version query; headless transfer on software driver |
+| Windows | CI configured; native execution not established locally; hosted checkout previously failed |
+| Linux | Local x64 C layout checks and real software Vulkan device submission verified in validation notes |
 
 Any future compatibility layer must be separate from original modules. Propose a public API behavior spec, identify independent sources, document provenance and license requirements, and write tests using authorized public inputs before a compatibility claim. Do not paste upstream code or treat its custom license as plain MIT. If third-party material is introduced, retain the applicable notices and review redistribution conditions.
 

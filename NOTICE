@@ -2,3 +2,9 @@ OpenBRUTAL is an independent project with original code licensed under Apache-2.
 Inspired by the publicly documented scope of Ahwoo's BRUTAL framework.
 No upstream BRUTAL sources, assets, or binary packages are distributed in this repository.
 Names and trademarks remain the property of their respective owners.
+
+The generated Vulkan ABI subset is derived from Khronos Vulkan-Headers registry/vk.xml
+(vulkan-sdk-1.4.309.0). Copyright 2015-2025 The Khronos Group Inc.
+Registry SPDX-License-Identifier: Apache-2.0 OR MIT. Generated declarations are
+distributed under Apache-2.0; no upstream BRUTAL source is used.
+https://github.com/KhronosGroup/Vulkan-Headers/tree/vulkan-sdk-1.4.309.0

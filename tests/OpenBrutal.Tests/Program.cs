@@ -44,11 +44,158 @@ var tests = new (string Name, Func<Task> Run)[]
     ("job pre-cancelled", async () => { using var c=new CancellationTokenSource();c.Cancel();var g=new JobGraph([new Job("a",_=>throw new Exception("must not run"))]);await ThrowsAsync<OperationCanceledException>(()=>g.RunAsync(2,c.Token)); }),
     ("job bounded workers", async () => { int active=0,peak=0,complete=0;object gate=new();var g=new JobGraph(Enumerable.Range(0,20).Select(i=>new Job(i.ToString(),async token=>{lock(gate){active++;peak=Math.Max(peak,active);}await Task.Delay(5,token);lock(gate){active--;complete++;}})));await g.RunAsync(3);Eq(20,complete);True(peak<=3&&peak>=1); }),
     ("job graph snapshots dependencies", Sync(()=>{string[] deps=["a"];var g=new JobGraph([new Job("a",Noop),new Job("b",Noop,deps)]);deps[0]="bad";Sequence(new[]{"b"},g.Levels[1]);})),
+    ("scheduler releases successor before unrelated slow job", async () =>
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var graph = new JobGraph([
+            new Job("slow", async ct => await gate.Task.WaitAsync(ct)),
+            new Job("quick", Noop),
+            new Job("successor", _ => { started.TrySetResult(); return ValueTask.CompletedTask; }, "quick")
+        ]);
+        Task run = graph.RunAsync(2);
+        try { await started.Task.WaitAsync(TimeSpan.FromSeconds(5)); True(!run.IsCompleted); }
+        finally { gate.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
+    }),
+    ("scheduler fan-in releases exactly once", async () =>
+    {
+        int done = 0, child = 0;
+        var roots = Enumerable.Range(0, 128).Select(i => new Job($"root{i}", _ => { Interlocked.Increment(ref done); return ValueTask.CompletedTask; })).ToArray();
+        var graph = new JobGraph(roots.Append(new Job("join", _ => { Eq(128, Volatile.Read(ref done)); Interlocked.Increment(ref child); return ValueTask.CompletedTask; }, roots.Select(r => r.Id).ToArray())));
+        await graph.RunAsync(16).WaitAsync(TimeSpan.FromSeconds(5));
+        Eq(1, child);
+    }),
+    ("scheduler parallel graph reuse", async () =>
+    {
+        int count = 0;
+        var graph = new JobGraph(Enumerable.Range(0, 128).Select(i => new Job(i.ToString(), _ => { Interlocked.Increment(ref count); return ValueTask.CompletedTask; }, i == 0 ? [] : [(i-1).ToString()])));
+        await Task.WhenAll(graph.RunAsync(4), graph.RunAsync(2), graph.RunAsync(1)).WaitAsync(TimeSpan.FromSeconds(5));
+        Eq(384, count);
+    }),
+    ("scheduler deterministic single-worker order", async () =>
+    {
+        var order = new List<string>();
+        Job JobFor(string name, params string[] deps) => new(name, _ => { order.Add(name); return ValueTask.CompletedTask; }, deps);
+        var graph = new JobGraph([JobFor("a"), JobFor("b"), JobFor("c", "a"), JobFor("d", "b"), JobFor("e","c","d")]);
+        await graph.RunAsync(1); Sequence(new[]{"a","b","c","d","e"}, order);
+        order.Clear(); await graph.RunAsync(1); Sequence(new[]{"a","b","c","d","e"},order);
+    }),
+    ("scheduler cancellation drains running job and skips dependent", async () =>
+    {
+        using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int ended = 0, dependent = 0;
+        var graph = new JobGraph([
+            new Job("root", async ct => { started.SetResult(); try { await Task.Delay(Timeout.Infinite, ct); } finally { Interlocked.Increment(ref ended); } }),
+            new Job("child", _ => { Interlocked.Increment(ref dependent); return ValueTask.CompletedTask; }, "root")]);
+        var run = graph.RunAsync(2, cts.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5)); cts.Cancel();
+        await ThrowsAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+        Eq(1, ended); Eq(0, dependent);
+    }),
+    ("scheduler first failure preserved and active worker drained", async () =>
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int ended = 0, child = 0;
+        var graph = new JobGraph([
+            new Job("active", async ct => { started.SetResult(); try { await Task.Delay(Timeout.Infinite, ct); } finally { Interlocked.Increment(ref ended); } }),
+            new Job("fail", async ct => { await started.Task.WaitAsync(ct); throw new IOException("original failure"); }),
+            new Job("child", _ => { Interlocked.Increment(ref child); return ValueTask.CompletedTask; }, "fail")]);
+        await ThrowsAsync<IOException>(() => graph.RunAsync(2).WaitAsync(TimeSpan.FromSeconds(5)));
+        Eq(1, ended); Eq(0, child);
+    }),
+    ("scheduler empty and wave baseline", async () =>
+    {
+        await new JobGraph([]).RunAsync(1); int complete=0;
+        var g=new JobGraph([new Job("a", _=>{complete=1;return ValueTask.CompletedTask;}),new Job("b", _=>{Eq(1,complete);complete=2;return ValueTask.CompletedTask;},"a")]);
+        await g.RunWavesAsync(2); Eq(2,complete);
+    }),
+    ("scheduler seeded random DAG stress", async () =>
+    {
+        var r = new Random(205); const int size=300;
+        int[][] deps = Enumerable.Range(0,size).Select(i=>Enumerable.Range(0,i).Where(_=>r.Next(20)==0).ToArray()).ToArray();
+        for (int trial=0;trial<8;trial++)
+        {
+            int[] seen = new int[size];
+            var jobs=Enumerable.Range(0,size).Select(i=>new Job(i.ToString(),_=>{
+                foreach(int d in deps[i])Eq(1,Volatile.Read(ref seen[d]));
+                Eq(1,Interlocked.Increment(ref seen[i]));return ValueTask.CompletedTask;
+            },deps[i].Select(x=>x.ToString()).ToArray())).Reverse().ToArray();
+            await new JobGraph(jobs).RunAsync(8).WaitAsync(TimeSpan.FromSeconds(5));
+            True(seen.All(x=>x==1));
+        }
+    }),
     ("ECS spawn and query", Sync(()=>{var w=new World();var a=w.Create();var b=w.Create();w.Set(a,1);w.Set(b,2);w.Set(a,1.0f);Sequence(new[]{a},w.Query<int,float>());True(w.TryGet<int>(b,out int v));Eq(2,v);Eq(2,w.Count);})),
     ("ECS destroy retires handles and removes components", Sync(()=>{var w=new World();var a=w.Create();w.Set(a,3);w.Destroy(a);var b=w.Create();Eq(a.Index,b.Index);True(!w.IsAlive(a));True(!w.TryGet<int>(b,out _));Throws<InvalidOperationException>(()=>w.Set(a,3));})),
     ("ECS sparse swap and foreign entity", Sync(()=>{var a=new World();var b=new World();var e=a.Create();var f=a.Create();a.Set(e,1);a.Set(f,2);a.Remove<int>(e);True(a.TryGet<int>(f,out int v));Eq(2,v);Throws<InvalidOperationException>(()=>a.Set(b.Create(),1));})),
     ("render graph sorts and records lifetimes", Sync(()=>{var g=RenderGraph.Compile([new RenderPass("lighting",["depth"],["color"]),new RenderPass("geometry",["vertices"],["depth"]),new RenderPass("present",["color"],[])],["vertices"]);Sequence(new[]{"geometry","lighting","present"},g.Order);Eq(new ResourceLifetime("depth",0,1,false),g.Lifetimes.Single(x=>x.Resource=="depth"));})),
     ("render graph rejects ambiguous/cyclic dependencies", Sync(()=>{Throws<ArgumentException>(()=>RenderGraph.Compile([new RenderPass("p",["x"],[])]));Throws<ArgumentException>(()=>RenderGraph.Compile([new RenderPass("p",["x"],["y"]),new RenderPass("q",["y"],["x"])]));Throws<ArgumentException>(()=>RenderGraph.Compile([new RenderPass("p",[],["x"]),new RenderPass("q",[],["x"])]));})),
+    ("sync graph initial image and RAW layout transition", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("image",ResourceKind.Image)],
+            [new("read",new ResourceUse("image",ResourceUsage.FragmentSampled)),new("write",new ResourceUse("image",ResourceUsage.ColorAttachmentWrite))]);
+        Sequence(new[]{"write","read"},g.Graph.Order); Eq(2,g.Barriers.Count);
+        var a=g.Barriers[0]; Eq(ResourceLayout.Undefined,a.OldLayout); Eq(ResourceLayout.ColorAttachment,a.NewLayout); Eq(ResourceHazard.LayoutTransition,a.Hazard);
+        var b=g.Barriers[1]; Eq(ResourceHazard.ReadAfterWrite|ResourceHazard.LayoutTransition,b.Hazard); Eq(ResourceAccess.ColorWrite,b.SourceAccess); Eq(ResourceAccess.SampledRead,b.DestinationAccess);
+    })),
+    ("sync graph later readers retain earlier write scope", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("img",ResourceKind.Image)],[
+            new("produce",new ResourceUse("img",ResourceUsage.TransferDestination)),
+            new("fragment",new ResourceUse("img",ResourceUsage.FragmentSampled)),
+            new("compute",new ResourceUse("img",ResourceUsage.ComputeSampled))]);
+        var last=g.Barriers[^1]; Eq(ResourceHazard.ReadAfterWrite,last.Hazard);
+        True(last.SourceAccess.HasFlag(ResourceAccess.TransferWrite)); True(last.SourceStages.HasFlag(PipelineStages.FragmentShader)); Eq(PipelineStages.ComputeShader,last.DestinationStages);
+    })),
+    ("sync graph imported host-written buffer", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("upload",ResourceKind.Buffer,ResourceUsage.HostWrite)],
+            [new("draw",new ResourceUse("upload",ResourceUsage.VertexInput))]);
+        Eq(1,g.Barriers.Count); var b=g.Barriers[0]; Eq(ResourceHazard.ReadAfterWrite,b.Hazard);
+        Eq(ResourceLayout.NotApplicable,b.NewLayout); Eq(PipelineStages.Host,b.SourceStages); Eq(ResourceAccess.VertexRead,b.DestinationAccess);
+    })),
+    ("sync graph imported read-read same layout no hazard", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("vertices",ResourceKind.Buffer,ResourceUsage.VertexInput)],
+            [new("drawA",new ResourceUse("vertices",ResourceUsage.VertexInput)),new("drawB",new ResourceUse("vertices",ResourceUsage.VertexInput))]);
+        Eq(0,g.Barriers.Count);
+    })),
+    ("sync graph transient buffer write needs no layout transition", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("buffer",ResourceKind.Buffer)],
+            [new("copy",new ResourceUse("buffer",ResourceUsage.TransferDestination)),new("map",new ResourceUse("buffer",ResourceUsage.HostRead))]);
+        Eq(1,g.Barriers.Count); Eq(ResourceAccess.HostRead,g.Barriers[0].DestinationAccess);
+    })),
+    ("sync graph invalid usage and declarations", Sync(()=>{
+        Throws<ArgumentException>(()=>ResourceSynchronization.Describe(ResourceKind.Buffer,ResourceUsage.ColorAttachmentWrite));
+        Throws<ArgumentException>(()=>ResourceSynchronization.Describe(ResourceKind.Image,ResourceUsage.VertexInput));
+        Throws<ArgumentException>(()=>ResourceSynchronization.Compile([new("x",ResourceKind.Buffer),new("x",ResourceKind.Buffer)],[]));
+        Throws<ArgumentException>(()=>ResourceSynchronization.Compile([],[new("read",new ResourceUse("missing",ResourceUsage.VertexInput))]));
+    })),
+    ("sync graph rejects missing writers and duplicate usage", Sync(()=>{
+        Throws<ArgumentException>(()=>ResourceSynchronization.Compile([new("x",ResourceKind.Buffer)],[new("read",new ResourceUse("x",ResourceUsage.VertexInput))]));
+        Throws<ArgumentException>(()=>ResourceSynchronization.Compile([new("x",ResourceKind.Buffer)],[new("pass",new ResourceUse("x",ResourceUsage.TransferDestination),new ResourceUse("x",ResourceUsage.VertexInput))]));
+        Throws<ArgumentException>(()=>ResourceSynchronization.Compile([new("x",ResourceKind.Buffer,ResourceUsage.HostWrite)],[new("write",new ResourceUse("x",ResourceUsage.TransferDestination))]));
+    })),
+    ("sync graph present transition retains old writers", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("frame",ResourceKind.Image)],[new("draw",new ResourceUse("frame",ResourceUsage.ColorAttachmentWrite)),new("present",new ResourceUse("frame",ResourceUsage.Present))]);
+        var b=g.Barriers[^1];Eq(ResourceLayout.Present,b.NewLayout);Eq(ResourceAccess.ColorWrite,b.SourceAccess);
+    })),
+    ("Vulkan queue selection and implicit transfer support", Sync(()=>{
+        var devices=new[]{new VulkanDeviceInfo(0,"cpu",VulkanDeviceType.Cpu,new(1,0,0),0,0,[new(0,VulkanQueueCapabilities.Graphics,1)]),
+        new VulkanDeviceInfo(1,"gpu",VulkanDeviceType.DiscreteGpu,new(1,0,0),1,2,[new(0,VulkanQueueCapabilities.Graphics|VulkanQueueCapabilities.Compute,1),new(1,VulkanQueueCapabilities.Transfer,1),new(2,VulkanQueueCapabilities.Compute,0)])};
+        Eq<VulkanDeviceSelection?>(new(1,1),VulkanDeviceSelector.Select(devices,VulkanQueueCapabilities.Transfer));
+        Eq<VulkanDeviceSelection?>(new(1,0),VulkanDeviceSelector.Select(devices,VulkanQueueCapabilities.Graphics|VulkanQueueCapabilities.Transfer));
+        Eq<VulkanDeviceSelection?>(null,VulkanDeviceSelector.Select(devices[..1],VulkanQueueCapabilities.Compute));
+        Throws<ArgumentOutOfRangeException>(()=>VulkanDeviceSelector.Select(devices,VulkanQueueCapabilities.None));
+    })),
+    ("Vulkan ABI structure sizes and member offsets", Sync(VerifyVulkanAbi)),
+    ("Vulkan native buffer fill and readback", Sync(()=>{
+        Throws<ArgumentOutOfRangeException>(()=>VulkanRuntime.RunBufferFill(wordCount:0));
+        var result=VulkanRuntime.RunBufferFill(0xA1B2C3D4,4096);
+        if(result.Status==VulkanSmokeStatus.Unavailable && Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")
+        { Console.WriteLine($"  Vulkan integration skipped: {result.Error}"); return; }
+        if(result.Status!=VulkanSmokeStatus.Succeeded)throw new Exception($"Vulkan smoke {result.Status}: {result.Error}");
+        Eq(4096,result.VerifiedWords);Eq(0xA1B2C3D4u,result.Pattern);True(result.DeviceName is not null);
+        Console.WriteLine($"  Verified {result.VerifiedWords} GPU-written words on {result.DeviceName}");
+        var repeat=VulkanRuntime.RunBufferFill(0x12345678,257);
+        Eq(VulkanSmokeStatus.Succeeded,repeat.Status);Eq(257,repeat.VerifiedWords);
+    })),
     ("Vulkan version decoding", Sync(()=>Eq(new VulkanVersion(1,3,280),VulkanVersion.Decode((1u<<22)|(3u<<12)|280u)))),
     ("Vulkan optional loader probe", Sync(()=>{var result=VulkanProbe.Probe();if(result.PhysicalDeviceCount is not null){True(result.LoaderAvailable);True(result.ApiVersion is not null);Eq<string?>(null,result.Error);}else{True(result.Error is not null);Console.WriteLine($"  Vulkan integration unavailable: {result.Error}");}}))
 };
@@ -70,6 +217,27 @@ static void Near(float a,float b){if(!float.IsFinite(b)||MathF.Abs(a-b)>1e-4f)th
 static void Sequence<T>(IEnumerable<T> a,IEnumerable<T> b){if(!a.SequenceEqual(b))throw new Exception("Sequences differ.");}
 static void Throws<T>(Action a) where T:Exception {try{a();}catch(T){return;}throw new Exception($"Expected {typeof(T).Name}.");}
 static async Task ThrowsAsync<T>(Func<Task> a) where T:Exception {try{await a();}catch(T){return;}throw new Exception($"Expected {typeof(T).Name}.");}
+static void VerifyVulkanAbi()
+{
+    string? fixture=Environment.GetEnvironmentVariable("OPENBRUTAL_VULKAN_ABI_FIXTURE");
+    if(fixture is null && OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture==Architecture.X64)
+        fixture=Path.Combine(AppContext.BaseDirectory,"layout-linux-x64.txt");
+    if(fixture is null){Console.WriteLine("  No native layout fixture for this platform; skipped.");return;}
+    int checks=0;
+    var assembly=typeof(VulkanRuntime).Assembly;
+    foreach(string line in File.ReadLines(fixture))
+    {
+        string[] parts=line.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        if(parts.Length!=3)throw new Exception("Invalid ABI fixture row: "+line);
+        string[] member=parts[0].Split('.');
+        Type t=assembly.GetType("OpenBrutal.Vulkan.Generated."+member[0],throwOnError:true)!;
+        long actual=parts[1]=="size"?Marshal.SizeOf(t):Marshal.OffsetOf(t,member[1]).ToInt64();
+        long expected=long.Parse(parts[2],System.Globalization.CultureInfo.InvariantCulture);
+        if(actual!=expected)throw new Exception($"{parts[0]} {parts[1]}: C {expected}, managed {actual}");
+        checks++;
+    }
+    True(checks>=300);Console.WriteLine($"  Verified {checks} native C layout values.");
+}
 static string CLibrary()=>OperatingSystem.IsWindows()?"ucrtbase.dll":"libc.so.6";
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -12,12 +12,56 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+        with:
+          # Fetch ref history, then verify that checkout is still the event commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact checkout
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build OpenBrutal.sln -c Release
       - run: dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
       - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
       - run: dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000
+  vulkan-software:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install the Mesa software Vulkan driver and C compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 gcc
+      - name: Check generated bindings and build the native ABI fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=vulkan-sdk-1.4.309.0
+          mkdir -p "$RUNNER_TEMP/vulkan-headers"
+          curl --fail --silent --show-error --location --retry 3 "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/refs/tags/$tag" -o "$RUNNER_TEMP/vulkan-headers.tar.gz"
+          tar -xzf "$RUNNER_TEMP/vulkan-headers.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/vulkan-headers"
+          python3 tools/vulkan/generate.py --verify "$RUNNER_TEMP/vulkan-headers/registry/vk.xml"
+          gcc -I"$RUNNER_TEMP/vulkan-headers/include" tools/vulkan/abi-layout.c -o "$RUNNER_TEMP/vulkan-layout"
+          "$RUNNER_TEMP/vulkan-layout" > "$RUNNER_TEMP/vulkan-abi.txt"
+          driver=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$driver"
+          echo "VK_DRIVER_FILES=$driver" >> "$GITHUB_ENV"
+          echo "OPENBRUTAL_REQUIRE_VULKAN=1" >> "$GITHUB_ENV"
+          echo "OPENBRUTAL_VULKAN_ABI_FIXTURE=$RUNNER_TEMP/vulkan-abi.txt" >> "$GITHUB_ENV"
+      - run: dotnet build OpenBrutal.sln -c Release
+      - run: dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
+      - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build

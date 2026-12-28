@@ -9,7 +9,7 @@ The upstream BRUTAL [public README](https://github.com/ahwootech/BRUTAL) and [pr
 | Area | Question | Reproducible experiment |
 |---|---|---|
 | Allocators | How much allocation overhead and fragmentation can be removed? | Compare bump, slab, managed baseline under deterministic size/lifetime traces; measure throughput, peak bytes, fragmentation, failure rate. |
-| Jobs | When do wave barriers dominate runtime? | DAGs with chain, fanout/fanin and skewed cost; compare current wave baseline against ready-queue and work-stealing designs across core counts. |
+| Jobs | When do wave barriers dominate runtime? | DAGs with chain, fanout/fanin and skewed cost; compare retained wave baseline against implemented ready-queue and future work-stealing designs across core counts. |
 | ECS | When do archetype chunks outperform sparse-set storage? | Entity churn and multi-component scans at 10k/100k/1M entities; report time, memory and query selectivity. |
 | Graphics | How can resource versions map to valid Vulkan synchronization and aliasing? | Generate synthetic pass graphs with read/write/layout combinations, check barriers against validation-layer output. |
 | Interop | Can code generation make ABI verification systematic? | Compile C layout fixtures; verify struct sizes/offsets and calling conventions for each runtime/OS target. |
@@ -29,3 +29,7 @@ The upstream BRUTAL [public README](https://github.com/ahwootech/BRUTAL) and [pr
 
 ## Benchmark policy
 Run Release builds, warm up, report all environment metadata and outcome checksums, use repeats, avoid comparing incomparable workloads, and preserve raw data. Record the exact commit and dependencies; publish regressions as well as improvements. The initial harness measures managed allocation counters, not total native memory. It is exploratory, not a claim of superiority over BRUTAL.
+
+## Alpha.2 evidence
+
+The generated Vulkan subset is pinned to Khronos Vulkan-Headers vulkan-sdk-1.4.309.0. Linux x64 C/managed ABI layouts and software-driver buffer submission were verified; see [validation](../VALIDATION.md). The scheduler benchmark now compares dependency-ready scheduling to the wave baseline on a controlled skewed DAG. These early results are not production-scale or BRUTAL comparisons.
