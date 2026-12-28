@@ -12,6 +12,96 @@ using OpenBrutal.Vulkan;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Vulkan swapchain policy clamps and handles minimized surfaces", Sync(()=>{
+        var caps=new SwapchainCapabilities(2,3,new(uint.MaxValue,uint.MaxValue),new(32,32),new(1024,768),6);
+        Eq<SwapchainChoice?>(new(3,new(1024,32),2),SwapchainPolicy.Choose(caps,new(2000,16)));
+        Eq<SwapchainChoice?>(null,SwapchainPolicy.Choose(caps,new(0,32)));
+        Eq<SwapchainChoice?>(new(2,new(640,480),1),SwapchainPolicy.Choose(caps with {MaxImages=2,Current=new(640,480),CompositeAlphaFlags=1},new(1,1)));
+        Throws<ArgumentException>(()=>SwapchainPolicy.Choose(caps with {MaxImages=1},new(100,100)));
+    })),
+    ("Vulkan validation layer available when required", Sync(()=>{
+        if(Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VALIDATION")!="1")return;
+        var inspection=VulkanRuntime.Inspect();True(inspection.InstanceLayers.Contains("VK_LAYER_KHRONOS_validation"));
+        True((Environment.GetEnvironmentVariable("VK_INSTANCE_LAYERS")??"").Contains("VK_LAYER_KHRONOS_validation",StringComparison.Ordinal));
+    })),
+    ("Vulkan native window surface and swapchain presentation", Sync(()=>{
+        if(Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_WSI")!="1"){Console.WriteLine("  WSI opt-in: set OPENBRUTAL_REQUIRE_WSI=1 with a desktop display.");return;}
+        using var window=GlfwWindow.TryCreate(200,160,"OpenBRUTAL WSI test",out string? error);
+        if(window is null)throw new Exception(error);
+        window.PollEvents();True(!window.ShouldClose);
+        var result=VulkanRuntime.PresentTriangle(window);
+        if(result.Status!=VulkanPresentStatus.Presented)throw new Exception($"WSI {result.Status}: {result.Error}");
+        Eq(new SurfaceExtent(200,160),result.Extent);
+        var repeat=VulkanRuntime.PresentTriangle(window);
+        Eq(VulkanPresentStatus.Presented,repeat.Status);
+        Console.WriteLine($"  Presented two native triangle frames on {result.DeviceName}");
+    })),
+    ("guarded allocation alignment, accounting and disposal", Sync(()=>{
+        var tracker=new AllocationTracker();
+        using(var a=new GuardedNativeBuffer<int>(tracker,17,"test",128))
+        {
+            Eq(0L,(long)a.Address%128);True(a.Span.ToArray().All(x=>x==0));a.Span[16]=88;a.Validate();
+            using var b=new GuardedNativeBuffer<byte>(tracker,3,"second");
+            var snap=tracker.Snapshot();Eq(2,snap.LiveAllocations);Eq(71ul,snap.LiveRequestedBytes);
+            True(snap.LiveReservedBytes>=71);Eq(snap.LiveReservedBytes,snap.PeakReservedBytes);
+            Sequence(new[]{"test","second"},snap.Outstanding.Select(x=>x.Tag));
+        }
+        var end=tracker.Snapshot();Eq(0,end.LiveAllocations);Eq(0ul,end.LiveReservedBytes);Eq(2ul,end.ReleasedAllocations);
+    })),
+    ("guarded buffer detects prefix and suffix damage and still frees", Sync(()=>{
+        var tracker=new AllocationTracker();
+        var a=new GuardedNativeBuffer<int>(tracker,4);Marshal.WriteByte(a.Address-1,0);
+        Throws<InvalidOperationException>(a.Validate);Throws<InvalidOperationException>(a.Dispose);a.Dispose();
+        Throws<ObjectDisposedException>(()=>{_=a.Address;});
+        var b=new GuardedNativeBuffer<int>(tracker,4);Marshal.WriteByte(b.Address+16,0);
+        True(!b.GuardsIntact);Throws<InvalidOperationException>(b.Dispose);
+        var snap=tracker.Snapshot();Eq(0,snap.LiveAllocations);Eq(2ul,snap.CorruptedAllocations);
+    })),
+    ("guarded allocation concurrent ledger stress", Sync(()=>{
+        var ledger=new AllocationTracker();Parallel.For(0,1000,i=>{using var buffer=new GuardedNativeBuffer<int>(ledger,10);buffer.Span[0]=i;});
+        var result=ledger.Snapshot();Eq(0,result.LiveAllocations);Eq(1000ul,result.TotalAllocations);Eq(1000ul,result.ReleasedAllocations);
+    })),
+    ("deferred GPU destruction follows serial and FIFO ties", Sync(()=>{
+        var queue=new DeferredDisposalQueue();var sequence=new List<int>();
+        queue.Retire(3,()=>sequence.Add(3));queue.Retire(1,()=>sequence.Add(1));queue.Retire(3,()=>sequence.Add(4));
+        queue.AdvanceCompleted(2);Sequence(new[]{1},sequence);Eq(2,queue.PendingCount);
+        queue.Retire(2,()=>sequence.Add(2));queue.AdvanceCompleted(3);Sequence(new[]{1,2,3,4},sequence);
+        Eq(0,queue.PendingCount);Throws<ArgumentOutOfRangeException>(()=>queue.AdvanceCompleted(2));
+    })),
+    ("deferred destruction drains after callback failure", Sync(()=>{
+        var queue=new DeferredDisposalQueue();int completed=0;
+        queue.Retire(1,()=>throw new IOException());queue.Retire(1,()=>completed++);
+        Throws<AggregateException>(()=>queue.AdvanceCompleted(1));Eq(1,completed);Eq(0,queue.PendingCount);
+        queue.AdvanceCompleted(1);Eq(1,completed);
+    })),
+    ("chunk archetype visits contiguous arrays and swap-removes", Sync(()=>{
+        var world=new ChunkWorld<int,long>(8);
+        var handles=Enumerable.Range(0,19).Select(i=>world.Create(i,i*2L)).ToArray();
+        Eq(3,world.ChunkCount);world.Destroy(handles[3]);Eq((18,36L),world.Get(handles[18]));
+        var n=world.Create(100,200L);Eq(handles[3].Slot,n.Slot);True(!world.IsAlive(handles[3]));
+        int count=0;world.VisitChunks((entities,first,second)=>{Eq(entities.Length,first.Length);for(int i=0;i<first.Length;i++){Eq(first[i]*2L,second[i]);first[i]++;count++;}});
+        Eq(19,count);Eq((101,200L),world.Get(n));Throws<InvalidOperationException>(()=>world.Destroy(handles[3]));
+        Throws<InvalidOperationException>(()=>world.VisitChunks((_,_,_)=>world.Create(1,2)));Eq(19,world.Count);
+        True(!world.IsAlive(new ChunkWorld<int,long>().Create(0,0)));
+    })),
+    ("chunk archetype randomized dictionary model", Sync(()=>{
+        var world=new ChunkWorld<int,long>(7);var expected=new Dictionary<ChunkWorld<int,long>.Handle,(int,long)>();var random=new Random(145);
+        for(int i=0;i<6000;i++){
+            if(expected.Count==0||(expected.Count<100&&random.Next(2)==0)){var h=world.Create(i,i*3L);expected.Add(h,(i,i*3L));}
+            else {var h=expected.Keys.ElementAt(random.Next(expected.Count));Eq(expected[h],world.Get(h));world.Destroy(h);expected.Remove(h);True(!world.IsAlive(h));}
+            Eq(expected.Count,world.Count);Eq((expected.Count+6)/7,world.ChunkCount);
+        }
+        var actual=new Dictionary<ChunkWorld<int,long>.Handle,(int,long)>();world.VisitChunks((e,a,b)=>{for(int i=0;i<e.Length;i++)actual.Add(e[i],(a[i],b[i]));});
+        Eq(expected.Count,actual.Count);foreach(var e in expected)Eq(e.Value,actual[e.Key]);
+    })),
+    ("Vulkan graph barriers map real stage/access/layout flags", Sync(()=>{
+        var g=ResourceSynchronization.Compile([new("color",ResourceKind.Image)],[new("draw",new ResourceUse("color",ResourceUsage.ColorAttachmentWrite)),
+            new("copy",new ResourceUse("color",ResourceUsage.TransferSource))]);
+        var a=VulkanSynchronization.Translate(g.Barriers[0]);Eq(1u,a.SourceStages);Eq(0,a.OldImageLayout);Eq(2,a.NewImageLayout);
+        var b=VulkanSynchronization.Translate(g.Barriers[1]);Eq(0x400u,b.SourceStages);Eq(0x100u,b.SourceAccess);
+        Eq(0x1000u,b.DestinationStages);Eq(0x800u,b.DestinationAccess);Eq(6,b.NewImageLayout);
+        Throws<NotSupportedException>(()=>VulkanSynchronization.Translate(g.Barriers[1] with {DestinationStages=PipelineStages.Present,NewLayout=ResourceLayout.Present}));
+    })),
     ("alignment power-of-two and overflow", Sync(() => { Eq((nuint)64, Guard.AlignUp(33,64)); Throws<ArgumentOutOfRangeException>(() => Guard.AlignUp(1,3)); Throws<OverflowException>(() => Guard.AlignUp(nuint.MaxValue,64)); })),
     ("fixed step preserves backlog", Sync(() => { var c = new FixedStepClock(TimeSpan.FromMilliseconds(10),2); var frames = new List<ulong>(); Eq(2,c.Advance(TimeSpan.FromMilliseconds(35),f=>frames.Add(f.Frame))); Eq(15.0,c.Pending.TotalMilliseconds); Eq(1,c.Advance(TimeSpan.Zero,f=>frames.Add(f.Frame))); Sequence(new ulong[]{1,2,3},frames); })),
     ("buffer alignment, zeroing, mutation", Sync(() => { using var b = new NativeBuffer<long>(17,128); Eq(0L,(long)b.Address%128); True(b.Span.ToArray().All(v=>v==0)); b.Span[16]=42; Eq(42L,b.Span[16]); })),
@@ -196,6 +286,22 @@ var tests = new (string Name, Func<Task> Run)[]
         var repeat=VulkanRuntime.RunBufferFill(0x12345678,257);
         Eq(VulkanSmokeStatus.Succeeded,repeat.Status);Eq(257,repeat.VerifiedWords);
     })),
+    ("Vulkan graphics triangle and screenshot readback", Sync(()=>{
+        Throws<ArgumentOutOfRangeException>(()=>VulkanRuntime.RenderTriangle(0,64));
+        Throws<ArgumentOutOfRangeException>(()=>VulkanRuntime.RenderTriangle(64,4096));
+        var result=VulkanRuntime.RenderTriangle(127,93);
+        if(result.Status==VulkanSmokeStatus.Unavailable && Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")
+        { Console.WriteLine($"  Vulkan graphics skipped: {result.Error}"); return; }
+        if(result.Status!=VulkanSmokeStatus.Succeeded)throw new Exception($"Vulkan graphics {result.Status}: {result.Error}");
+        Eq(127*93*4,result.Rgba.Length);
+        True(result.TrianglePixels>2800 && result.TrianglePixels<3400);
+        Sequence(new byte[]{0,0,255,255},result.Rgba.Span[..4].ToArray());
+        Sequence(new byte[]{255,64,0,255},result.Rgba.Span.Slice((46*127+63)*4,4).ToArray());
+        using var ppm=new MemoryStream(); result.WritePpm(ppm); Eq(127*93*3+14,(int)ppm.Length);
+        var repeat=VulkanRuntime.RenderTriangle(127,93);
+        Eq(VulkanSmokeStatus.Succeeded,repeat.Status); Sequence(result.Rgba.ToArray(),repeat.Rgba.ToArray());
+        Console.WriteLine($"  Verified {result.Width*result.Height} RGBA pixels, {result.TrianglePixels} triangle pixels on {result.DeviceName}");
+    })),
     ("Vulkan version decoding", Sync(()=>Eq(new VulkanVersion(1,3,280),VulkanVersion.Decode((1u<<22)|(3u<<12)|280u)))),
     ("Vulkan optional loader probe", Sync(()=>{var result=VulkanProbe.Probe();if(result.PhysicalDeviceCount is not null){True(result.LoaderAvailable);True(result.ApiVersion is not null);Eq<string?>(null,result.Error);}else{True(result.Error is not null);Console.WriteLine($"  Vulkan integration unavailable: {result.Error}");}}))
 };
@@ -236,7 +342,7 @@ static void VerifyVulkanAbi()
         if(actual!=expected)throw new Exception($"{parts[0]} {parts[1]}: C {expected}, managed {actual}");
         checks++;
     }
-    True(checks>=300);Console.WriteLine($"  Verified {checks} native C layout values.");
+    True(checks>=605);Console.WriteLine($"  Verified {checks} native C layout values.");
 }
 static string CLibrary()=>OperatingSystem.IsWindows()?"ucrtbase.dll":"libc.so.6";
 

@@ -28,3 +28,9 @@
 - Unmanaged keys with value equality and unmanaged values. Capacity is a power of two.
 - Linear probing uses explicit occupancy states. Deletion leaves a tombstone; insertion rehashes to reclaim tombstones or doubles capacity when appropriate.
 - Equality/hash implementations must be consistent and stable for stored keys. There are no concurrent access guarantees, ordering guarantees, or adversarial-hash resistance.
+
+## GuardedNativeBuffer<T> / AllocationTracker
+- Opt-in diagnostic buffer; the caller supplies a tracker and allocation tag. The payload remains aligned; a prefix and suffix are filled with canaries.
+- Validate and Dispose inspect both canaries. A damaged Dispose frees the native allocation, records the corruption, then throws; it is still idempotent.
+- Snapshot lists outstanding tracked allocations and requested/reserved/peak bytes; finalization marks undisposed allocations as abandoned, but should not replace deterministic disposal.
+- Detection is best-effort: nearby writes that alter canaries are caught, not arbitrary wild writes, reads, or writes after free. Only tracked allocations are counted. The raw backing buffer may reserve alignment padding beyond the suffix.

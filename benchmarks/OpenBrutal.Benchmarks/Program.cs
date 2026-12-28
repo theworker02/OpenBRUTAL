@@ -19,6 +19,10 @@ Measure("pool-rent-return",()=>{using var p=new NativePool<int>(n);var handles=n
 Measure("managed-dictionary",()=>{var m=new Dictionary<int,int>(n);for(int i=0;i<n;i++)m[i]=i;long sum=0;for(int i=0;i<n;i++)sum+=m[i];checksum=sum;});
 Measure("native-hash-map",()=>{using var m=new NativeHashMap<int,int>(n);for(int i=0;i<n;i++)m.Set(i,i);long sum=0;for(int i=0;i<n;i++){m.TryGetValue(i,out int x);sum+=x;}checksum=sum;});
 Measure("ecs-create-set-read",()=>{var w=new World();for(int i=0;i<n;i++)w.Set(w.Create(),i);long sum=0;foreach(var e in w.Query<int>()){w.TryGet<int>(e,out int x);sum+=x;}checksum=sum;});
+Measure("ecs-sparse-two-components",()=>{var w=new World();for(int i=0;i<n;i++){var e=w.Create();w.Set(e,i);w.Set(e,i*2L);}long sum=0;foreach(var e in w.Query<int,long>()){w.TryGet<int>(e,out int a);w.TryGet<long>(e,out long b);sum+=a+b;}checksum=sum;});
+Measure("ecs-chunk-two-components",()=>{var w=new ChunkWorld<int,long>();for(int i=0;i<n;i++)w.Create(i,i*2L);long sum=0;w.VisitChunks((_,a,b)=>{for(int i=0;i<a.Length;i++)sum+=a[i]+b[i];});checksum=sum;});
+Measure("native-buffer-small-allocations",()=>{long sum=0;for(int i=0;i<n;i++){using var b=new NativeBuffer<int>(16);b.Span[0]=i;sum+=b.Span[0];}checksum=sum;});
+Measure("guarded-native-buffer-small-allocations",()=>{var tracker=new AllocationTracker();long sum=0;for(int i=0;i<n;i++){using var b=new GuardedNativeBuffer<int>(tracker,16);b.Span[0]=i;sum+=b.Span[0];}checksum=sum;});
 int jobs=Math.Min(n,10_000);
 Measure("independent-job-graph",()=>{int done=0;var g=new JobGraph(Enumerable.Range(0,jobs).Select(i=>new Job(i.ToString(),_=>{Interlocked.Increment(ref done);return ValueTask.CompletedTask;})));g.RunAsync(Math.Max(1,Environment.ProcessorCount)).GetAwaiter().GetResult();checksum=done;},jobs);
 Measure("independent-job-graph-waves",()=>{int done=0;var g=new JobGraph(Enumerable.Range(0,jobs).Select(i=>new Job(i.ToString(),_=>{Interlocked.Increment(ref done);return ValueTask.CompletedTask;})));g.RunWavesAsync(Math.Max(1,Environment.ProcessorCount)).GetAwaiter().GetResult();checksum=done;},jobs);

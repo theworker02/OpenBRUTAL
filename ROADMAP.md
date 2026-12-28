@@ -18,24 +18,33 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] **ABI-01 (first slice)**: 24 structs and 34 commands generated from a pinned Khronos registry, reproducibility check and 300 native C layout comparisons on Linux x64.
 - [x] Headless device/queue discovery, command pool, memory, fence and verified buffer transfer via Mesa software Vulkan.
 - [x] **GFX-02 (planning slice)**: typed resource uses, logical hazard and layout planning; tests.
-- [x] Strict Linux software-Vulkan and generated ABI CI job configured. Hosted workflow success pending.
+- [x] Strict Linux software-Vulkan and generated ABI CI job configured. Hosted Linux, Windows and strict Vulkan CI passed.
 
-## 0.1.0-alpha.3 — hardening and ABI expansion
+## 0.1.0-alpha.3 — graphics, diagnostics and data-oriented foundations
+- [x] Native Vulkan graphics pipeline: shader modules, render pass, image allocation/view, framebuffer, dispatch, copy and verified screenshot.
+- [x] Native GLFW window, polling/key state, surface, FIFO swapchain, graphics/present queue selection, acquire/draw/present synchronization and resize/minimize status.
+- [x] Generated ABI expansion: 63 structs, 70 commands, 605 native layout comparisons on x64.
+- [x] First MEM-01 slice: guarded allocation canaries, allocation ledger, live/peak/reserved metrics, corruption detection and benchmark.
+- [x] First GFX-02 native slice: Vulkan 1.0 barrier-mask translation used in transfer/readback, serial-based deferred disposal queue.
+- [x] ECS chunk-storage experiment and comparative sparse/chunk workload.
+- [x] Strict validation-layer, SPIR-V, Xvfb presentation and screenshot artifact CI configuration.
+
+## Next — hardening and ABI expansion
 - [ ] **MEM-01**: guarded allocation diagnostics, allocation counters, sanitizer/Valgrind experiments and lifetime misuse analysis. Accept: reproducible leak checks and documented overhead.
 - [ ] **MEM-02**: compare slab and free-list strategies under fragmentation; deterministic workload and peak resident bytes.
-- [ ] **ABI-01 follow-up**: expand native bindings for render passes, images, shaders and graphics pipelines; verify compiled C fixtures on Windows and ARM64.
+- [ ] **ABI-01 follow-up**: verify compiled C fixtures on Windows and ARM64; add descriptors, vertex inputs and dynamic pipeline state.
 - [ ] **COL-01**: hash-map adversarial and allocation-failure testing, alternate probing strategy comparison.
 - [ ] Scheduler follow-up: allocation overhead, persistent worker pool, bounded queue/backpressure and work-stealing experiments.
 - [ ] **TEST-01**: formal ABI and memory tests for ARM64, CI test output and fuzzing.
 
 ## 0.2.0 — graphics and platform
-- [ ] Native window API adapter and event/input abstraction.
-- [ ] Window/surface, swapchain ownership, graphics pipeline and validation-layer-enabled triangle sample (headless transfer already implemented).
-- [ ] Translate typed resource synchronization plan to validated Vulkan barriers; GPU resource lifetime deferred deletion and screenshot-based integration tests.
-- [ ] Verify hosted headless Vulkan CI; GPU integration tests on real hardware.
+- [ ] Expand the GLFW adapter into a reusable platform abstraction (mouse, resize, event queue, multiple windows).
+- [ ] Persistent device/surface/swapchain and frames in flight, resize-safe recreation, separate graphics/present families, indexed meshes, texture and descriptor support.
+- [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences and test screenshots beyond the triangle.
+- [ ] GPU integration tests on physical hardware/Windows WSI.
 
 ## 0.3.0 — data-oriented engine services
-- [ ] ECS archetypes and chunk storage; query filters, structural change buffer and deterministic iteration option.
+- [ ] Generalized multi-archetype ECS, component migration, query filters, structural change buffer and deterministic iteration option.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
 - [ ] Asset import pipeline, versioned serialization, content hashing and incremental rebuild.
 - [ ] Optional physics integration through a stable, documented ABI.

@@ -11,7 +11,7 @@ python3 tools/vulkan/generate.py /path/to/Vulkan-Headers/registry/vk.xml
 python3 tools/vulkan/generate.py --verify /path/to/Vulkan-Headers/registry/vk.xml
 ```
 
-No registry download is required to build; generated C# and C fixtures are checked in. The intentionally narrow allowlist generates 24 core structs, 34 delegates and 33 constants. Primitive aliases, handles, pointer nesting and fixed arrays are represented using C# unmanaged types; unneeded pointed-to structs are opaque void pointers. Unsupported by-value types and multi-dimensional arrays fail generation.
+No registry download is required to build; generated C# and C fixtures are checked in. The intentionally narrow allowlist generates 63 core/KHR structs and unions, 70 delegates and 112 constants. Primitive aliases, handles, pointer nesting and fixed arrays and overlapping union fields are represented using C# unmanaged types; unneeded pointed-to structs are opaque void pointers. Unsupported by-value types and multi-dimensional arrays fail generation.
 
 ## Native layout verification
 
@@ -23,8 +23,23 @@ gcc -I/path/to/Vulkan-Headers/include tools/vulkan/abi-layout.c -o /tmp/vulkan-l
 OPENBRUTAL_VULKAN_ABI_FIXTURE=/tmp/vulkan-abi.txt dotnet run --project tests/OpenBrutal.Tests -c Release
 ```
 
-The committed Linux x64 fixture contains 300 native sizes and offsets; tests compare C# marshaling layouts field-by-field. The same C fixture can be compiled on Windows with clang or MSVC and provided via the environment variable. Windows/ARM64 independent ABI verification is still outstanding.
+The committed Linux x64 fixture contains 605 native sizes and offsets; tests compare C# marshaling layouts field-by-field. The same C fixture can be compiled on Windows with clang or MSVC and provided via the environment variable. Windows/ARM64 independent ABI verification is still outstanding.
 
 ## Software Vulkan
 
-Install a compatible Vulkan loader and Mesa Lavapipe (e.g. mesa-vulkan-drivers in Linux distro repositories). Set VK_DRIVER_FILES to the Lavapipe ICD JSON, then OPENBRUTAL_REQUIRE_VULKAN=1 to turn missing/unavailable Vulkan into failure. The transfer test records a command to fill a buffer, inserts a transfer-to-host memory barrier, submits a fence, maps host-visible coherent memory, and compares every word. It is not a triangle or presentation test.
+Install a compatible Vulkan loader and Mesa Lavapipe (e.g. mesa-vulkan-drivers in Linux distro repositories). Set VK_DRIVER_FILES to the Lavapipe ICD JSON, then OPENBRUTAL_REQUIRE_VULKAN=1 to turn missing/unavailable Vulkan into failure. The transfer test records a command to fill a buffer, inserts a transfer-to-host memory barrier, submits a fence, maps host-visible coherent memory, and compares every word. The graphics test also draws and verifies every pixel of an offscreen triangle; the optional WSI test presents two native frames on a desktop/Xvfb. See the rendering specification.
+
+
+## Original shaders
+
+The committed SPIR-V words are generated from the two original GLSL sources with glslang 15.2.0:
+
+```sh
+python3 tools/vulkan/compile-shaders.py --compiler glslangValidator
+# Using the identical compiler version:
+python3 tools/vulkan/compile-shaders.py --compiler glslangValidator --verify
+# Validate the exact embedded words independently:
+python3 tools/vulkan/validate-shaders.py
+```
+
+Runtime compilation and shader compiler deployment are not required. Different compiler versions may produce different valid words; review regenerated shader bytes and verify the native pixel tests. The SPIR-V validator executes `spirv-val --target-env vulkan1.0`.

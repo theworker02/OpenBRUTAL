@@ -17,7 +17,15 @@ VkPhysicalDeviceProperties VkPhysicalDeviceLimits VkPhysicalDeviceSparseProperti
 VkExtent3D VkQueueFamilyProperties VkPhysicalDeviceMemoryProperties VkMemoryType VkMemoryHeap
 VkDeviceQueueCreateInfo VkDeviceCreateInfo VkBufferCreateInfo VkMemoryRequirements VkMemoryAllocateInfo
 VkCommandPoolCreateInfo VkCommandBufferAllocateInfo VkCommandBufferBeginInfo VkSubmitInfo VkFenceCreateInfo
-VkBufferMemoryBarrier
+VkBufferMemoryBarrier VkFormatProperties VkImageCreateInfo VkImageViewCreateInfo VkImageSubresourceRange
+VkImageSubresourceLayers VkComponentMapping VkExtent2D VkOffset2D VkOffset3D VkRect2D
+VkAttachmentDescription VkAttachmentReference VkSubpassDescription VkSubpassDependency VkRenderPassCreateInfo
+VkFramebufferCreateInfo VkShaderModuleCreateInfo VkPipelineShaderStageCreateInfo VkPipelineVertexInputStateCreateInfo
+VkPipelineInputAssemblyStateCreateInfo VkViewport VkPipelineViewportStateCreateInfo VkPipelineRasterizationStateCreateInfo
+VkPipelineMultisampleStateCreateInfo VkPipelineColorBlendAttachmentState VkPipelineColorBlendStateCreateInfo
+VkPipelineLayoutCreateInfo VkGraphicsPipelineCreateInfo VkRenderPassBeginInfo VkImageMemoryBarrier VkBufferImageCopy
+VkClearColorValue VkClearDepthStencilValue VkClearValue
+VkSurfaceCapabilitiesKHR VkSurfaceFormatKHR VkSwapchainCreateInfoKHR VkPresentInfoKHR VkSemaphoreCreateInfo
 """.split()
 COMMANDS = """
 vkGetInstanceProcAddr vkGetDeviceProcAddr vkEnumerateInstanceVersion vkEnumerateInstanceExtensionProperties
@@ -27,6 +35,14 @@ vkCreateDevice vkDestroyDevice vkGetDeviceQueue vkDeviceWaitIdle vkCreateBuffer 
 vkGetBufferMemoryRequirements vkAllocateMemory vkFreeMemory vkBindBufferMemory vkMapMemory vkUnmapMemory
 vkCreateCommandPool vkDestroyCommandPool vkAllocateCommandBuffers vkBeginCommandBuffer vkEndCommandBuffer
 vkCmdFillBuffer vkCmdPipelineBarrier vkCreateFence vkDestroyFence vkQueueSubmit vkWaitForFences
+vkGetPhysicalDeviceFormatProperties vkCreateImage vkDestroyImage vkGetImageMemoryRequirements vkBindImageMemory
+vkCreateImageView vkDestroyImageView vkCreateRenderPass vkDestroyRenderPass vkCreateFramebuffer vkDestroyFramebuffer
+vkCreateShaderModule vkDestroyShaderModule vkCreatePipelineLayout vkDestroyPipelineLayout vkCreateGraphicsPipelines
+vkDestroyPipeline vkCmdBeginRenderPass vkCmdEndRenderPass vkCmdBindPipeline vkCmdDraw vkCmdCopyImageToBuffer
+vkDestroySurfaceKHR vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceCapabilitiesKHR
+vkGetPhysicalDeviceSurfaceFormatsKHR vkGetPhysicalDeviceSurfacePresentModesKHR vkEnumerateDeviceExtensionProperties
+vkCreateSwapchainKHR vkDestroySwapchainKHR vkGetSwapchainImagesKHR vkAcquireNextImageKHR vkQueuePresentKHR
+vkCreateSemaphore vkDestroySemaphore vkQueueWaitIdle
 """.split()
 CONSTANTS = """
 VK_SUCCESS VK_INCOMPLETE VK_STRUCTURE_TYPE_APPLICATION_INFO VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
@@ -40,6 +56,31 @@ VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU VK_PHYSICAL_DEVICE_TYPE_CPU
 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT VK_MEMORY_PROPERTY_HOST_COHERENT_BIT VK_BUFFER_USAGE_TRANSFER_DST_BIT
 VK_SHARING_MODE_EXCLUSIVE VK_COMMAND_BUFFER_LEVEL_PRIMARY VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
 VK_ACCESS_TRANSFER_WRITE_BIT VK_ACCESS_HOST_READ_BIT VK_PIPELINE_STAGE_TRANSFER_BIT VK_PIPELINE_STAGE_HOST_BIT
+VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO
+VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO
+VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
+VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
+VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
+VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO
+VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER VK_IMAGE_TYPE_2D VK_IMAGE_VIEW_TYPE_2D VK_FORMAT_R8G8B8A8_UNORM
+VK_IMAGE_TILING_OPTIMAL VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT VK_IMAGE_USAGE_TRANSFER_SRC_BIT VK_SAMPLE_COUNT_1_BIT
+VK_IMAGE_LAYOUT_UNDEFINED VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+VK_ATTACHMENT_LOAD_OP_CLEAR VK_ATTACHMENT_LOAD_OP_DONT_CARE VK_ATTACHMENT_STORE_OP_STORE VK_ATTACHMENT_STORE_OP_DONT_CARE
+VK_PIPELINE_BIND_POINT_GRAPHICS VK_IMAGE_ASPECT_COLOR_BIT VK_SHADER_STAGE_VERTEX_BIT VK_SHADER_STAGE_FRAGMENT_BIT
+VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST VK_POLYGON_MODE_FILL VK_CULL_MODE_NONE VK_FRONT_FACE_COUNTER_CLOCKWISE
+VK_COLOR_COMPONENT_R_BIT VK_COLOR_COMPONENT_G_BIT VK_COLOR_COMPONENT_B_BIT VK_COLOR_COMPONENT_A_BIT
+VK_SUBPASS_CONTENTS_INLINE VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT VK_ACCESS_TRANSFER_READ_BIT
+VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT
+VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR VK_STRUCTURE_TYPE_PRESENT_INFO_KHR VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+VK_IMAGE_LAYOUT_PRESENT_SRC_KHR VK_SUBOPTIMAL_KHR VK_ERROR_OUT_OF_DATE_KHR VK_PRESENT_MODE_FIFO_KHR
+VK_COLOR_SPACE_SRGB_NONLINEAR_KHR VK_FORMAT_B8G8R8A8_UNORM VK_FORMAT_B8G8R8A8_SRGB VK_FORMAT_R8G8B8A8_SRGB
+VK_FORMAT_UNDEFINED VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT VK_PIPELINE_STAGE_VERTEX_INPUT_BIT VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT VK_ACCESS_INDEX_READ_BIT
+VK_ACCESS_UNIFORM_READ_BIT VK_ACCESS_SHADER_READ_BIT VK_ACCESS_SHADER_WRITE_BIT VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+VK_ACCESS_HOST_WRITE_BIT VK_IMAGE_LAYOUT_GENERAL VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
 """.split()
 PRIMITIVES = {
     "void": "void", "char": "byte", "uint8_t": "byte", "int8_t": "sbyte",
@@ -61,6 +102,19 @@ def main():
     tree = ET.fromstring(raw)
     types = {n.get("name") or n.findtext("name"): n for n in tree.findall("./types/type") if api_supported(n)}
     enumerants = {n.get("name"): n for n in tree.findall("./enums/enum") if api_supported(n)}
+    # KHR extension enums may use registry offsets rather than literal values.
+    for extension in tree.findall("./extensions/extension"):
+        if "vulkan" not in extension.get("supported", "").split(","):
+            continue
+        for enum in extension.findall("./require/enum"):
+            if not api_supported(enum) or enum.get("alias"):
+                continue
+            if enum.get("offset") is not None:
+                number = int(enum.get("extnumber", extension.get("number")))
+                value = 1000000000 + (number - 1) * 1000 + int(enum.get("offset"))
+                enum.set("value", str(-value if enum.get("dir") == "-" else value))
+            if enum.get("value") is not None or enum.get("bitpos") is not None:
+                enumerants[enum.get("name")] = enum
     commands = {n.findtext("proto/name"): n for n in tree.findall("./commands/command") if api_supported(n)}
     selected = set(STRUCTS)
 
@@ -80,7 +134,7 @@ def main():
                 result = "int"
             elif cat == "funcpointer":
                 result = "nint"
-            elif cat == "struct" and name in selected:
+            elif cat in ("struct", "union") and name in selected:
                 result = name
             elif cat in ("struct", "union") and pointer_depth:
                 result = "void"  # opaque pointer to intentionally unsupported type
@@ -136,12 +190,15 @@ def main():
         t = types[name]
         arrays = []
         lines = []
+        union = t.get("category") == "union"
         c.append(f'    printf("{name} size %zu\\n", sizeof({name}));')
         for member in t.findall("member"):
             if not api_supported(member):
                 continue
             mapped, field, length = declarator(member)
             c.append(f'    printf("{name}.{field} offset %zu\\n", offsetof({name}, {field}));')
+            if union:
+                lines.append("    [FieldOffset(0)]")
             if length is None:
                 lines.append(f"    public {mapped} @{field};")
             elif mapped in FIXED_TYPES:
@@ -153,7 +210,7 @@ def main():
                 lines.append(f"    public {array_name} @{field};")
             else:
                 raise ValueError(f"Unsupported array element {mapped}")
-        output += arrays + ["[StructLayout(LayoutKind.Sequential)]", f"internal unsafe struct {name}", "{"] + lines + ["}", ""]
+        output += arrays + [f"[StructLayout(LayoutKind.{'Explicit' if union else 'Sequential'})]", f"internal unsafe struct {name}", "{"] + lines + ["}", ""]
     for name in COMMANDS:
         cmd = commands[name]
         ret = managed_type(cmd.findtext("proto/type"))

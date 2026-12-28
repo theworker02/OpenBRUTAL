@@ -19,22 +19,23 @@ flowchart TB
   Concurrency --> Core
   Collections --> Memory --> Core
   Game --> Vulkan --> Interop --> Core
+  Vulkan --> Graphics
   Game --> Collections
 ```
 
 ## Ownership and thread model
 
-The native buffer is a disposable owner. Spans are scoped borrows without runtime lifetime enforcement. Arena allocation is linear time in cleared bytes, amortized constant time in metadata. Pool handles carry an owner, a slot, and a generation; a generation is retired rather than wrapped. The arena, pool, vector, ring queue and ECS are single-threaded unless the caller supplies synchronization. Job graph execution is bounded and thread-safe only if job bodies follow their own data-access contracts. The scheduler queues ready jobs as their prerequisite counters reach zero, with a bounded worker count. It keeps the original wave executor as a baseline; it does not implement work stealing.
+The native buffer is a disposable owner. Spans are scoped borrows without runtime lifetime enforcement. Arena allocation is linear time in cleared bytes, amortized constant time in metadata. Pool handles carry an owner, a slot, and a generation; a generation is retired rather than wrapped. The arena, pool, vector, ring queue and ECS are single-threaded unless the caller supplies synchronization. Opt-in GuardedNativeBuffer provides canary checks and an allocation ledger without changing baseline allocator performance. Job graph execution is bounded and thread-safe only if job bodies follow their own data-access contracts. The scheduler queues ready jobs as their prerequisite counters reach zero, with a bounded worker count. It keeps the original wave executor as a baseline; it does not implement work stealing.
 
 ## Graphics
 
-Render graph compilation is backend independent. Imported resources have no writer in the graph; each non-imported version has exactly one producer. Read/write feedback requires explicit versions. The compiler produces a stable topological order and logical lifetime intervals. The typed synchronization planner emits conservative logical stage/access scopes and image-layout transitions. It does not emit Vulkan commands, infer subresource states, allocate GPU memory, or alias resources.
+Render graph compilation is backend independent. Imported resources have no writer in the graph; each non-imported version has exactly one producer. Read/write feedback requires explicit versions. The compiler produces a stable topological order and logical lifetime intervals. The typed synchronization planner emits conservative logical stage/access scopes and image-layout transitions. The backend translates its supported non-presentation scopes into Vulkan 1.0 masks and uses the transfer-to-host translation in native commands. Full resource-handle execution, subresource tracking, allocation and aliasing are future work.
 
-The Vulkan module uses a reproducible pinned Khronos registry to generate 24 core structures and 34 command delegates, with native C layout fixtures. It supports global/instance/device dispatch, extensions/layers, physical devices, queue selection, logical-device creation, a transfer command and coherent host-memory readback. Native handles do not escape. The graph planner and transfer demo are separate; a full renderer and window remain future work.
+The Vulkan module uses the pinned Khronos registry to generate 63 core and WSI structures/unions and 70 commands with C layout fixtures. It supports real offscreen rasterization and per-pixel readback, plus an optional GLFW surface and FIFO swapchain path. The reference WSI backend creates a scoped device and swapchain per frame and drains queues before destroying resources; a persistent frame context is intentionally deferred. The serial-based deferred disposal queue is available to future persistent GPU resource owners; it is not yet a device fence manager.
 
 ## Data layout
 
-Native collections use contiguous backing storage. ECS uses dense managed lists and a sparse dictionary, trading memory predictability for simplicity at alpha. A future archetype implementation must be benchmarked against this baseline. Mathematics relies on System.Numerics rather than claiming bespoke SIMD kernels.
+Native collections use contiguous backing storage. The sparse ECS remains the baseline. The experimental fixed two-component ChunkWorld uses dense structure-of-arrays chunks, generation-checked entity IDs, swap-removal, and scoped span visitors. Generalized archetype migration is not yet implemented. Mathematics relies on System.Numerics rather than claiming bespoke SIMD kernels.
 
 ## Cross-platform policy
 

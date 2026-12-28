@@ -27,3 +27,18 @@ Same Debian 13 x64 / SDK 10.0.405 / runtime 10.0.16 environment.
 ### SHA-256 checkout/build compatibility follow-up
 
 Hosted alpha.2 checkout and exact event-SHA verification succeeded, resolving alpha.1's checkout failure. The SDK's GitHub SourceLink URL generator then rejected the 64-hex Git revision during compilation. The narrow build-target workaround disables SourceLink URL generation only for a detected SHA-256 revision; it does not disable compilation/tests or change Git checkout. In a fresh real local SHA-256 Git repository, .NET 10 built the Core project with no warnings/errors and the full 64-hex commit was retained in AssemblyInformationalVersion. SHA-1 builds retain normal SourceLink behavior. Hosted rerun is a separate result.
+
+## Alpha.3 validation — 2026-12-28
+
+Debian 13 x64, .NET SDK 10.0.405/runtime 10.0.16, Mesa 25.0.7 llvmpipe (LLVM 19.1.7), Vulkan loader 1.4.309 and Khronos validation layers 1.4.309.0.
+
+- Release build: all 12 projects, zero warnings and zero errors.
+- 70/70 tests passed with OPENBRUTAL_REQUIRE_VULKAN=1, OPENBRUTAL_REQUIRE_WSI=1 and validation layer enabled. Xvfb via authenticated loopback X11 transport (Unix sockets restricted in execution environment). Two Vulkan swapchain frames presented successfully; no validation error or VUID was reported, including with synchronization validation enabled.
+- 63 generated Vulkan core/KHR structs and unions, 70 delegates, 112 constants; all 605 C size/offset checks matched. Registry generation verified byte-for-byte.
+- Original vertex (277 words) and fragment (91 words) SPIR-V passed SPIRV-Tools validation targeting Vulkan 1.0, and regeneration with glslang 15.2.0 matched checked-in words.
+- Offscreen pipeline: verified all 11,811 pixels of 127×93 test image, including 3,127 triangle pixels; repeated rendering returned identical RGBA bytes. Actual sample produced 320×240 PPM with 20,160 triangle pixels and verified 1,024 buffer words. Test verified 4,096 transfer words plus a second 257-word transfer.
+- Guarded allocator: concurrent tracking stress with 1,000 owners, prefix/suffix corruption detection and zero outstanding allocations after disposal. Chunk ECS: model-based 6,000-operation stress, cross-chunk swap-removal and mutation guard. Deferred disposal: serial ordering, FIFO ties and exception drain.
+- [Alpha.3 exploratory benchmark](../benchmarks/baselines/debian13-x64-net10.0.16-alpha3.json): 16 workloads, 10,000 elements, seven measurements after two warmups. Two-component sparse ECS measured median 2.8902 ms / 2,779,384 managed bytes; experimental chunk storage 0.4595 ms / 1,161,128 managed bytes, with equal checksums. Small native allocations median 1.001 ms; guarded allocations 5.767 ms, showing diagnostic overhead. This is one local environment and one fixed workload, not a general performance guarantee. Managed allocation counters do not include native reserved bytes.
+- Hosted CI configuration adds strict software WSI, shader validation, validation-layer error checking and a screenshot/log artifact. Hosted result is tracked by GitHub Actions separately.
+
+Limits: a physical GPU, native Windows WSI and independently compiled Windows/ARM64 layouts have not been tested here. Desktop presentation is a scoped per-frame reference implementation, not a persistent renderer. The chunk experiment covers a fixed two-component archetype; the guarded allocator detects canary damage, not every possible memory error.

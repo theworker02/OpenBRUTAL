@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../OpenBrutal.Interop/OpenBrutal.Interop.csproj" />
+    <ProjectReference Include="../OpenBrutal.Graphics/OpenBrutal.Graphics.csproj" />
   </ItemGroup>
 </Project>

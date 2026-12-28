@@ -1,0 +1,154 @@
+{
+  "runtime": ".NET 10.0.16",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "architecture": "X64",
+  "logicalProcessors": 9,
+  "n": 10000,
+  "trials": 7,
+  "results": [
+    {
+      "name": "managed-list-add-sum",
+      "operations": 10000,
+      "medianMs": 0.0492,
+      "minMs": 0.0445,
+      "maxMs": 0.0864,
+      "medianManagedBytes": 40056,
+      "checksum": 49995000
+    },
+    {
+      "name": "native-vector-add-sum",
+      "operations": 10000,
+      "medianMs": 0.0607,
+      "minMs": 0.0585,
+      "maxMs": 0.3875,
+      "medianManagedBytes": 80,
+      "checksum": 49995000
+    },
+    {
+      "name": "arena-allocate-write",
+      "operations": 10000,
+      "medianMs": 0.0774,
+      "minMs": 0.0707,
+      "maxMs": 0.2028,
+      "medianManagedBytes": 104,
+      "checksum": 49995000
+    },
+    {
+      "name": "pool-rent-return",
+      "operations": 10000,
+      "medianMs": 0.3672,
+      "minMs": 0.3,
+      "maxMs": 0.6219,
+      "medianManagedBytes": 370216,
+      "checksum": 49995000
+    },
+    {
+      "name": "managed-dictionary",
+      "operations": 10000,
+      "medianMs": 0.2302,
+      "minMs": 0.1652,
+      "maxMs": 0.5747,
+      "medianManagedBytes": 202192,
+      "checksum": 49995000
+    },
+    {
+      "name": "native-hash-map",
+      "operations": 10000,
+      "medianMs": 0.8503,
+      "minMs": 0.7381,
+      "maxMs": 0.973,
+      "medianManagedBytes": 88,
+      "checksum": 49995000
+    },
+    {
+      "name": "ecs-create-set-read",
+      "operations": 10000,
+      "medianMs": 1.1173,
+      "minMs": 0.8107,
+      "maxMs": 2.5375,
+      "medianManagedBytes": 1471960,
+      "checksum": 49995000
+    },
+    {
+      "name": "ecs-sparse-two-components",
+      "operations": 10000,
+      "medianMs": 2.8902,
+      "minMs": 2.3992,
+      "maxMs": 4.5121,
+      "medianManagedBytes": 2779384,
+      "checksum": 149985000
+    },
+    {
+      "name": "ecs-chunk-two-components",
+      "operations": 10000,
+      "medianMs": 0.4595,
+      "minMs": 0.2676,
+      "maxMs": 0.6215,
+      "medianManagedBytes": 1161128,
+      "checksum": 149985000
+    },
+    {
+      "name": "native-buffer-small-allocations",
+      "operations": 10000,
+      "medianMs": 1.001,
+      "minMs": 0.8182,
+      "maxMs": 2.2995,
+      "medianManagedBytes": 480000,
+      "checksum": 49995000
+    },
+    {
+      "name": "guarded-native-buffer-small-allocations",
+      "operations": 10000,
+      "medianMs": 5.767,
+      "minMs": 5.106,
+      "maxMs": 7.0831,
+      "medianManagedBytes": 1520336,
+      "checksum": 49995000
+    },
+    {
+      "name": "independent-job-graph",
+      "operations": 10000,
+      "medianMs": 5.92,
+      "minMs": 4.5309,
+      "maxMs": 14.1079,
+      "medianManagedBytes": 2912224,
+      "checksum": 10000
+    },
+    {
+      "name": "independent-job-graph-waves",
+      "operations": 10000,
+      "medianMs": 17.7432,
+      "minMs": 6.541,
+      "maxMs": 28.0423,
+      "medianManagedBytes": 3413888,
+      "checksum": 10000
+    },
+    {
+      "name": "skewed-dag-ready-queue",
+      "operations": 14,
+      "medianMs": 52.4823,
+      "minMs": 51.5564,
+      "maxMs": 57.4522,
+      "medianManagedBytes": 21064,
+      "checksum": 14
+    },
+    {
+      "name": "skewed-dag-waves",
+      "operations": 14,
+      "medianMs": 76.2417,
+      "minMs": 74.8891,
+      "maxMs": 79.7071,
+      "medianManagedBytes": 27264,
+      "checksum": 14
+    },
+    {
+      "name": "typed-render-graph-chain",
+      "operations": 2000,
+      "medianMs": 8.4731,
+      "minMs": 5.288,
+      "maxMs": 43.841,
+      "medianManagedBytes": 4513208,
+      "checksum": 1999
+    }
+  ]
+}

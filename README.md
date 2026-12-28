@@ -4,23 +4,23 @@
 
 OpenBRUTAL explores low-level native interoperability, explicit memory ownership, data-oriented computation and modular engine services. It is inspired by [Ahwoo's BRUTAL framework](https://github.com/ahwootech/BRUTAL), but is not a fork, an official project, or a drop-in replacement. This repository contains original implementations; no upstream BRUTAL source, assets, or packages are included.
 
-> **Status: experimental alpha (0.1.0-alpha.2).** Public APIs may change. Native memory APIs require careful lifetime management. Do not use this build in production without auditing it.
+> **Status: experimental alpha (0.1.0-alpha.3).** Public APIs may change. Native memory APIs require careful lifetime management. Do not use this build in production without auditing it.
 
 ## What works now
 
 | Module | Implementation |
 |---|---|
 | Core | Checked alignment, bounded fixed-step timekeeping |
-| Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool |
+| Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool, opt-in guarded allocations and live/peak/reserved-byte accounting |
 | Collections | Growable unmanaged vector, fixed-capacity FIFO ring queue, open-addressed hash map |
 | Interop | Dynamic native library loading, symbol resolution and scoped native calls |
 | Mathematics | SRT transforms, quaternion rotation and axis-aligned bounding boxes/ray tests |
 | Concurrency | Validated dependency DAG, dependency-driven ready queue, bounded workers, failure/cancellation propagation; wave baseline |
-| ECS | Generational entities and typed sparse-set component storage |
-| Graphics | Versioned graph validation, lifetimes, typed resource synchronization and image-layout planning |
-| Vulkan | Generated core ABI, instance/extension/layer and device/queue discovery, headless device creation, command submission and verified buffer readback |
+| ECS | Generational entities, typed sparse-set storage and experimental two-component SoA chunks |
+| Graphics | Versioned graph validation, typed resource synchronization, deferred destruction by submission serial |
+| Vulkan | Generated core/KHR ABI, device/queue discovery, real graphics pipeline, verified RGBA8 triangle and GLFW swapchain presentation |
 
-The Vulkan sample executes and verifies an actual headless buffer-fill command on a supported driver (tested with Mesa llvmpipe). It does **not** render a triangle or open a window yet. The optional modular renderer, ABI compatibility layer, physics, audio, assets, scripting, networking and editor remain research milestones.
+The Vulkan backend runs a real Vulkan 1.0 graphics pipeline (original GLSL compiled to SPIR-V), draws a triangle, and verifies a complete offscreen RGBA8 image. An optional GLFW 3 desktop path creates a native surface and presents a rendered triangle through a FIFO swapchain. Both paths have been tested with Mesa llvmpipe and Khronos validation layers. This is a scoped reference renderer, not a persistent multi-frame renderer or full engine. Meshes, descriptors, render-graph execution, physical-GPU testing and BRUTAL compatibility remain research milestones.
 
 ## Quick start
 
@@ -33,7 +33,19 @@ dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
 dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 100000
 ```
 
-The solution contains no external NuGet package references. The test runner is a dependency-free executable (not `dotnet test`); it returns nonzero for failures. Vulkan integration is optional by default, and a missing loader/device is reported rather than treated as successful rendering. Set `OPENBRUTAL_REQUIRE_VULKAN=1` to require successful discovery and buffer readback on a configured Vulkan driver.
+The solution contains no external NuGet package references. The test runner is a dependency-free executable (not `dotnet test`); it returns nonzero for failures. Vulkan integration is optional by default, and a missing loader/device is reported rather than treated as successful rendering. Set `OPENBRUTAL_REQUIRE_VULKAN=1` to require successful native transfer and graphics readback on a configured Vulkan driver.
+
+### Render a triangle
+
+```sh
+# Headless render and write a verified PPM screenshot
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --triangle-output triangle.ppm
+
+# Optional desktop demo; requires GLFW 3 and a Vulkan loader/driver
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --present
+```
+
+The desktop demo polls the window and exits on Escape or close. On Linux install `libglfw3` and a Vulkan ICD; on Windows provide a trusted `glfw3.dll` available to the process. GLFW and driver binaries are not bundled. Set `OPENBRUTAL_REQUIRE_WSI=1` to require the opt-in native window test on a desktop or Xvfb. For strict validation, see [Vulkan rendering specification](docs/specifications/vulkan-rendering.md).
 
 ### Explicit lifetimes
 

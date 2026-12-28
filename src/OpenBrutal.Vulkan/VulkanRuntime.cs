@@ -51,8 +51,8 @@ public static class VulkanDeviceSelector
 }
 
 /// <summary>Headless Vulkan 1.0 instance/device discovery and a real transfer/readback smoke test.
-/// All Vulkan handles are scoped to the call. No windows/swapchain or graphics pipeline yet.</summary>
-public static unsafe class VulkanRuntime
+/// All Vulkan handles are scoped to the call. Includes headless graphics rendering; window presentation is separate.</summary>
+public static unsafe partial class VulkanRuntime
 {
     private const uint MaxEnumeration = 16384;
     private const int MaxRetries = 4;
@@ -173,11 +173,11 @@ public static unsafe class VulkanRuntime
         catch (EntryPointNotFoundException) { return new(1, 0, 0); }
     }
 
-    private static T WithInstance<T>(vkGetInstanceProcAddr get, Func<nint,T> action)
+    private static T WithInstance<T>(vkGetInstanceProcAddr get, Func<nint,T> action, uint extensionCount = 0, byte** extensionNames = null)
     {
         var create = Resolve<vkCreateInstance>(get, 0, "vkCreateInstance");
         VkApplicationInfo app = new() { sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, apiVersion = 1u << 22 };
-        VkInstanceCreateInfo info = new() { sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, pApplicationInfo = &app };
+        VkInstanceCreateInfo info = new() { sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, pApplicationInfo = &app, enabledExtensionCount = extensionCount, ppEnabledExtensionNames = extensionNames };
         nint instance = 0;
         int result = create(&info, null, &instance);
         if (result == -9) throw new VulkanUnavailableException("vkCreateInstance: no compatible Vulkan driver (VkResult -9).");
@@ -188,7 +188,7 @@ public static unsafe class VulkanRuntime
     }
 
     private static T WithDevice<T>(vkGetInstanceProcAddr get, nint instance, nint physical, uint family,
-        Func<nint, vkGetDeviceProcAddr, T> action)
+        Func<nint, vkGetDeviceProcAddr, T> action, uint extensionCount = 0, byte** extensionNames = null)
     {
         var create = Resolve<vkCreateDevice>(get, instance, "vkCreateDevice");
         var destroy = Resolve<vkDestroyDevice>(get, instance, "vkDestroyDevice");
@@ -201,7 +201,7 @@ public static unsafe class VulkanRuntime
         };
         VkDeviceCreateInfo info = new()
         {
-            sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, queueCreateInfoCount = 1, pQueueCreateInfos = &q
+            sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, queueCreateInfoCount = 1, pQueueCreateInfos = &q, enabledExtensionCount = extensionCount, ppEnabledExtensionNames = extensionNames
         };
         nint device = 0;
         Check(create(physical, &info, null, &device), "vkCreateDevice");
@@ -330,14 +330,8 @@ public static unsafe class VulkanRuntime
             { sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
             Check(begin(command, &beginInfo), "vkBeginCommandBuffer");
             fill(command, buffer, 0, bytes, pattern);
-            VkBufferMemoryBarrier transition = new()
-            {
-                sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
-                srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, dstAccessMask = VK_ACCESS_HOST_READ_BIT,
-                srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                buffer = buffer, offset = 0, size = bytes
-            };
-            barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, null, 1, &transition, 0, null);
+            var (masks, transition) = VulkanSynchronization.TransferToHost(buffer, bytes);
+            barrier(command, masks.SourceStages, masks.DestinationStages, 0, 0, null, 1, &transition, 0, null);
             Check(end(command), "vkEndCommandBuffer");
             VkFenceCreateInfo fenceInfo = new() { sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
             Check(createFence(device, &fenceInfo, null, &fence), "vkCreateFence");

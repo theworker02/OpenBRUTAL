@@ -42,6 +42,85 @@ internal static class VkConstants
     internal const uint VK_ACCESS_HOST_READ_BIT = 8192;
     internal const uint VK_PIPELINE_STAGE_TRANSFER_BIT = 4096;
     internal const uint VK_PIPELINE_STAGE_HOST_BIT = 16384;
+    internal const int VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO = 14;
+    internal const int VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO = 15;
+    internal const int VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO = 38;
+    internal const int VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO = 37;
+    internal const int VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO = 16;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO = 18;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO = 19;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO = 20;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO = 22;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO = 23;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO = 24;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO = 26;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO = 30;
+    internal const int VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO = 28;
+    internal const int VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO = 43;
+    internal const int VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER = 45;
+    internal const int VK_IMAGE_TYPE_2D = 1;
+    internal const int VK_IMAGE_VIEW_TYPE_2D = 1;
+    internal const int VK_FORMAT_R8G8B8A8_UNORM = 37;
+    internal const int VK_IMAGE_TILING_OPTIMAL = 0;
+    internal const uint VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT = 16;
+    internal const uint VK_IMAGE_USAGE_TRANSFER_SRC_BIT = 1;
+    internal const uint VK_SAMPLE_COUNT_1_BIT = 1;
+    internal const int VK_IMAGE_LAYOUT_UNDEFINED = 0;
+    internal const int VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL = 2;
+    internal const int VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL = 6;
+    internal const int VK_ATTACHMENT_LOAD_OP_CLEAR = 1;
+    internal const int VK_ATTACHMENT_LOAD_OP_DONT_CARE = 2;
+    internal const int VK_ATTACHMENT_STORE_OP_STORE = 0;
+    internal const int VK_ATTACHMENT_STORE_OP_DONT_CARE = 1;
+    internal const int VK_PIPELINE_BIND_POINT_GRAPHICS = 0;
+    internal const uint VK_IMAGE_ASPECT_COLOR_BIT = 1;
+    internal const uint VK_SHADER_STAGE_VERTEX_BIT = 1;
+    internal const uint VK_SHADER_STAGE_FRAGMENT_BIT = 16;
+    internal const int VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST = 3;
+    internal const int VK_POLYGON_MODE_FILL = 0;
+    internal const int VK_CULL_MODE_NONE = 0;
+    internal const int VK_FRONT_FACE_COUNTER_CLOCKWISE = 0;
+    internal const uint VK_COLOR_COMPONENT_R_BIT = 1;
+    internal const uint VK_COLOR_COMPONENT_G_BIT = 2;
+    internal const uint VK_COLOR_COMPONENT_B_BIT = 4;
+    internal const uint VK_COLOR_COMPONENT_A_BIT = 8;
+    internal const int VK_SUBPASS_CONTENTS_INLINE = 0;
+    internal const uint VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT = 256;
+    internal const uint VK_ACCESS_TRANSFER_READ_BIT = 2048;
+    internal const uint VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT = 1024;
+    internal const uint VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT = 1;
+    internal const uint VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT = 128;
+    internal const int VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR = 1000001000;
+    internal const int VK_STRUCTURE_TYPE_PRESENT_INFO_KHR = 1000001001;
+    internal const int VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO = 9;
+    internal const int VK_IMAGE_LAYOUT_PRESENT_SRC_KHR = 1000001002;
+    internal const int VK_SUBOPTIMAL_KHR = 1000001003;
+    internal const int VK_ERROR_OUT_OF_DATE_KHR = -1000001004;
+    internal const int VK_PRESENT_MODE_FIFO_KHR = 2;
+    internal const int VK_COLOR_SPACE_SRGB_NONLINEAR_KHR = 0;
+    internal const int VK_FORMAT_B8G8R8A8_UNORM = 44;
+    internal const int VK_FORMAT_B8G8R8A8_SRGB = 50;
+    internal const int VK_FORMAT_R8G8B8A8_SRGB = 43;
+    internal const int VK_FORMAT_UNDEFINED = 0;
+    internal const uint VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR = 1;
+    internal const uint VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT = 1;
+    internal const uint VK_PIPELINE_STAGE_VERTEX_INPUT_BIT = 4;
+    internal const uint VK_PIPELINE_STAGE_VERTEX_SHADER_BIT = 8;
+    internal const uint VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT = 128;
+    internal const uint VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT = 2048;
+    internal const uint VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT = 256;
+    internal const uint VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT = 512;
+    internal const uint VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT = 4;
+    internal const uint VK_ACCESS_INDEX_READ_BIT = 2;
+    internal const uint VK_ACCESS_UNIFORM_READ_BIT = 8;
+    internal const uint VK_ACCESS_SHADER_READ_BIT = 32;
+    internal const uint VK_ACCESS_SHADER_WRITE_BIT = 64;
+    internal const uint VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT = 1024;
+    internal const uint VK_ACCESS_HOST_WRITE_BIT = 16384;
+    internal const int VK_IMAGE_LAYOUT_GENERAL = 1;
+    internal const int VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL = 7;
+    internal const int VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL = 5;
+    internal const int VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL = 3;
     internal const uint VK_QUEUE_FAMILY_IGNORED = uint.MaxValue;
 }
 
@@ -453,6 +532,472 @@ internal unsafe struct VkBufferMemoryBarrier
     public ulong @size;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkFormatProperties
+{
+    public uint @linearTilingFeatures;
+    public uint @optimalTilingFeatures;
+    public uint @bufferFeatures;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkImageCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public int @imageType;
+    public int @format;
+    public VkExtent3D @extent;
+    public uint @mipLevels;
+    public uint @arrayLayers;
+    public int @samples;
+    public int @tiling;
+    public uint @usage;
+    public int @sharingMode;
+    public uint @queueFamilyIndexCount;
+    public uint* @pQueueFamilyIndices;
+    public int @initialLayout;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkImageViewCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public ulong @image;
+    public int @viewType;
+    public int @format;
+    public VkComponentMapping @components;
+    public VkImageSubresourceRange @subresourceRange;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkImageSubresourceRange
+{
+    public uint @aspectMask;
+    public uint @baseMipLevel;
+    public uint @levelCount;
+    public uint @baseArrayLayer;
+    public uint @layerCount;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkImageSubresourceLayers
+{
+    public uint @aspectMask;
+    public uint @mipLevel;
+    public uint @baseArrayLayer;
+    public uint @layerCount;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkComponentMapping
+{
+    public int @r;
+    public int @g;
+    public int @b;
+    public int @a;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkExtent2D
+{
+    public uint @width;
+    public uint @height;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkOffset2D
+{
+    public int @x;
+    public int @y;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkOffset3D
+{
+    public int @x;
+    public int @y;
+    public int @z;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkRect2D
+{
+    public VkOffset2D @offset;
+    public VkExtent2D @extent;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAttachmentDescription
+{
+    public uint @flags;
+    public int @format;
+    public int @samples;
+    public int @loadOp;
+    public int @storeOp;
+    public int @stencilLoadOp;
+    public int @stencilStoreOp;
+    public int @initialLayout;
+    public int @finalLayout;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAttachmentReference
+{
+    public uint @attachment;
+    public int @layout;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSubpassDescription
+{
+    public uint @flags;
+    public int @pipelineBindPoint;
+    public uint @inputAttachmentCount;
+    public VkAttachmentReference* @pInputAttachments;
+    public uint @colorAttachmentCount;
+    public VkAttachmentReference* @pColorAttachments;
+    public VkAttachmentReference* @pResolveAttachments;
+    public VkAttachmentReference* @pDepthStencilAttachment;
+    public uint @preserveAttachmentCount;
+    public uint* @pPreserveAttachments;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSubpassDependency
+{
+    public uint @srcSubpass;
+    public uint @dstSubpass;
+    public uint @srcStageMask;
+    public uint @dstStageMask;
+    public uint @srcAccessMask;
+    public uint @dstAccessMask;
+    public uint @dependencyFlags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkRenderPassCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @attachmentCount;
+    public VkAttachmentDescription* @pAttachments;
+    public uint @subpassCount;
+    public VkSubpassDescription* @pSubpasses;
+    public uint @dependencyCount;
+    public VkSubpassDependency* @pDependencies;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkFramebufferCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public ulong @renderPass;
+    public uint @attachmentCount;
+    public ulong* @pAttachments;
+    public uint @width;
+    public uint @height;
+    public uint @layers;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkShaderModuleCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public nuint @codeSize;
+    public uint* @pCode;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineShaderStageCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public int @stage;
+    public ulong @module;
+    public byte* @pName;
+    public void* @pSpecializationInfo;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineVertexInputStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @vertexBindingDescriptionCount;
+    public void* @pVertexBindingDescriptions;
+    public uint @vertexAttributeDescriptionCount;
+    public void* @pVertexAttributeDescriptions;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineInputAssemblyStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public int @topology;
+    public uint @primitiveRestartEnable;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkViewport
+{
+    public float @x;
+    public float @y;
+    public float @width;
+    public float @height;
+    public float @minDepth;
+    public float @maxDepth;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineViewportStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @viewportCount;
+    public VkViewport* @pViewports;
+    public uint @scissorCount;
+    public VkRect2D* @pScissors;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineRasterizationStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @depthClampEnable;
+    public uint @rasterizerDiscardEnable;
+    public int @polygonMode;
+    public uint @cullMode;
+    public int @frontFace;
+    public uint @depthBiasEnable;
+    public float @depthBiasConstantFactor;
+    public float @depthBiasClamp;
+    public float @depthBiasSlopeFactor;
+    public float @lineWidth;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineMultisampleStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public int @rasterizationSamples;
+    public uint @sampleShadingEnable;
+    public float @minSampleShading;
+    public uint* @pSampleMask;
+    public uint @alphaToCoverageEnable;
+    public uint @alphaToOneEnable;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineColorBlendAttachmentState
+{
+    public uint @blendEnable;
+    public int @srcColorBlendFactor;
+    public int @dstColorBlendFactor;
+    public int @colorBlendOp;
+    public int @srcAlphaBlendFactor;
+    public int @dstAlphaBlendFactor;
+    public int @alphaBlendOp;
+    public uint @colorWriteMask;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineColorBlendStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @logicOpEnable;
+    public int @logicOp;
+    public uint @attachmentCount;
+    public VkPipelineColorBlendAttachmentState* @pAttachments;
+    public fixed float @blendConstants[4];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineLayoutCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @setLayoutCount;
+    public ulong* @pSetLayouts;
+    public uint @pushConstantRangeCount;
+    public void* @pPushConstantRanges;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkGraphicsPipelineCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @stageCount;
+    public VkPipelineShaderStageCreateInfo* @pStages;
+    public VkPipelineVertexInputStateCreateInfo* @pVertexInputState;
+    public VkPipelineInputAssemblyStateCreateInfo* @pInputAssemblyState;
+    public void* @pTessellationState;
+    public VkPipelineViewportStateCreateInfo* @pViewportState;
+    public VkPipelineRasterizationStateCreateInfo* @pRasterizationState;
+    public VkPipelineMultisampleStateCreateInfo* @pMultisampleState;
+    public void* @pDepthStencilState;
+    public VkPipelineColorBlendStateCreateInfo* @pColorBlendState;
+    public void* @pDynamicState;
+    public ulong @layout;
+    public ulong @renderPass;
+    public uint @subpass;
+    public ulong @basePipelineHandle;
+    public int @basePipelineIndex;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkRenderPassBeginInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @renderPass;
+    public ulong @framebuffer;
+    public VkRect2D @renderArea;
+    public uint @clearValueCount;
+    public VkClearValue* @pClearValues;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkImageMemoryBarrier
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @srcAccessMask;
+    public uint @dstAccessMask;
+    public int @oldLayout;
+    public int @newLayout;
+    public uint @srcQueueFamilyIndex;
+    public uint @dstQueueFamilyIndex;
+    public ulong @image;
+    public VkImageSubresourceRange @subresourceRange;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkBufferImageCopy
+{
+    public ulong @bufferOffset;
+    public uint @bufferRowLength;
+    public uint @bufferImageHeight;
+    public VkImageSubresourceLayers @imageSubresource;
+    public VkOffset3D @imageOffset;
+    public VkExtent3D @imageExtent;
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct VkClearColorValue
+{
+    [FieldOffset(0)]
+    public fixed float @float32[4];
+    [FieldOffset(0)]
+    public fixed int @int32[4];
+    [FieldOffset(0)]
+    public fixed uint @uint32[4];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkClearDepthStencilValue
+{
+    public float @depth;
+    public uint @stencil;
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct VkClearValue
+{
+    [FieldOffset(0)]
+    public VkClearColorValue @color;
+    [FieldOffset(0)]
+    public VkClearDepthStencilValue @depthStencil;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSurfaceCapabilitiesKHR
+{
+    public uint @minImageCount;
+    public uint @maxImageCount;
+    public VkExtent2D @currentExtent;
+    public VkExtent2D @minImageExtent;
+    public VkExtent2D @maxImageExtent;
+    public uint @maxImageArrayLayers;
+    public uint @supportedTransforms;
+    public int @currentTransform;
+    public uint @supportedCompositeAlpha;
+    public uint @supportedUsageFlags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSurfaceFormatKHR
+{
+    public int @format;
+    public int @colorSpace;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSwapchainCreateInfoKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public ulong @surface;
+    public uint @minImageCount;
+    public int @imageFormat;
+    public int @imageColorSpace;
+    public VkExtent2D @imageExtent;
+    public uint @imageArrayLayers;
+    public uint @imageUsage;
+    public int @imageSharingMode;
+    public uint @queueFamilyIndexCount;
+    public uint* @pQueueFamilyIndices;
+    public int @preTransform;
+    public int @compositeAlpha;
+    public int @presentMode;
+    public uint @clipped;
+    public ulong @oldSwapchain;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPresentInfoKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @waitSemaphoreCount;
+    public ulong* @pWaitSemaphores;
+    public uint @swapchainCount;
+    public ulong* @pSwapchains;
+    public uint* @pImageIndices;
+    public int* @pResults;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSemaphoreCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+}
+
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate nint vkGetInstanceProcAddr(nint @instance, byte* @pName);
 
@@ -541,7 +1086,7 @@ internal unsafe delegate int vkEndCommandBuffer(nint @commandBuffer);
 internal unsafe delegate void vkCmdFillBuffer(nint @commandBuffer, ulong @dstBuffer, ulong @dstOffset, ulong @size, uint @data);
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-internal unsafe delegate void vkCmdPipelineBarrier(nint @commandBuffer, uint @srcStageMask, uint @dstStageMask, uint @dependencyFlags, uint @memoryBarrierCount, void* @pMemoryBarriers, uint @bufferMemoryBarrierCount, VkBufferMemoryBarrier* @pBufferMemoryBarriers, uint @imageMemoryBarrierCount, void* @pImageMemoryBarriers);
+internal unsafe delegate void vkCmdPipelineBarrier(nint @commandBuffer, uint @srcStageMask, uint @dstStageMask, uint @dependencyFlags, uint @memoryBarrierCount, void* @pMemoryBarriers, uint @bufferMemoryBarrierCount, VkBufferMemoryBarrier* @pBufferMemoryBarriers, uint @imageMemoryBarrierCount, VkImageMemoryBarrier* @pImageMemoryBarriers);
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate int vkCreateFence(nint @device, VkFenceCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pFence);
@@ -554,3 +1099,111 @@ internal unsafe delegate int vkQueueSubmit(nint @queue, uint @submitCount, VkSub
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate int vkWaitForFences(nint @device, uint @fenceCount, ulong* @pFences, uint @waitAll, ulong @timeout);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkGetPhysicalDeviceFormatProperties(nint @physicalDevice, int @format, VkFormatProperties* @pFormatProperties);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateImage(nint @device, VkImageCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pImage);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyImage(nint @device, ulong @image, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkGetImageMemoryRequirements(nint @device, ulong @image, VkMemoryRequirements* @pMemoryRequirements);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkBindImageMemory(nint @device, ulong @image, ulong @memory, ulong @memoryOffset);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateImageView(nint @device, VkImageViewCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pView);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyImageView(nint @device, ulong @imageView, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateRenderPass(nint @device, VkRenderPassCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pRenderPass);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyRenderPass(nint @device, ulong @renderPass, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateFramebuffer(nint @device, VkFramebufferCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pFramebuffer);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyFramebuffer(nint @device, ulong @framebuffer, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateShaderModule(nint @device, VkShaderModuleCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pShaderModule);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyShaderModule(nint @device, ulong @shaderModule, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreatePipelineLayout(nint @device, VkPipelineLayoutCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pPipelineLayout);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyPipelineLayout(nint @device, ulong @pipelineLayout, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateGraphicsPipelines(nint @device, ulong @pipelineCache, uint @createInfoCount, VkGraphicsPipelineCreateInfo* @pCreateInfos, void* @pAllocator, ulong* @pPipelines);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyPipeline(nint @device, ulong @pipeline, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBeginRenderPass(nint @commandBuffer, VkRenderPassBeginInfo* @pRenderPassBegin, int @contents);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdEndRenderPass(nint @commandBuffer);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBindPipeline(nint @commandBuffer, int @pipelineBindPoint, ulong @pipeline);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdDraw(nint @commandBuffer, uint @vertexCount, uint @instanceCount, uint @firstVertex, uint @firstInstance);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdCopyImageToBuffer(nint @commandBuffer, ulong @srcImage, int @srcImageLayout, ulong @dstBuffer, uint @regionCount, VkBufferImageCopy* @pRegions);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroySurfaceKHR(nint @instance, ulong @surface, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkGetPhysicalDeviceSurfaceSupportKHR(nint @physicalDevice, uint @queueFamilyIndex, ulong @surface, uint* @pSupported);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkGetPhysicalDeviceSurfaceCapabilitiesKHR(nint @physicalDevice, ulong @surface, VkSurfaceCapabilitiesKHR* @pSurfaceCapabilities);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkGetPhysicalDeviceSurfaceFormatsKHR(nint @physicalDevice, ulong @surface, uint* @pSurfaceFormatCount, VkSurfaceFormatKHR* @pSurfaceFormats);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkGetPhysicalDeviceSurfacePresentModesKHR(nint @physicalDevice, ulong @surface, uint* @pPresentModeCount, int* @pPresentModes);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkEnumerateDeviceExtensionProperties(nint @physicalDevice, byte* @pLayerName, uint* @pPropertyCount, VkExtensionProperties* @pProperties);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateSwapchainKHR(nint @device, VkSwapchainCreateInfoKHR* @pCreateInfo, void* @pAllocator, ulong* @pSwapchain);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroySwapchainKHR(nint @device, ulong @swapchain, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkGetSwapchainImagesKHR(nint @device, ulong @swapchain, uint* @pSwapchainImageCount, ulong* @pSwapchainImages);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkAcquireNextImageKHR(nint @device, ulong @swapchain, ulong @timeout, ulong @semaphore, ulong @fence, uint* @pImageIndex);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkQueuePresentKHR(nint @queue, VkPresentInfoKHR* @pPresentInfo);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateSemaphore(nint @device, VkSemaphoreCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pSemaphore);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroySemaphore(nint @device, ulong @semaphore, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkQueueWaitIdle(nint @queue);
