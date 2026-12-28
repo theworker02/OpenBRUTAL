@@ -12,6 +12,114 @@ using OpenBrutal.Vulkan;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Vulkan compatible memory packing respects alignment and type bits", Sync(()=>{
+        var plan=VulkanMemoryPacking.Plan([new(100,64,7),new(20,256,6),new(17,16,14)]);
+        Sequence(new ulong[]{0,256,288},plan.Offsets);Eq(305ul,plan.TotalBytes);Eq(6u,plan.CommonMemoryTypeBits);
+        Eq(0u,VulkanMemoryPacking.Plan([new(1,1,1),new(1,1,2)]).CommonMemoryTypeBits);
+        Throws<ArgumentException>(()=>VulkanMemoryPacking.Plan([new(1,3,1)]));
+        Throws<OverflowException>(()=>VulkanMemoryPacking.Plan([new(ulong.MaxValue,1,1),new(1,64,1)]));
+    })),
+    ("OBJ imports indexed normals, negative references and UVs", Sync(()=>{
+        string obj="v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\nf -3/1/1 -2/2/1 -1/3/1";
+        var m=SceneAssetLoader.ReadObj(new StringReader(obj));Eq(3,m.Vertices.Length);Sequence(new uint[]{0,1,2,0,1,2},m.Indices.ToArray());Eq(new Vector2(0,1),m.Vertices[0].UV);
+        var flat=SceneAssetLoader.ReadObj(new StringReader("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3"));Eq(Vector3.UnitZ,flat.Vertices[0].Normal);
+        Throws<FormatException>(()=>SceneAssetLoader.ReadObj(new StringReader(obj+"\nf 1 2 99")));
+    })),
+    ("PNG decodes pixels, applies sub filter and rejects corrupted CRC", Sync(()=>{
+        var bytes=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP4z8DwHwQZgTQQMDIAAEbWB/sxQpmtAAAAAElFTkSuQmCC");
+        var texture=SceneAssetLoader.ReadPng(new MemoryStream(bytes));Eq(2,texture.Width);Eq(2,texture.Height);
+        Sequence(new byte[]{255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255},texture.Rgba.ToArray());
+        bytes[45]^=1;Throws<FormatException>(()=>SceneAssetLoader.ReadPng(new MemoryStream(bytes)));
+    })),
+    ("general archetype migration preserves components and generation", Sync(()=>{
+        var world=new ArchetypeWorld(3);var entities=Enumerable.Range(0,10).Select(i=>{var e=world.Create();world.Set(e,i);world.Set(e,(long)i*10);return e;}).ToArray();
+        for(int i=0;i<entities.Length;i+=2)world.Set(entities[i],(float)i);
+        world.Remove<long>(entities[2]);True(!world.TryGet<long>(entities[2],out _));True(world.TryGet<float>(entities[2],out float value));Eq(2f,value);
+        int count=0;world.Visit<int,long>((e,a,b)=>{count+=e.Length;for(int i=0;i<a.Length;i++)Eq(a[i]*10L,b[i]);});
+        Eq(9,count);Eq(10,world.Count);True(world.ArchetypeCount>=4);
+        Throws<InvalidOperationException>(()=>world.Visit<int>((_,_)=>world.Create()));
+        world.Destroy(entities[1]);True(!world.IsAlive(entities[1]));var newer=world.Create();Eq(entities[1].Slot,newer.Slot);True(newer.Generation!=entities[1].Generation);True(!world.TryGet<int>(newer,out _));
+    })),
+    ("general archetype randomized migration model", Sync(()=>{
+        var world=new ArchetypeWorld(7);var random=new Random(41);var model=new Dictionary<ArchetypeWorld.Entity,(int? I,long? L)>();
+        for(int i=0;i<7000;i++)
+        {
+            if(model.Count==0||model.Count<80&&random.Next(5)==0){model.Add(world.Create(),(null,null));}
+            else
+            {
+                var e=model.Keys.ElementAt(random.Next(model.Count));var m=model[e];switch(random.Next(5)){
+                    case 0:world.Set(e,i);m.I=i;model[e]=m;break;
+                    case 1:world.Set(e,(long)i*3);m.L=i*3L;model[e]=m;break;
+                    case 2:Eq(m.I.HasValue,world.Remove<int>(e));m.I=null;model[e]=m;break;
+                    case 3:Eq(m.L.HasValue,world.Remove<long>(e));m.L=null;model[e]=m;break;
+                    default:world.Destroy(e);model.Remove(e);True(!world.IsAlive(e));break;
+                }
+            }
+            Eq(model.Count,world.Count);
+            foreach(var (e,m) in model){Eq(m.I.HasValue,world.TryGet<int>(e,out int a));Eq(m.I??0,a);Eq(m.L.HasValue,world.TryGet<long>(e,out long b));Eq(m.L??0,b);}
+        }
+        var found=new HashSet<ArchetypeWorld.Entity>();world.Visit<int,long>((e,a,b)=>{for(int i=0;i<e.Length;i++){True(found.Add(e[i]));Eq(model[e[i]].I,a[i]);Eq(model[e[i]].L,b[i]);}});Eq(model.Count(p=>p.Value.I.HasValue&&p.Value.L.HasValue),found.Count);
+    })),
+    ("scene mesh and texture immutable validated data", Sync(()=>{
+        var cube=MeshData.Cube();Eq(24,cube.Vertices.Length);Eq(36,cube.Indices.Length);True(cube.Indices.ToArray().All(i=>i<24));
+        MeshVertex[] v=[new(Vector3.Zero,Vector3.UnitZ,new(0,0)),new(Vector3.UnitX,Vector3.UnitZ,new(1,0)),new(Vector3.UnitY,Vector3.UnitZ,new(0,1))];
+        uint[] indices=[0,1,2];var mesh=new MeshData(v,indices);v[0]=default;indices[0]=99;Eq(0u,mesh.Indices[0]);Eq(Vector3.UnitZ,mesh.Vertices[0].Normal);
+        Throws<ArgumentException>(()=>new MeshData(cube.Vertices,[0,1,99]));Throws<ArgumentException>(()=>new MeshData(v,[0,1,2]));
+        byte[] pixels=[9,8,7,255];var t=new TextureData(1,1,pixels);pixels[0]=0;Eq((byte)9,t.Rgba[0]);Throws<ArgumentException>(()=>new TextureData(2,2,pixels));
+        var cam=SceneCamera.Perspective(new(0,0,3),Vector3.Zero,MathF.PI/3,1);True(float.IsFinite(cam.M11));
+        Throws<ArgumentException>(()=>SceneCamera.Perspective(Vector3.Zero,Vector3.Zero,1,1));
+    })),
+    ("persistent Vulkan desktop renders successive frames and rebuilds only on resize", Sync(()=>{
+        if(Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_WSI")!="1"){Console.WriteLine("  Persistent WSI opt-in.");return;}
+        using var window=GlfwWindow.TryCreate(200,160,"Persistent mesh WSI",out string? error);
+        if(window is null)throw new Exception(error);
+        var status=VulkanRuntime.SceneRenderer.TryCreate(128,96,[MeshData.Cube()],[TextureData.Checker(8,2)],out var renderer,out error,window:window);
+        if(status!=VulkanSmokeStatus.Succeeded||renderer is null)throw new Exception($"Scene WSI {status}: {error}");
+        using(renderer)
+        {
+            var vp=SceneCamera.Perspective(new(2,1.5f,3),Vector3.Zero,1,128f/96);
+            int presented=0;
+            for(int i=0;i<8;i++){window.PollEvents();var result=renderer.PresentFrame(new(vp,Vector3.UnitZ,.25f,new MeshDraw[]{new(0,0,Matrix4x4.CreateRotationY(i*.1f))}));if(result.Status!=VulkanPresentStatus.Presented)throw new Exception($"WSI {result.Status}: {result.Error}");presented++;}
+            Eq(1ul,renderer.Stats.SwapchainBuilds);Eq(8ul,renderer.Stats.SubmittedFrames);
+            window.Resize(256,192);var deadline=System.Diagnostics.Stopwatch.StartNew();
+            do{window.PollEvents();if(window.FramebufferSize==(256,192))break;Thread.Sleep(5);}while(deadline.Elapsed<TimeSpan.FromSeconds(3));
+            Eq((256,192),window.FramebufferSize);
+            for(int i=0;i<4;i++){var frame=renderer.PresentFrame(new(vp,Vector3.UnitZ,.25f,new MeshDraw[]{new(0,0,Matrix4x4.CreateRotationY(i*.1f))}));Eq(VulkanPresentStatus.Presented,frame.Status);Eq(new SurfaceExtent(256,192),frame.Extent);presented++;}
+            Eq(2ul,renderer.Stats.SwapchainBuilds);Eq(12ul,renderer.Stats.SubmittedFrames);
+            Console.WriteLine($"  Persistent WSI: {presented} frames, {renderer.Stats.SwapchainBuilds} swapchains, one device on {renderer.DeviceName}");
+        }
+    })),
+    ("persistent Vulkan textured indexed mesh, depth and frame tickets", Sync(()=>{
+        var status=VulkanRuntime.SceneRenderer.TryCreate(128,128,[MeshData.Quad(),MeshData.Cube()],
+            [new TextureData(2,2,[255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255]),TextureData.Solid(255,0,0),TextureData.Solid(0,255,0)],out var renderer,out var error);
+        if(status==VulkanSmokeStatus.Unavailable&&Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1"){Console.WriteLine($"  Scene integration skipped: {error}");return;}
+        if(status!=VulkanSmokeStatus.Succeeded||renderer is null)throw new Exception($"Scene renderer {status}: {error}");
+        using(renderer)
+        {
+            SceneFrame Frame(Vector3 light,float ambient,params MeshDraw[] draws)=>new(Matrix4x4.Identity,light,ambient,draws);
+            var textured=Frame(Vector3.UnitZ,0,new MeshDraw(0,0,Matrix4x4.CreateTranslation(0,0,.2f)));
+            var dark=Frame(-Vector3.UnitZ,.25f,new MeshDraw(0,1,Matrix4x4.CreateTranslation(0,0,.2f)));
+            var a=renderer.SubmitFrame(textured);var b=renderer.SubmitFrame(dark);
+            Throws<InvalidOperationException>(()=>renderer.SubmitFrame(textured));Throws<ArgumentException>(()=>renderer.Collect(a with{Renderer=-1}));
+            var shaded=renderer.Collect(b);var checker=renderer.Collect(a);
+            Pixel(checker,48,48,255,0,0);Pixel(checker,80,48,0,255,0);Pixel(checker,48,80,0,0,255);Pixel(checker,80,80,255,255,0);
+            Pixel(shaded,64,64,64,0,0);Pixel(checker,2,2,6,10,18);Throws<InvalidOperationException>(()=>renderer.Collect(a));
+            var near=new MeshDraw(0,1,Matrix4x4.CreateTranslation(0,0,.2f));var far=new MeshDraw(0,2,Matrix4x4.CreateTranslation(0,0,.7f));
+            var first=renderer.Render(Frame(Vector3.UnitZ,0,near,far));var second=renderer.Render(Frame(Vector3.UnitZ,0,far,near));
+            Pixel(first,64,64,255,0,0);Sequence(first.Rgba.ToArray(),second.Rgba.ToArray());
+            var vp=SceneCamera.Perspective(new(1.6f,1.2f,2.5f),Vector3.Zero,1,1);
+            var cube=renderer.Render(new(vp,Vector3.Normalize(new Vector3(1,1,2)),.15f,new MeshDraw[]{new(1,0,Matrix4x4.CreateRotationY(.4f))}));
+            var colors=new HashSet<int>();var rgba=cube.Rgba.Span;for(int i=0;i<rgba.Length;i+=4)colors.Add((rgba[i]<<16)|(rgba[i+1]<<8)|rgba[i+2]);
+            True(colors.Count>=5);True(cube.GpuMilliseconds is null||cube.GpuMilliseconds>=0);
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(Vector3.UnitZ,0,new MeshDraw(99,0,Matrix4x4.Identity))));
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(Vector3.UnitZ,0,new MeshDraw(0,0,Matrix4x4.CreateScale(0)))));
+            for(int i=0;i<12;i++){var repeat=renderer.Render(textured);Sequence(checker.Rgba.ToArray(),repeat.Rgba.ToArray());}
+            Eq(17ul,renderer.Stats.SubmittedFrames);Eq(2,renderer.Stats.FrameSlots);
+            True(renderer.Stats.GeometryBytes>0);True(renderer.Stats.TextureMemoryBlocks>=1&&renderer.Stats.TextureMemoryBlocks<=3);True(renderer.Stats.TextureReservedBytes>0);
+            Console.WriteLine($"  Persistent offscreen: {renderer.Stats.SubmittedFrames} frames, GPU ms={cube.GpuMilliseconds}, {colors.Count} 3D pixel colors on {renderer.DeviceName}");
+        }
+        Throws<ObjectDisposedException>(()=>renderer.SubmitFrame(default));
+    })),
     ("Vulkan swapchain policy clamps and handles minimized surfaces", Sync(()=>{
         var caps=new SwapchainCapabilities(2,3,new(uint.MaxValue,uint.MaxValue),new(32,32),new(1024,768),6);
         Eq<SwapchainChoice?>(new(3,new(1024,32),2),SwapchainPolicy.Choose(caps,new(2000,16)));
@@ -333,6 +441,12 @@ static void Near(float a,float b){if(!float.IsFinite(b)||MathF.Abs(a-b)>1e-4f)th
 static void Sequence<T>(IEnumerable<T> a,IEnumerable<T> b){if(!a.SequenceEqual(b))throw new Exception("Sequences differ.");}
 static void Throws<T>(Action a) where T:Exception {try{a();}catch(T){return;}throw new Exception($"Expected {typeof(T).Name}.");}
 static async Task ThrowsAsync<T>(Func<Task> a) where T:Exception {try{await a();}catch(T){return;}throw new Exception($"Expected {typeof(T).Name}.");}
+static void Pixel(SceneImage image,int x,int y,int r,int g,int b)
+{
+    var p=image.Rgba.Span.Slice((y*image.Width+x)*4,4);
+    if(Math.Abs(p[0]-r)>1||Math.Abs(p[1]-g)>1||Math.Abs(p[2]-b)>1||p[3]!=255)
+        throw new Exception($"Pixel ({x},{y}): expected {r},{g},{b},255; got {p[0]},{p[1]},{p[2]},{p[3]}.");
+}
 static void VerifyVulkanAbi()
 {
     string? fixture=Environment.GetEnvironmentVariable("OPENBRUTAL_VULKAN_ABI_FIXTURE");
@@ -352,7 +466,7 @@ static void VerifyVulkanAbi()
         if(actual!=expected)throw new Exception($"{parts[0]} {parts[1]}: C {expected}, managed {actual}");
         checks++;
     }
-    True(checks>=605);Console.WriteLine($"  Verified {checks} native C layout values.");
+    True(checks>=713);Console.WriteLine($"  Verified {checks} native C layout values.");
 }
 static string CLibrary()=>OperatingSystem.IsWindows()?"ucrtbase.dll":"libc.so.6";
 

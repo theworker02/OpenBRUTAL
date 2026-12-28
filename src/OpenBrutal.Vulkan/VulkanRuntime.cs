@@ -51,7 +51,7 @@ public static class VulkanDeviceSelector
 }
 
 /// <summary>Headless Vulkan 1.0 instance/device discovery and a real transfer/readback smoke test.
-/// All Vulkan handles are scoped to the call. Includes headless graphics rendering; window presentation is separate.</summary>
+/// The reference methods scope handles to each call. SceneRenderer offers persistent offscreen and window rendering.</summary>
 public static unsafe partial class VulkanRuntime
 {
     private const uint MaxEnumeration = 16384;

@@ -57,3 +57,16 @@ Isolated two-component create/read/iterate workload, 7 repetitions, same machine
 | 1,000,000 | 238.962 ms | 72.9303 ms | 216,598,744 | 86,844,640 |
 
 Checksums matched for both workloads. Raw data: [100K](../benchmarks/baselines/debian13-x64-net10.0.16-ecs-100k-alpha3.json), [1M](../benchmarks/baselines/debian13-x64-net10.0.16-ecs-1m-alpha3.json). Run `dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000000 --ecs-only` to isolate this comparison. This is specialized fixed-archetype storage versus general-purpose sparse ECS; it does not establish speedups for general archetype queries, migrations, or all game workloads.
+
+## Alpha.4 validation — 2026-12-28
+
+Debian 13 x64, .NET SDK 10.0.405/runtime 10.0.16, Mesa 25.0.7 llvmpipe (LLVM 19.1.7), Vulkan loader 1.4.309 and Khronos validation layers 1.4.309.0.
+
+- Release build: all 12 projects, zero warnings/errors. Strict native test runner: **78/78** passed with Vulkan and WSI required, Xvfb and synchronization validation enabled; no validation errors or VUIDs reported.
+- ABI: 78 structures/unions, 92 commands and 146 constants; all 713 native C sizes/offsets matched. All four original shaders validate for Vulkan 1.0; reproducible compiler output is checked with the pinned tool version.
+- Persistent offscreen: 17 frames on one renderer, two simultaneous outstanding tickets collected in reverse order, backpressure and stale/foreign tickets, sampled color checks, depth occlusion independent of draw order, directional lighting/ambient response and nine distinct 3D pixel colors. Texture images share one compatible memory allocation in the tested configuration; checked alignment/type intersection also tested.
+- Persistent WSI: 12 native frames with two swapchain builds (initial and resize), one retained device. Window changes from 200×160 to 256×192. The offscreen extent stays fixed.
+- Playground: actual 640×480 PPM captures the textured rotating 3D scene, two successive frames with differing pixels; triangle output and complete benchmark executable smoke run also succeeded. GPU timestamps were available (timing depends on the software driver and workload).
+- ECS: randomized 7,000-operation reference model, component-set migrations and handle validation. OBJ/PNG tests cover supported input, malformed references, CRC rejection and scanline filters.
+
+The software driver and native C fixtures do not establish performance or compatibility on physical GPUs, ARM64 or Windows WSI. Presentation teardown uses conventional device-idle draining, not explicit present fences. CI publishes the scene and logs as part of the software Vulkan artifact; hosted results are tracked separately.

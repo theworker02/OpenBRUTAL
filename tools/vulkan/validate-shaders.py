@@ -7,16 +7,17 @@ import subprocess
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parents[2]
-source = (root / "src/OpenBrutal.Vulkan/Generated/TriangleShaders.g.cs").read_text()
-with tempfile.TemporaryDirectory() as tmp:
-    for name in ("Vertex", "Fragment"):
-        match = re.search(rf"\b{name}\s*=>\s*\[(.*?)\];", source, re.S)
-        if not match:
-            raise SystemExit(f"Missing embedded module {name}")
-        words = [int(x, 16) for x in re.findall(r"0x([a-f0-9]{8})u", match.group(1))]
-        if not words or words[0] != 0x07230203:
-            raise SystemExit(f"Invalid SPIR-V module {name}")
-        path = pathlib.Path(tmp) / f"{name}.spv"
-        path.write_bytes(struct.pack(f"<{len(words)}I", *words))
-        subprocess.run(["spirv-val", "--target-env", "vulkan1.0", str(path)], check=True)
-        print(f"Validated embedded {name} SPIR-V ({len(words)} words)")
+for module in ("TriangleShaders", "MeshShaders"):
+    source = (root / f"src/OpenBrutal.Vulkan/Generated/{module}.g.cs").read_text()
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("Vertex", "Fragment"):
+            match = re.search(rf"\b{name}\s*=>\s*\[(.*?)\];", source, re.S)
+            if not match:
+                raise SystemExit(f"Missing embedded module {module}.{name}")
+            words = [int(x, 16) for x in re.findall(r"0x([a-f0-9]{8})u", match.group(1))]
+            if not words or words[0] != 0x07230203:
+                raise SystemExit(f"Invalid SPIR-V module {module}.{name}")
+            path = pathlib.Path(tmp) / f"{name}.spv"
+            path.write_bytes(struct.pack(f"<{len(words)}I", *words))
+            subprocess.run(["spirv-val", "--target-env", "vulkan1.0", str(path)], check=True)
+            print(f"Validated embedded {module}.{name} SPIR-V ({len(words)} words)")

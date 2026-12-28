@@ -6,6 +6,56 @@ using OpenBrutal.ECS;
 using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
 
+if(args.Contains("--scene")||args.Contains("--scene-output"))
+{
+    bool desktop=args.Contains("--scene");
+    GlfwWindow? sceneWindow=null;
+    if(desktop)
+    {
+        sceneWindow=GlfwWindow.TryCreate(960,720,"OpenBRUTAL persistent 3D scene",out string? windowError);
+        if(sceneWindow is null){Console.Error.WriteLine(windowError);return 1;}
+    }
+    using(sceneWindow)
+    {
+        const int width=640,height=480;
+        var status=VulkanRuntime.SceneRenderer.TryCreate(width,height,[MeshData.Cube(),MeshData.Quad()],
+            [TextureData.Checker(128,16),TextureData.Solid(185,203,218)],out var renderer,out string? error,window:sceneWindow);
+        if(status!=VulkanSmokeStatus.Succeeded||renderer is null)
+        {
+            Console.WriteLine($"Persistent scene: {status}: {error}");
+            return desktop||status==VulkanSmokeStatus.Failed||Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")=="1"?1:0;
+        }
+        using(renderer)
+        {
+            var vp=SceneCamera.Perspective(new(2.65f,2,3.5f),new(0,-.1f,0),MathF.PI/3,width/(float)height);
+            SceneFrame Frame(float time)=>new(vp,Vector3.Normalize(new Vector3(1,2,3)),.15f,new MeshDraw[]{
+                new(0,0,Matrix4x4.CreateScale(1.15f)*Matrix4x4.CreateRotationY(time)),
+                new(0,1,Matrix4x4.CreateScale(.55f)*Matrix4x4.CreateRotationY(-time)*Matrix4x4.CreateTranslation(-1.1f,-.29f,.15f)),
+                new(1,1,Matrix4x4.CreateScale(5)*Matrix4x4.CreateRotationX(-MathF.PI/2)*Matrix4x4.CreateTranslation(0,-.6f,0))});
+            if(desktop)
+            {
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                while(!sceneWindow!.ShouldClose&&!sceneWindow.IsKeyDown(256))
+                {
+                    sceneWindow.PollEvents();var result=renderer.PresentFrame(Frame((float)clock.Elapsed.TotalSeconds*.6f));
+                    if(result.Status is VulkanPresentStatus.Failed or VulkanPresentStatus.Unavailable){Console.Error.WriteLine(result.Error);return 1;}
+                    if(result.Status==VulkanPresentStatus.RecreateRequired)Thread.Sleep(16);
+                }
+            }
+            else
+            {
+                var a=renderer.SubmitFrame(Frame(.65f));var b=renderer.SubmitFrame(Frame(.9f));
+                var first=renderer.Collect(a);var second=renderer.Collect(b);
+                if(first.Rgba.Span.SequenceEqual(second.Rgba.Span)){Console.Error.WriteLine("Scene motion did not change the rendered pixels.");return 1;}
+                var pathIndex=Array.IndexOf(args,"--scene-output");
+                if(pathIndex<0||pathIndex+1>=args.Length){Console.Error.WriteLine("Provide a PPM output path.");return 1;}
+                using var file=File.Create(args[pathIndex+1]);first.WritePpm(file);
+                Console.WriteLine($"Persistent 3D scene: {renderer.DeviceName}; {first.Width}x{first.Height}, {renderer.Stats.SubmittedFrames} frames; GPU ms={first.GpuMilliseconds:F3}; {args[pathIndex+1]}");
+            }
+        }
+    }
+    return 0;
+}
 if (args.Contains("--present"))
 {
     using var window=GlfwWindow.TryCreate(640,480,"OpenBRUTAL Vulkan triangle",out string? error);

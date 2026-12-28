@@ -121,6 +121,40 @@ internal static class VkConstants
     internal const int VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL = 7;
     internal const int VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL = 5;
     internal const int VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL = 3;
+    internal const int VK_FORMAT_R32G32B32_SFLOAT = 106;
+    internal const int VK_FORMAT_R32G32_SFLOAT = 103;
+    internal const int VK_FORMAT_D32_SFLOAT = 126;
+    internal const int VK_FORMAT_D16_UNORM = 124;
+    internal const uint VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT = 512;
+    internal const uint VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT = 1;
+    internal const uint VK_FORMAT_FEATURE_BLIT_SRC_BIT = 1024;
+    internal const uint VK_FORMAT_FEATURE_BLIT_DST_BIT = 2048;
+    internal const uint VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT = 32;
+    internal const uint VK_IMAGE_USAGE_SAMPLED_BIT = 4;
+    internal const uint VK_IMAGE_USAGE_TRANSFER_DST_BIT = 2;
+    internal const uint VK_IMAGE_ASPECT_DEPTH_BIT = 2;
+    internal const uint VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = 128;
+    internal const uint VK_BUFFER_USAGE_INDEX_BUFFER_BIT = 64;
+    internal const uint VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 1;
+    internal const int VK_VERTEX_INPUT_RATE_VERTEX = 0;
+    internal const int VK_INDEX_TYPE_UINT32 = 1;
+    internal const int VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO = 25;
+    internal const int VK_COMPARE_OP_LESS = 1;
+    internal const int VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO = 31;
+    internal const int VK_FILTER_NEAREST = 0;
+    internal const int VK_SAMPLER_MIPMAP_MODE_NEAREST = 0;
+    internal const int VK_SAMPLER_ADDRESS_MODE_REPEAT = 0;
+    internal const int VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO = 32;
+    internal const int VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO = 33;
+    internal const int VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO = 34;
+    internal const int VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET = 35;
+    internal const int VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1;
+    internal const uint VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT = 8192;
+    internal const int VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO = 11;
+    internal const int VK_QUERY_TYPE_TIMESTAMP = 2;
+    internal const uint VK_QUERY_RESULT_64_BIT = 1;
+    internal const int VK_TIMEOUT = 2;
+    internal const int VK_NOT_READY = 1;
     internal const uint VK_QUEUE_FAMILY_IGNORED = uint.MaxValue;
 }
 
@@ -735,9 +769,9 @@ internal unsafe struct VkPipelineVertexInputStateCreateInfo
     public void* @pNext;
     public uint @flags;
     public uint @vertexBindingDescriptionCount;
-    public void* @pVertexBindingDescriptions;
+    public VkVertexInputBindingDescription* @pVertexBindingDescriptions;
     public uint @vertexAttributeDescriptionCount;
-    public void* @pVertexAttributeDescriptions;
+    public VkVertexInputAttributeDescription* @pVertexAttributeDescriptions;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -840,7 +874,7 @@ internal unsafe struct VkPipelineLayoutCreateInfo
     public uint @setLayoutCount;
     public ulong* @pSetLayouts;
     public uint @pushConstantRangeCount;
-    public void* @pPushConstantRanges;
+    public VkPushConstantRange* @pPushConstantRanges;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -857,7 +891,7 @@ internal unsafe struct VkGraphicsPipelineCreateInfo
     public VkPipelineViewportStateCreateInfo* @pViewportState;
     public VkPipelineRasterizationStateCreateInfo* @pRasterizationState;
     public VkPipelineMultisampleStateCreateInfo* @pMultisampleState;
-    public void* @pDepthStencilState;
+    public VkPipelineDepthStencilStateCreateInfo* @pDepthStencilState;
     public VkPipelineColorBlendStateCreateInfo* @pColorBlendState;
     public void* @pDynamicState;
     public ulong @layout;
@@ -996,6 +1030,186 @@ internal unsafe struct VkSemaphoreCreateInfo
     public int @sType;
     public void* @pNext;
     public uint @flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVertexInputBindingDescription
+{
+    public uint @binding;
+    public uint @stride;
+    public int @inputRate;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVertexInputAttributeDescription
+{
+    public uint @location;
+    public uint @binding;
+    public int @format;
+    public uint @offset;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPipelineDepthStencilStateCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @depthTestEnable;
+    public uint @depthWriteEnable;
+    public int @depthCompareOp;
+    public uint @depthBoundsTestEnable;
+    public uint @stencilTestEnable;
+    public VkStencilOpState @front;
+    public VkStencilOpState @back;
+    public float @minDepthBounds;
+    public float @maxDepthBounds;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkStencilOpState
+{
+    public int @failOp;
+    public int @passOp;
+    public int @depthFailOp;
+    public int @compareOp;
+    public uint @compareMask;
+    public uint @writeMask;
+    public uint @reference;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkSamplerCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public int @magFilter;
+    public int @minFilter;
+    public int @mipmapMode;
+    public int @addressModeU;
+    public int @addressModeV;
+    public int @addressModeW;
+    public float @mipLodBias;
+    public uint @anisotropyEnable;
+    public float @maxAnisotropy;
+    public uint @compareEnable;
+    public int @compareOp;
+    public float @minLod;
+    public float @maxLod;
+    public int @borderColor;
+    public uint @unnormalizedCoordinates;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkDescriptorSetLayoutBinding
+{
+    public uint @binding;
+    public int @descriptorType;
+    public uint @descriptorCount;
+    public uint @stageFlags;
+    public ulong* @pImmutableSamplers;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkDescriptorSetLayoutCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @bindingCount;
+    public VkDescriptorSetLayoutBinding* @pBindings;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkDescriptorPoolSize
+{
+    public int @type;
+    public uint @descriptorCount;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkDescriptorPoolCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @maxSets;
+    public uint @poolSizeCount;
+    public VkDescriptorPoolSize* @pPoolSizes;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkDescriptorSetAllocateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @descriptorPool;
+    public uint @descriptorSetCount;
+    public ulong* @pSetLayouts;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkDescriptorImageInfo
+{
+    public ulong @sampler;
+    public ulong @imageView;
+    public int @imageLayout;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkWriteDescriptorSet
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @dstSet;
+    public uint @dstBinding;
+    public uint @dstArrayElement;
+    public uint @descriptorCount;
+    public int @descriptorType;
+    public VkDescriptorImageInfo* @pImageInfo;
+    public void* @pBufferInfo;
+    public ulong* @pTexelBufferView;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPushConstantRange
+{
+    public uint @stageFlags;
+    public uint @offset;
+    public uint @size;
+}
+
+[InlineArray(2)]
+internal struct VkImageBlit_srcOffsets_Array
+{
+    private VkOffset3D _element0;
+}
+
+[InlineArray(2)]
+internal struct VkImageBlit_dstOffsets_Array
+{
+    private VkOffset3D _element0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkImageBlit
+{
+    public VkImageSubresourceLayers @srcSubresource;
+    public VkImageBlit_srcOffsets_Array @srcOffsets;
+    public VkImageSubresourceLayers @dstSubresource;
+    public VkImageBlit_dstOffsets_Array @dstOffsets;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkQueryPoolCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public int @queryType;
+    public uint @queryCount;
+    public uint @pipelineStatistics;
 }
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
@@ -1207,3 +1421,69 @@ internal unsafe delegate void vkDestroySemaphore(nint @device, ulong @semaphore,
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate int vkQueueWaitIdle(nint @queue);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkResetCommandPool(nint @device, ulong @commandPool, uint @flags);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkResetFences(nint @device, uint @fenceCount, ulong* @pFences);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBindVertexBuffers(nint @commandBuffer, uint @firstBinding, uint @bindingCount, ulong* @pBuffers, ulong* @pOffsets);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBindIndexBuffer(nint @commandBuffer, ulong @buffer, ulong @offset, int @indexType);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdDrawIndexed(nint @commandBuffer, uint @indexCount, uint @instanceCount, uint @firstIndex, int @vertexOffset, uint @firstInstance);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdCopyBufferToImage(nint @commandBuffer, ulong @srcBuffer, ulong @dstImage, int @dstImageLayout, uint @regionCount, VkBufferImageCopy* @pRegions);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBlitImage(nint @commandBuffer, ulong @srcImage, int @srcImageLayout, ulong @dstImage, int @dstImageLayout, uint @regionCount, VkImageBlit* @pRegions, int @filter);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateSampler(nint @device, VkSamplerCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pSampler);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroySampler(nint @device, ulong @sampler, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateDescriptorSetLayout(nint @device, VkDescriptorSetLayoutCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pSetLayout);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyDescriptorSetLayout(nint @device, ulong @descriptorSetLayout, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateDescriptorPool(nint @device, VkDescriptorPoolCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pDescriptorPool);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyDescriptorPool(nint @device, ulong @descriptorPool, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkAllocateDescriptorSets(nint @device, VkDescriptorSetAllocateInfo* @pAllocateInfo, ulong* @pDescriptorSets);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkUpdateDescriptorSets(nint @device, uint @descriptorWriteCount, VkWriteDescriptorSet* @pDescriptorWrites, uint @descriptorCopyCount, void* @pDescriptorCopies);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBindDescriptorSets(nint @commandBuffer, int @pipelineBindPoint, ulong @layout, uint @firstSet, uint @descriptorSetCount, ulong* @pDescriptorSets, uint @dynamicOffsetCount, uint* @pDynamicOffsets);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdPushConstants(nint @commandBuffer, ulong @layout, uint @stageFlags, uint @offset, uint @size, void* @pValues);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateQueryPool(nint @device, VkQueryPoolCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pQueryPool);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyQueryPool(nint @device, ulong @queryPool, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdResetQueryPool(nint @commandBuffer, ulong @queryPool, uint @firstQuery, uint @queryCount);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdWriteTimestamp(nint @commandBuffer, int @pipelineStage, ulong @queryPool, uint @query);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkGetQueryPoolResults(nint @device, ulong @queryPool, uint @firstQuery, uint @queryCount, nuint @dataSize, void* @pData, ulong @stride, uint @flags);

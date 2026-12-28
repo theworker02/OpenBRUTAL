@@ -4,7 +4,7 @@
 
 OpenBRUTAL explores low-level native interoperability, explicit memory ownership, data-oriented computation and modular engine services. It is inspired by [Ahwoo's BRUTAL framework](https://github.com/ahwootech/BRUTAL), but is not a fork, an official project, or a drop-in replacement. This repository contains original implementations; no upstream BRUTAL source, assets, or packages are included.
 
-> **Status: experimental alpha (0.1.0-alpha.3).** Public APIs may change. Native memory APIs require careful lifetime management. Do not use this build in production without auditing it.
+> **Status: experimental alpha (0.1.0-alpha.4).** Public APIs may change. Native memory APIs require careful lifetime management. Do not use this build in production without auditing it.
 
 ## What works now
 
@@ -16,11 +16,11 @@ OpenBRUTAL explores low-level native interoperability, explicit memory ownership
 | Interop | Dynamic native library loading, symbol resolution and scoped native calls |
 | Mathematics | SRT transforms, quaternion rotation and axis-aligned bounding boxes/ray tests |
 | Concurrency | Validated dependency DAG, dependency-driven ready queue, bounded workers, failure/cancellation propagation; wave baseline |
-| ECS | Generational entities, typed sparse-set storage and experimental two-component SoA chunks |
-| Graphics | Versioned graph validation, typed resource synchronization, deferred destruction by submission serial |
-| Vulkan | Generated core/KHR ABI, device/queue discovery, real graphics pipeline, verified RGBA8 triangle and GLFW swapchain presentation |
+| ECS | Generational entities, sparse sets, fixed SoA chunks and generalized archetype migration |
+| Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ and PNG import |
+| Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 
-The Vulkan backend runs a real Vulkan 1.0 graphics pipeline (original GLSL compiled to SPIR-V), draws a triangle, and verifies a complete offscreen RGBA8 image. An optional GLFW 3 desktop path creates a native surface and presents a rendered triangle through a FIFO swapchain. Both paths have been tested with Mesa llvmpipe and Khronos validation layers. This is a scoped reference renderer, not a persistent multi-frame renderer or full engine. Meshes, descriptors, render-graph execution, physical-GPU testing and BRUTAL compatibility remain research milestones.
+The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.
 
 ## Quick start
 
@@ -48,6 +48,43 @@ dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --pr
 ```
 
 The desktop demo polls the window, recreates the scoped renderer after resize and exits on Escape or close. On Linux install `libglfw3` and a Vulkan ICD; on Windows provide a trusted `glfw3.dll` available to the process. GLFW and driver binaries are not bundled. Set `OPENBRUTAL_REQUIRE_WSI=1` to require the opt-in native window test on a desktop or Xvfb. For strict validation, see [Vulkan rendering specification](docs/specifications/vulkan-rendering.md).
+
+### Render a textured 3D scene
+
+```sh
+# Render rotating textured cubes and a ground plane; write a verified image
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --scene-output scene.ppm
+
+# Persistent interactive desktop scene (Escape to close)
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --scene
+```
+
+The renderer accepts immutable mesh and texture collections at initialization, including triangulated OBJ and supported RGB/RGBA PNG files. For example:
+
+```csharp
+using System.Numerics;
+using OpenBrutal.Graphics;
+using OpenBrutal.Vulkan;
+
+var status = VulkanRuntime.SceneRenderer.TryCreate(640, 480,
+    [MeshData.Cube()], [TextureData.Checker(128, 16)],
+    out var renderer, out var error);
+if (renderer is null)
+    throw new InvalidOperationException(error ?? status.ToString());
+
+using (renderer)
+{
+    var camera = SceneCamera.Perspective(new(2, 2, 3), Vector3.Zero,
+        MathF.PI / 3, 640f / 480);
+    var frame = new SceneFrame(camera, Vector3.Normalize(new(1, 2, 3)),
+        .15f, new MeshDraw[] { new(0, 0, Matrix4x4.Identity) });
+    var image = renderer.Render(frame);
+    using var output = File.Create("cube.ppm");
+    image.WritePpm(output);
+}
+```
+
+For asynchronous offscreen rendering, submit up to the configured frame-slot count and collect their tickets. Desktop rendering retains the device when rebuilding a resized swapchain. See the [persistent renderer contract](docs/specifications/persistent-renderer.md) for supported features, synchronization and limitations.
 
 ### Explicit lifetimes
 

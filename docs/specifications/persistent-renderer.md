@@ -1,0 +1,32 @@
+# Persistent Vulkan scene renderer (alpha.4)
+
+## API and resource ownership
+
+`VulkanRuntime.SceneRenderer.TryCreate` accepts an internal extent (16–4096 pixels on each axis), bounded immutable mesh/texture collections, one to three frame slots (default two), and an optional caller-owned GLFW window. The owner thread creates, submits and disposes the renderer; dispose the renderer before the window. Missing Vulkan capability is reported separately from failed initialization. The renderer snapshots assets and uploads them once; changing the asset set currently requires a new renderer.
+
+A single vertex/index buffer packs meshes into aligned ranges; each indexed draw selects the appropriate offsets. Optimal-tiling RGBA8 images receive uploads through staging buffers. Compatible images are placed in one memory block at offsets respecting each image's alignment and the intersection of its memory-type bits; otherwise allocations are individual. This is not a general-purpose Vulkan allocator (explicit dedicated-allocation requirements, freeing individual assets and streamed allocation are not supported). Descriptor sets select immutable texture images and a nearest-filter sampler.
+
+## Drawing and synchronization
+
+Each slot owns a command pool/buffer, fence, color and depth attachments, framebuffer, host-visible readback and, where supported, timestamp query pool. The pipeline is created once. A frame contains a view-projection matrix, light direction, ambient fraction and a list of mesh/texture/model selections. The vertex format is position/normal/UV (32 bytes), with 32-bit index values; the 128-byte push constant payload carries MVP, inverse-transpose normal matrix and light. The shader performs directional Lambert diffuse lighting with ambient, sampled texture color, and depth testing. The color attachment is RGBA8 UNORM, and supported D32 or D16 depth formats are selected during initialization. This is unlit-ambient plus directional shading, not physically based lighting.
+
+`SceneCamera.Perspective` uses System.Numerics row-vector conventions, a 0–1 clip depth and Vulkan Y inversion. Compose model transforms in that same convention. Draws are opaque and matrices must be finite and affine with invertible normal transforms.
+
+`SubmitFrame` records and submits without waiting for GPU completion; `Collect` waits on that frame's fence, reads its independent slot and releases the slot. Tickets encode renderer identity, serial and slot. Stale, foreign and double-collected tickets are rejected; submitting when all slots are occupied requires the caller to collect first. `Render` is the synchronous convenience path. The optional query result measures GPU command execution in the slot where queue timestamp support is available; it is not CPU frame latency or a performance guarantee.
+
+Desktop presentation uses a graphics family supporting presentation, FIFO swapchain and a per-image render-finished semaphore. Acquiring an image before reusing its semaphore avoids reuse while presentation is still waiting. Acquire synchronization is slot-local; frame fences protect command resources. Resize/out-of-date handling rebuilds swapchain resources, not the device, descriptors or pipeline. Internal rendering resolution is fixed and the final color image is blitted to a supported swapchain format/extent. Minimized windows can defer drawing. Rebuilding and shutdown drain device work; Vulkan 1.0 device idle alone does not formally guarantee retirement of all presentation resources. Portable explicit present-fence retirement via swapchain maintenance is a follow-up, as described by the [Khronos semaphore reuse guide](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html). Separate graphics/present queue families, surface-loss recovery and native Windows presentation remain to be validated or implemented.
+
+## Asset input
+
+`MeshData` validates finite vertices and normals, triangle indices and bounds; built-in indexed quad and cube meshes are provided. `TextureData` owns RGBA8 pixels. `SceneAssetLoader.ReadObj` reads triangulated position/UV/normal data with positive or relative negative indices, generating flat normals if absent and converting OBJ texture V coordinates. It does not resolve material libraries, triangulate general polygons or access files implicitly. `ReadPng` supports bounded noninterlaced 8-bit RGB or RGBA input, CRC checks, zlib and all five PNG filters. Palette, interlace, RGB transparency metadata and gamma/ICC conversion are outside this subset. Textures do not yet have mipmaps, linear filtering or sRGB conversion.
+
+## Validation
+
+Run the strict environment described in [the validation guide](../VALIDATION.md). A simple complete scene can be rendered with:
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release -- --scene-output scene.ppm
+dotnet run --project samples/OpenBrutal.Playground -c Release -- --scene
+```
+
+The software-driver test submits 17 frames, checks backpressure and ticket ownership, texture color and depth occlusion in both draw orders, ambient/directional lighting and nonuniform 3D output. Desktop integration presents 12 frames with two swapchain builds (initial and resize) on one device. CI publishes a real PPM image and validation logs. Physical GPU testing, robust present retirement, resource graph execution, general resource streaming, and advanced materials remain experimental milestones.

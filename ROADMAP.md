@@ -29,24 +29,33 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] ECS chunk-storage experiment and comparative sparse/chunk workload.
 - [x] Strict validation-layer, SPIR-V, Xvfb presentation and screenshot artifact CI configuration.
 
+## 0.1.0-alpha.4 — persistent 3D rendering and generalized archetypes
+- [x] Persistent Vulkan device, pipeline, geometry, textures, descriptors, frame slots and optional GLFW surface/swapchain.
+- [x] Indexed triangle meshes, camera and model transforms, inverse-transpose normals, RGBA texture sampling, depth testing and directional diffuse lighting.
+- [x] Fence-backed offscreen frame tickets, per-image presentation semaphores, resize rebuilding, GPU timestamp queries, verified rendered pixels.
+- [x] Packed geometry buffer and compatible optimal-tiling texture image memory blocks.
+- [x] Bounded triangulated OBJ and RGB/RGBA PNG import, original mesh shaders, expanded 713-value ABI fixture.
+- [x] Generalized SoA archetype storage, component migration and scoped typed queries, randomized model test.
+- [x] Strict 3D screenshot artifact and validation-layer CI configuration.
+
 ## Next — hardening and ABI expansion
 - [ ] **MEM-01**: guarded allocation diagnostics, allocation counters, sanitizer/Valgrind experiments and lifetime misuse analysis. Accept: reproducible leak checks and documented overhead.
 - [ ] **MEM-02**: compare slab and free-list strategies under fragmentation; deterministic workload and peak resident bytes.
-- [ ] **ABI-01 follow-up**: verify compiled C fixtures on Windows and ARM64; add descriptors, vertex inputs and dynamic pipeline state.
+- [ ] **ABI-01 follow-up**: maintain compiled Windows/Linux x64 fixtures; verify ARM64 and extend the registry allowlist as new features require.
 - [ ] **COL-01**: hash-map adversarial and allocation-failure testing, alternate probing strategy comparison.
 - [ ] Scheduler follow-up: allocation overhead, persistent worker pool, bounded queue/backpressure and work-stealing experiments.
 - [ ] **TEST-01**: formal ABI and memory tests for ARM64, CI test output and fuzzing.
 
 ## 0.2.0 — graphics and platform
 - [ ] Expand the GLFW adapter into a reusable platform abstraction (mouse, resize, event queue, multiple windows).
-- [ ] Persistent device/surface/swapchain and frames in flight, resize-safe recreation, separate graphics/present families, indexed meshes, texture and descriptor support.
-- [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences and test screenshots beyond the triangle.
-- [ ] GPU integration tests on physical hardware/Windows WSI.
+- [ ] Separate graphics/present queue families, present-fence retirement via swapchain maintenance, dynamic render extent and robust surface-loss recovery.
+- [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences, dynamic asset lifetime, staging allocator and dedicated allocation support.
+- [ ] GPU integration tests on physical hardware/Windows WSI. Add mipmaps, sRGB color handling, material system, point lights, shadows and PBR research.
 
 ## 0.3.0 — data-oriented engine services
-- [ ] Generalized multi-archetype ECS, component migration, query filters, structural change buffer and deterministic iteration option.
+- [ ] Expand generalized ECS with query filters, structural change buffers, deterministic iteration option and parallel scheduling.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
-- [ ] Asset import pipeline, versioned serialization, content hashing and incremental rebuild.
+- [ ] Extend asset import beyond bounded OBJ/PNG: glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
