@@ -31,6 +31,8 @@ dotnet build OpenBrutal.sln -c Release
 dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
 dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 100000
+# Isolate the two-component ECS comparison at one million entities
+dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000000 --ecs-only
 ```
 
 The solution contains no external NuGet package references. The test runner is a dependency-free executable (not `dotnet test`); it returns nonzero for failures. Vulkan integration is optional by default, and a missing loader/device is reported rather than treated as successful rendering. Set `OPENBRUTAL_REQUIRE_VULKAN=1` to require successful native transfer and graphics readback on a configured Vulkan driver.
@@ -45,7 +47,7 @@ dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --tr
 dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --present
 ```
 
-The desktop demo polls the window and exits on Escape or close. On Linux install `libglfw3` and a Vulkan ICD; on Windows provide a trusted `glfw3.dll` available to the process. GLFW and driver binaries are not bundled. Set `OPENBRUTAL_REQUIRE_WSI=1` to require the opt-in native window test on a desktop or Xvfb. For strict validation, see [Vulkan rendering specification](docs/specifications/vulkan-rendering.md).
+The desktop demo polls the window, recreates the scoped renderer after resize and exits on Escape or close. On Linux install `libglfw3` and a Vulkan ICD; on Windows provide a trusted `glfw3.dll` available to the process. GLFW and driver binaries are not bundled. Set `OPENBRUTAL_REQUIRE_WSI=1` to require the opt-in native window test on a desktop or Xvfb. For strict validation, see [Vulkan rendering specification](docs/specifications/vulkan-rendering.md).
 
 ### Explicit lifetimes
 

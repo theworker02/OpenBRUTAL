@@ -1,0 +1,28 @@
+{
+  "runtime": ".NET 10.0.16",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "architecture": "X64",
+  "logicalProcessors": 9,
+  "n": 1000000,
+  "trials": 7,
+  "results": [
+    {
+      "name": "ecs-sparse-two-components",
+      "operations": 1000000,
+      "medianMs": 238.962,
+      "minMs": 214.2799,
+      "maxMs": 312.5361,
+      "medianManagedBytes": 216598744,
+      "checksum": 1499998500000
+    },
+    {
+      "name": "ecs-chunk-two-components",
+      "operations": 1000000,
+      "medianMs": 72.9303,
+      "minMs": 59.4814,
+      "maxMs": 146.8617,
+      "medianManagedBytes": 86844640,
+      "checksum": 1499998500000
+    }
+  ]
+}

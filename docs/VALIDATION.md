@@ -42,3 +42,18 @@ Debian 13 x64, .NET SDK 10.0.405/runtime 10.0.16, Mesa 25.0.7 llvmpipe (LLVM 19.
 - Hosted CI configuration adds strict software WSI, shader validation, validation-layer error checking and a screenshot/log artifact. Hosted result is tracked by GitHub Actions separately.
 
 Limits: a physical GPU, native Windows WSI and independently compiled Windows/ARM64 layouts have not been tested here. Desktop presentation is a scoped per-frame reference implementation, not a persistent renderer. The chunk experiment covers a fixed two-component archetype; the guarded allocator detects canary damage, not every possible memory error.
+
+### Hosted alpha.3 and resize follow-up
+
+[CI run 52351115813](https://github.com/theworker02/OpenBRUTAL/actions/runs/52351115813) succeeded on Linux, Windows and the strict software Vulkan job. The job published the actual PPM screenshot and validation logs as the `vulkan-software-validation` artifact.
+
+The resize follow-up passed the strict local 70/70 suite with no validation errors: presentation at 200×160, resize to 256×192, and successful fresh window/device/swapchain at 96×64 after explicit disposal. Windows CI now also requests independent compiled C fixture comparison; the new hosted result is separate from the initial green run.
+
+Isolated two-component create/read/iterate workload, 7 repetitions, same machine and runtime:
+
+| Entities | Sparse median | Fixed chunk median | Sparse managed bytes | Chunk managed bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 70.4111 ms | 6.5345 ms | 24,480,896 | 9,947,592 |
+| 1,000,000 | 238.962 ms | 72.9303 ms | 216,598,744 | 86,844,640 |
+
+Checksums matched for both workloads. Raw data: [100K](../benchmarks/baselines/debian13-x64-net10.0.16-ecs-100k-alpha3.json), [1M](../benchmarks/baselines/debian13-x64-net10.0.16-ecs-1m-alpha3.json). Run `dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000000 --ecs-only` to isolate this comparison. This is specialized fixed-archetype storage versus general-purpose sparse ECS; it does not establish speedups for general archetype queries, migrations, or all game workloads.

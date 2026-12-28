@@ -23,11 +23,11 @@ gcc -I/path/to/Vulkan-Headers/include tools/vulkan/abi-layout.c -o /tmp/vulkan-l
 OPENBRUTAL_VULKAN_ABI_FIXTURE=/tmp/vulkan-abi.txt dotnet run --project tests/OpenBrutal.Tests -c Release
 ```
 
-The committed Linux x64 fixture contains 605 native sizes and offsets; tests compare C# marshaling layouts field-by-field. The same C fixture can be compiled on Windows with clang or MSVC and provided via the environment variable. Windows/ARM64 independent ABI verification is still outstanding.
+The committed Linux x64 fixture contains 605 native sizes and offsets; tests compare C# marshaling layouts field-by-field. The same C fixture can be compiled on Windows with clang or MSVC and provided via the environment variable. Windows CI additionally compiles a native x64 fixture with Clang and runs the same comparisons; ARM64 verification is still outstanding.
 
 ## Software Vulkan
 
-Install a compatible Vulkan loader and Mesa Lavapipe (e.g. mesa-vulkan-drivers in Linux distro repositories). Set VK_DRIVER_FILES to the Lavapipe ICD JSON, then OPENBRUTAL_REQUIRE_VULKAN=1 to turn missing/unavailable Vulkan into failure. The transfer test records a command to fill a buffer, inserts a transfer-to-host memory barrier, submits a fence, maps host-visible coherent memory, and compares every word. The graphics test also draws and verifies every pixel of an offscreen triangle; the optional WSI test presents two native frames on a desktop/Xvfb. See the rendering specification.
+Install a compatible Vulkan loader and Mesa Lavapipe (e.g. mesa-vulkan-drivers in Linux distro repositories). Set VK_DRIVER_FILES to the Lavapipe ICD JSON, then OPENBRUTAL_REQUIRE_VULKAN=1 to turn missing/unavailable Vulkan into failure. The transfer test records a command to fill a buffer, inserts a transfer-to-host memory barrier, submits a fence, maps host-visible coherent memory, and compares every word. The graphics test also draws and verifies every pixel of an offscreen triangle; the optional WSI test presents three native frames, including resize and window recreation on a desktop/Xvfb. See the rendering specification.
 
 
 ## Original shaders

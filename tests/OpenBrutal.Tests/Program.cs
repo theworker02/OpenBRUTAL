@@ -32,9 +32,19 @@ var tests = new (string Name, Func<Task> Run)[]
         var result=VulkanRuntime.PresentTriangle(window);
         if(result.Status!=VulkanPresentStatus.Presented)throw new Exception($"WSI {result.Status}: {result.Error}");
         Eq(new SurfaceExtent(200,160),result.Extent);
+        Throws<ArgumentOutOfRangeException>(()=>window.Resize(0,160));
+        window.Resize(256,192);
+        var deadline=System.Diagnostics.Stopwatch.StartNew();
+        do {window.PollEvents();if(window.FramebufferSize==(256,192))break;Thread.Sleep(5);}while(deadline.Elapsed<TimeSpan.FromSeconds(3));
+        Eq((256,192),window.FramebufferSize);
         var repeat=VulkanRuntime.PresentTriangle(window);
-        Eq(VulkanPresentStatus.Presented,repeat.Status);
-        Console.WriteLine($"  Presented two native triangle frames on {result.DeviceName}");
+        Eq(VulkanPresentStatus.Presented,repeat.Status);Eq(new SurfaceExtent(256,192),repeat.Extent);
+        window.Dispose();Throws<ObjectDisposedException>(()=>window.PollEvents());
+        using var reopened=GlfwWindow.TryCreate(96,64,"OpenBRUTAL WSI teardown test",out error);
+        if(reopened is null)throw new Exception(error);
+        var final=VulkanRuntime.PresentTriangle(reopened);Eq(VulkanPresentStatus.Presented,final.Status);
+        Eq(new SurfaceExtent(96,64),final.Extent);
+        Console.WriteLine($"  Presented three native triangle frames (including resize and reopen) on {result.DeviceName}");
     })),
     ("guarded allocation alignment, accounting and disposal", Sync(()=>{
         var tracker=new AllocationTracker();

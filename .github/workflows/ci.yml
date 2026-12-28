@@ -25,6 +25,27 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Compile native Windows ABI fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = 'vulkan-sdk-1.4.309.0'
+          $headers = Join-Path $env:RUNNER_TEMP 'vulkan-headers'
+          $archive = Join-Path $env:RUNNER_TEMP 'vulkan-headers.tar.gz'
+          $binary = Join-Path $env:RUNNER_TEMP 'vulkan-layout.exe'
+          $fixture = Join-Path $env:RUNNER_TEMP 'vulkan-layout-win-x64.txt'
+          New-Item -ItemType Directory -Force $headers | Out-Null
+          curl.exe --fail --silent --show-error --location --retry 3 "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/refs/tags/$tag" -o $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Vulkan header download failed' }
+          tar.exe -xzf $archive --strip-components=1 -C $headers
+          if ($LASTEXITCODE -ne 0) { throw 'Vulkan header extraction failed' }
+          python tools/vulkan/generate.py --verify (Join-Path $headers 'registry/vk.xml')
+          if ($LASTEXITCODE -ne 0) { throw 'Vulkan generator verification failed' }
+          clang --target=x86_64-pc-windows-msvc "-I$(Join-Path $headers 'include')" tools/vulkan/abi-layout.c -o $binary
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows ABI compiler failed' }
+          & $binary | Set-Content -Encoding utf8 $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows ABI executable failed' }
+          "OPENBRUTAL_VULKAN_ABI_FIXTURE=$fixture" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: dotnet build OpenBrutal.sln -c Release
       - run: dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
       - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build

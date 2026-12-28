@@ -9,9 +9,12 @@ using OpenBrutal.Graphics;
 
 int n=args.Length==0?100_000:int.Parse(args[0]);
 if(n<1||n>1_000_000)throw new ArgumentOutOfRangeException(nameof(n));
+bool ecsOnly=args.Length==2&&args[1]=="--ecs-only";
+if(args.Length>2||(args.Length==2&&!ecsOnly))throw new ArgumentException("Usage: [entity count] [--ecs-only]");
 const int trials=7;
 long checksum=0;
 var results=new List<object>();
+if(!ecsOnly){
 Measure("managed-list-add-sum",()=>{var v=new List<int>(n);for(int i=0;i<n;i++)v.Add(i);long sum=0;foreach(int i in v)sum+=i;checksum=sum;});
 Measure("native-vector-add-sum",()=>{using var v=new NativeVector<int>(n);for(int i=0;i<n;i++)v.Add(i);long sum=0;foreach(int i in v.Span)sum+=i;checksum=sum;});
 Measure("arena-allocate-write",()=>{using var a=new NativeArena(checked(n*64));long sum=0;for(int i=0;i<n;i++){var s=a.Allocate<int>(1);s[0]=i;sum+=s[0];}checksum=sum;});
@@ -19,8 +22,10 @@ Measure("pool-rent-return",()=>{using var p=new NativePool<int>(n);var handles=n
 Measure("managed-dictionary",()=>{var m=new Dictionary<int,int>(n);for(int i=0;i<n;i++)m[i]=i;long sum=0;for(int i=0;i<n;i++)sum+=m[i];checksum=sum;});
 Measure("native-hash-map",()=>{using var m=new NativeHashMap<int,int>(n);for(int i=0;i<n;i++)m.Set(i,i);long sum=0;for(int i=0;i<n;i++){m.TryGetValue(i,out int x);sum+=x;}checksum=sum;});
 Measure("ecs-create-set-read",()=>{var w=new World();for(int i=0;i<n;i++)w.Set(w.Create(),i);long sum=0;foreach(var e in w.Query<int>()){w.TryGet<int>(e,out int x);sum+=x;}checksum=sum;});
+}
 Measure("ecs-sparse-two-components",()=>{var w=new World();for(int i=0;i<n;i++){var e=w.Create();w.Set(e,i);w.Set(e,i*2L);}long sum=0;foreach(var e in w.Query<int,long>()){w.TryGet<int>(e,out int a);w.TryGet<long>(e,out long b);sum+=a+b;}checksum=sum;});
 Measure("ecs-chunk-two-components",()=>{var w=new ChunkWorld<int,long>();for(int i=0;i<n;i++)w.Create(i,i*2L);long sum=0;w.VisitChunks((_,a,b)=>{for(int i=0;i<a.Length;i++)sum+=a[i]+b[i];});checksum=sum;});
+if(!ecsOnly){
 Measure("native-buffer-small-allocations",()=>{long sum=0;for(int i=0;i<n;i++){using var b=new NativeBuffer<int>(16);b.Span[0]=i;sum+=b.Span[0];}checksum=sum;});
 Measure("guarded-native-buffer-small-allocations",()=>{var tracker=new AllocationTracker();long sum=0;for(int i=0;i<n;i++){using var b=new GuardedNativeBuffer<int>(tracker,16);b.Span[0]=i;sum+=b.Span[0];}checksum=sum;});
 int jobs=Math.Min(n,10_000);
@@ -35,6 +40,7 @@ Measure("typed-render-graph-chain",()=>{
         i==0?[new(i.ToString(),ResourceUsage.ComputeStorageWrite)]:[new((i-1).ToString(),ResourceUsage.ComputeStorageRead),new(i.ToString(),ResourceUsage.ComputeStorageWrite)])));
     checksum=graph.Barriers.Count;
 },passes);
+}
 Console.WriteLine(JsonSerializer.Serialize(new {runtime=RuntimeInformation.FrameworkDescription,os=RuntimeInformation.OSDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),logicalProcessors=Environment.ProcessorCount,n,trials,results},new JsonSerializerOptions{WriteIndented=true}));
 
 void RunSkewed(bool waves)
