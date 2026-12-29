@@ -16,13 +16,14 @@ public sealed partial class BrutalScript
     private delegate double Expression(Frame frame);
     private sealed record Signature(Dictionary<string, int> Slots, int Required, double[] Defaults);
     private sealed record Function(int Arity, Expression Body, Signature? Parameters = null);
-    private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth, Action<ScriptTrace>? trace)
+    private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth, Action<ScriptTrace>? trace, long tick)
     {
         public readonly Span<double> Globals = globals;
         public readonly ReadOnlySpan<double> Locals = locals;
         public readonly Action<ScriptTrace>? Trace = trace;
         public readonly Span<int> Calls = calls;
         public readonly int Depth = depth;
+        public readonly long Tick = tick;
     }
     private readonly List<(Statement Execute, bool InitializeOnce)> _statements = [];
     private readonly Dictionary<string, (int Start, int Count)> _state = new(StringComparer.Ordinal);
@@ -45,7 +46,9 @@ public sealed partial class BrutalScript
         if (source.Length > 65536) throw new FormatException("Source exceeds 65536 characters.");
         var parser = new Parser(source);
         foreach (var binding in bindings) parser.Bind(binding);
-        return parser.Parse();
+        var program = parser.Parse();
+        program._identity = Identity(source, bindings);
+        return program;
     }
 
     public double Run(params double[] inputs)
@@ -79,10 +82,10 @@ public sealed partial class BrutalScript
     {
         // Names resolve at parse time. Every slot is assigned before any expression can read it.
         Span<double> globals = _slotCount <= 64 ? stackalloc double[_slotCount] : new double[_slotCount];
-        return Evaluate(inputs, globals, false, trace);
+        return Evaluate(inputs, globals, 0, trace);
     }
 
-    private double Evaluate(ReadOnlySpan<double> inputs, Span<double> globals, bool resume, Action<ScriptTrace>? trace)
+    private double Evaluate(ReadOnlySpan<double> inputs, Span<double> globals, long tick, Action<ScriptTrace>? trace)
     {
         if (inputs.Length != _inputs.Count)
             throw new ArgumentException($"Expected {_inputs.Count} finite input values.", nameof(inputs));
@@ -93,10 +96,10 @@ public sealed partial class BrutalScript
         }
         // Function calls, loop iterations and trace statements have independent per-run budgets.
         Span<int> calls = stackalloc int[] { 10000, 10000, 10000 };
-        var frame = new Frame(globals, [], calls, 0, trace);
+        var frame = new Frame(globals, [], calls, 0, trace, tick);
         foreach (var (execute, once) in _statements)
         {
-            if (resume && once) continue;
+            if (tick != 0 && once) continue;
             if (execute(frame) is { Flow: Flow.Return } result) return result.Value;
         }
         return _result(frame);
@@ -614,7 +617,7 @@ public sealed partial class BrutalScript
             return frame =>
             {
                 if (frame.Depth >= 96) throw new InvalidOperationException("Evaluation depth exceeded.");
-                return result(new Frame(frame.Globals, frame.Locals, frame.Calls, frame.Depth + 1, frame.Trace));
+                return result(new Frame(frame.Globals, frame.Locals, frame.Calls, frame.Depth + 1, frame.Trace, frame.Tick));
             };
         }
 
@@ -798,7 +801,7 @@ public sealed partial class BrutalScript
                 Span<double> locals = function.Arity <= 8 ? stackalloc double[function.Arity] : new double[function.Arity];
                 signature.Defaults.AsSpan().CopyTo(locals[signature.Required..]);
                 foreach (var (slot, value) in arguments) locals[slot] = value(frame);
-                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1, frame.Trace));
+                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1, frame.Trace, frame.Tick));
             };
         }
 
@@ -931,7 +934,9 @@ public sealed partial class BrutalScript
             {
                 "radians" or "degrees" or "fract" or "saturate" => 1,
                 "red" or "green" or "blue" or "alpha" or "luminance" => 1,
-                "step" or "noise2" or "over" => 2,
+                "tick" => 0,
+                "every" or "random" => 1,
+                "chance" or "step" or "noise2" or "over" => 2,
                 "rgb" or "mixColor" => 3,
                 "rgba" => 4,
                 "smoothstep" => 3,
@@ -947,12 +952,18 @@ public sealed partial class BrutalScript
                     throw new InvalidOperationException("Function call limit exceeded.");
                 if (function is null)
                 {
-                    double a = args[0](frame);
+                    double a = count >= 1 ? args[0](frame) : 0;
                     double b = count >= 2 ? args[1](frame) : 0;
                     double c = count >= 3 ? args[2](frame) : 0;
                     double d = count >= 4 ? args[3](frame) : 0;
                     return Finite(name switch
                     {
+                        "tick" => frame.Tick,
+                        "every" => a is >= 1 and <= int.MaxValue && a == Math.Truncate(a)
+                            ? (frame.Tick % (int)a == 0 ? 1 : 0) : throw new ArgumentOutOfRangeException("period"),
+                        "random" => RandomAt(frame.Tick, a),
+                        "chance" => a is >= 0 and <= 1 ? (RandomAt(frame.Tick, b) < a ? 1 : 0)
+                            : throw new ArgumentOutOfRangeException("probability"),
                         "abs" => Math.Abs(a), "sqrt" => Math.Sqrt(a),
                         "sin" => Math.Sin(a), "cos" => Math.Cos(a),
                         "min" => Math.Min(a, b), "max" => Math.Max(a, b),
@@ -989,7 +1000,7 @@ public sealed partial class BrutalScript
                 }
                 Span<double> locals = count <= 8 ? stackalloc double[count] : new double[count];
                 for (int i = 0; i < count; i++) locals[i] = args[i](frame);
-                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1, frame.Trace));
+                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1, frame.Trace, frame.Tick));
             };
         }
 

@@ -19,6 +19,91 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("session clock and random streams advance only on successful steps", Sync(()=>{
+        var script=BrutalScript.Parse("""
+            input ok;
+            fn clock()=tick();
+            assert(clock()==tick() && random(7)==random(7));
+            assert(chance(1,7) && !chance(0,7));
+            assert(every(2)==(tick()%2==0));
+            assert(ok);
+            return random(7);
+            """);
+        var s=script.CreateSession();
+        double a=s.Step([1]); Eq(script.Run(1),a);
+        Throws<InvalidOperationException>(()=>s.Step([0])); Eq(1L,s.Steps);
+        double b=s.Step([1]); True(a!=b && b>=0 && b<1);
+        s.Reset(); Eq(0L,s.Steps); Eq(a,s.Step([1])); Eq(b,s.Step([1]));
+        Eq(4d,BrutalScript.Parse("fn tick()=4;return tick();").Run());
+        Eq(7d,BrutalScript.Parse("input tick;return tick+tick();").Run(7));
+    })),
+    ("clock helpers validate periods, seeds and probabilities", Sync(()=>{
+        foreach(string bad in new[]{"every(0)","every(1.5)","random(2.3)","random(2147483648)","chance(-1,0)","chance(1.2,0)"})
+            Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("return "+bad+";").Run());
+        Throws<FormatException>(()=>BrutalScript.Parse("return tick(1);"));
+        True(BrutalScript.Parse("return random(-1);").Run()!=BrutalScript.Parse("return random(1);").Run());
+    })),
+    ("checkpoints restore state arrays, clock and random values on a new program", Sync(()=>{
+        const string source="input x;state a=[for i in range(3): x+i];state n=0;n+=1;a[1]+=random(4);return a[1]+n+tick();";
+        var s=BrutalScript.Parse(source).CreateSession();
+        Throws<InvalidOperationException>(()=>s.Save());
+        s.Step([2]); s.Step([4]); byte[] saved=s.Save();
+        var other=BrutalScript.Parse(source).CreateSession();
+        other.Restore(saved); Eq(2L,other.Steps); Eq(4d,other.GetState("a",2));
+        Sequence(saved,other.Save());
+        for(int i=0;i<30;i++) Eq(s.Step([0]),other.Step([0]));
+        Sequence(s.Save(),other.Save());
+        other.Restore(saved); Eq(2L,other.Steps);
+        var clock=BrutalScript.Parse("return tick();").CreateSession();
+        clock.Step([]);var bytes=clock.Save();clock.Reset();clock.Restore(bytes);Eq(1d,clock.Step([]));
+    })),
+    ("checkpoint rejection preserves prior committed state and blocks reentry", Sync(()=>{
+        const string source="state a=[0,1];a[0]+=1;return a[0];";
+        var s=BrutalScript.Parse(source).CreateSession();s.Step([]);byte[] data=s.Save();s.Step([]);
+        var before=s.Save();
+        Throws<InvalidDataException>(()=>s.Restore(data[..^1]));
+        Throws<InvalidDataException>(()=>BrutalScript.Parse(source+" ").CreateSession().Restore(data));
+        Throws<InvalidDataException>(()=>BrutalScript.Parse(source,new HostFunction("ext",0,_=>0)).CreateSession().Restore(data));
+        foreach(int offset in new[]{36,52})
+        {
+            var bad=data.ToArray();bad.AsSpan(offset,8).Fill(255);
+            System.Security.Cryptography.SHA256.HashData(bad.AsSpan(0,bad.Length-32),bad.AsSpan(bad.Length-32));
+            Throws<InvalidDataException>(()=>s.Restore(bad));
+        }
+        data[44]^=1;Throws<InvalidDataException>(()=>s.Restore(data)); Sequence(before,s.Save());
+        Eq(3d,s.Step([]));
+        BrutalScript.Session? nested=null;
+        nested=BrutalScript.Parse("return call();",new HostFunction("call",0,_=>nested!.Save().Length)).CreateSession();
+        Throws<InvalidOperationException>(()=>nested.Step([]));
+    })),
+    ("snapshot receipt window handles gaps, old ticks and malformed packets", Sync(()=>{
+        var empty=new SnapshotReceipt(); True(!empty.Contains(0));
+        Throws<InvalidOperationException>(()=>empty.Encode());
+        var r=empty.Record(0).Record(63).Record(4).Record(4);
+        True(r.Contains(0)&&r.Contains(4)&&!r.Contains(5)&&!r.Contains(64));
+        True(SnapshotReceipt.TryDecode(r.Encode(),out var decoded));Eq(r,decoded);
+        r=r.Record(64).Record(0);True(!r.Contains(0)&&r.Contains(4));
+        r=r.Record(ulong.MaxValue);Eq(1UL,r.Mask);
+        var bytes=empty.Record(0).Encode(); bytes[12]=3;
+        True(!SnapshotReceipt.TryDecode(bytes,out _));
+        bytes[12]=0;True(!SnapshotReceipt.TryDecode(bytes,out _));
+        True(!SnapshotReceipt.TryDecode(bytes[..19],out _));
+    })),
+    ("loopback receipts acknowledge duplicates and reordered snapshots without redelivery", async ()=>{
+        using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        a.Connect(b.LocalEndpoint); b.Connect(a.LocalEndpoint);
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        foreach(ulong tick in new ulong[]{8,8,7,10})a.Send(tick,[]);
+        Eq(8UL,(await b.ReceiveEventAsync(true,timeout.Token)).Update!.Value.Tick);
+        Eq(10UL,(await b.ReceiveEventAsync(true,timeout.Token)).Update!.Value.Tick);
+        for(int i=0;i<4;i++)
+        {
+            var ack=(await a.ReceiveEventAsync(true,timeout.Token)).Receipt!.Value;
+            True(ack.Contains(8));Eq(i>=2,ack.Contains(7));Eq(i==3,ack.Contains(10));True(!ack.Contains(9));
+        }
+        b.Connect(a.LocalEndpoint);Eq(0UL,b.Received.Mask);
+    }),
     ("array comprehensions map values, bind locally and preserve state boundaries", Sync(()=>{
         var s=BrutalScript.Parse("""
             input x;

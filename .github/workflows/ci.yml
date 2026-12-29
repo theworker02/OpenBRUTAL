@@ -53,6 +53,18 @@ jobs:
         run: |
           result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25)
           test "${result%$'\r'}" = 70
+      - name: Verify cross-process replay and snapshot receipts
+        shell: bash
+        run: |
+          cli=samples/OpenBrutal.Playground/bin/Release/net10.0/OpenBrutal.Playground.dll
+          rule=samples/scripts/drift.obr
+          dotnet "$cli" --save-steps "$rule" 240 half.obc > split.txt
+          dotnet "$cli" --resume-steps "$rule" 240 half.obc finish.obc >> split.txt
+          dotnet "$cli" --save-steps "$rule" 480 whole.obc > full.txt
+          cmp split.txt full.txt
+          cmp finish.obc whole.obc
+          dotnet "$cli" --replay "$rule" buoy.png
+          test -s buoy.png
       - name: Check incremental texture builds and mip extraction
         shell: bash
         run: |

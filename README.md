@@ -286,6 +286,36 @@ Use `const` to make array elements read-only. Functions can read earlier globals
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
+## Save a simulation and replay it
+
+The [Drift rule](samples/scripts/drift.obr) models a buoy responding to a spring, wind and occasional gusts. Each successful session step advances a zero-based clock. A failed assertion, calculation or trace callback leaves the next tick and committed state unchanged.
+
+| Expression | Result |
+|---|---|
+| `tick()` | Number of previously committed steps. Standalone runs start at zero |
+| `every(60)` | 1 at ticks 0, 60, 120 and so on. The period must be a positive 32-bit integer |
+| `random(7)` | Repeatable number in [0, 1) for the current tick and signed 32-bit seed |
+| `chance(0.8, 3)` | 1 when `random(3)` is below 0.8, otherwise 0 |
+
+A seed selects a stream. Calling `random(7)` twice in one step gives the same value. Use different seeds for separate effects. These helpers are for simulations. Existing script functions and host bindings with the same names take precedence.
+
+After a Release build, run these commands from the repository root. Choose fresh filenames for each output. The first command prints ticks 0 through 239 and saves the state. The second starts a new process at tick 240 and runs another 240 steps.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --save-steps samples/scripts/drift.obr 240 halfway.obc
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --resume-steps samples/scripts/drift.obr 240 halfway.obc finish.obc
+```
+
+For scripts with inputs, append the numbers after the output filename. Keep the script text unchanged between runs. A checkpoint contains persistent numeric values and the next tick. The host supplies future inputs and callbacks.
+
+### Verify a replay over UDP
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --replay samples/scripts/drift.obr buoy.png
+```
+
+This demo requires a rule with no inputs and a result representable as a finite float. It compares the restored second half against an uninterrupted run, sends the positions over local UDP, checks each receipt and plots all 480 received heights. See [checkpoint format](docs/runtime.md#session-checkpoints) and [UDP receipts](docs/runtime.md#snapshot-receipts) for limits.
+
 ## Generate arrays and sample a color palette
 
 Build a fixed-size array from a sequence of indices or transform an existing array. The [Prism example](samples/scripts/prism.obr) uses both forms to build a wave, then samples the wave to draw ribbons.
@@ -656,7 +686,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Text | Optional FreeType 2 rasterization, pair kerning, multiline layout and clipped RGBA compositing |
 | Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
 | Audio | PCM WAV decoding, mixing, pan, gain, looping, WAV export and optional Windows playback |
-| Networking | Ordered TCP snapshots, framed streams and latest-tick UDP reception |
+| Networking | Ordered TCP snapshots, framed streams and latest-tick UDP with optional receipts |
 | Diagnostics | Rolling frame statistics and terminal plots |
 | Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool, opt-in guarded allocations and live/peak/reserved-byte accounting |
 | Collections | Growable unmanaged vector, fixed-capacity FIFO ring queue, open-addressed hash map |

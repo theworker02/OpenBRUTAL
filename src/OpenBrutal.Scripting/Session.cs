@@ -5,12 +5,13 @@ public sealed partial class BrutalScript
     public Session CreateSession() => new(this);
 
     /// <summary>One simulation instance. Each successful step commits state. Use separate sessions for parallel work.</summary>
-    public sealed class Session
+    public sealed partial class Session
     {
         private readonly BrutalScript _program;
         private double[] _current, _working;
         private int _busy;
-        public bool IsInitialized { get; private set; }
+        public long Steps { get; private set; }
+        public bool IsInitialized => Steps != 0;
 
         internal Session(BrutalScript program)
         {
@@ -28,12 +29,13 @@ public sealed partial class BrutalScript
             Enter();
             try
             {
+                if (Steps >= MaxSteps) throw new InvalidOperationException("Session step limit reached.");
                 if (IsInitialized)
                     foreach (var (start, count) in _program._state.Values)
                         _current.AsSpan(start, count).CopyTo(_working.AsSpan(start, count));
-                double result = _program.Evaluate(inputs, _working, IsInitialized, trace);
+                double result = _program.Evaluate(inputs, _working, Steps, trace);
                 (_working, _current) = (_current, _working);
-                IsInitialized = true;
+                Steps++;
                 return result;
             }
             finally { Volatile.Write(ref _busy, 0); }
@@ -59,7 +61,7 @@ public sealed partial class BrutalScript
             {
                 Array.Clear(_current);
                 Array.Clear(_working);
-                IsInitialized = false;
+                Steps = 0;
             }
             finally { Volatile.Write(ref _busy, 0); }
         }

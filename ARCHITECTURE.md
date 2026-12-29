@@ -58,7 +58,7 @@ OpenBrutal.Text depends on Interop. It loads FreeType only when rasterization is
 
 ## Snapshot transport and plots
 
-Networking uses the OBS1 pose codec for UDP datagrams and length-prefixed stream frames. The stream wrapper leaves connection ownership to its caller. The route example evaluates a script for each tick, verifies the received positions, then draws the measured heights with the CPU plot and bitmap text routines. The graphics library remains independent of networking and scripting.
+The optional OBA1 receipt tracks a sliding window of 64 UDP ticks. The OBC1 checkpoint persists script state independently of transport lifetime. Networking uses the OBS1 pose codec for UDP datagrams and length-prefixed stream frames. The stream wrapper leaves connection ownership to its caller. The route example evaluates a script for each tick, verifies the received positions, then draws the measured heights with the CPU plot and bitmap text routines. The graphics library remains independent of networking and scripting.
 
 ## Ownership and thread model
 

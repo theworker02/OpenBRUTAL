@@ -183,6 +183,24 @@ Array lengths are fixed by nonempty literal initializers. Array elements occupy 
 
 Functions bind only to earlier declarations, so there are no call cycles. Each block function owns a separate range of slots per run. The same function can appear in its own call arguments because the arguments finish before the outer call starts. Local declarations reinitialize on entry. Both function styles share the run's loop and call budgets.
 
+## Session checkpoints
+
+```csharp
+var source = File.ReadAllText("samples/scripts/drift.obr");
+var session = BrutalScript.Parse(source).CreateSession();
+for (int i = 0; i < 240; i++) session.Step([]);
+byte[] checkpoint = session.Save();
+var restored = BrutalScript.Parse(source).CreateSession();
+restored.Restore(checkpoint);
+double next = restored.Step([]); // tick 240
+```
+
+`Steps` counts successful commits. The first step uses tick zero. The session stops at 2^53 committed steps to keep tick values exact in double precision. `Reset()` clears state and the clock. `Save()` requires a successful step and returns independent bytes. `Restore` validates the complete record before swapping buffers. Concurrent and reentrant session operations are rejected.
+
+OBC1 records start with four ASCII bytes, a 32-byte script identity and a little-endian signed 64-bit step count. Persistent values follow as little-endian doubles in declaration and element order. A final SHA-256 digest covers all preceding bytes. The identity covers the source text, including whitespace and line endings, and host names and arities in ordinal name order. A digest detects corruption but does not authenticate the sender.
+
+Keep the same runtime, callback implementations and future inputs for repeatable playback. The checkpoint excludes temporary variables, host state, trace output and network connections. Random samples depend only on tick and seed. Restoring a checkpoint therefore needs no separate random generator state. The CLI accepts up to 10,000 steps per invocation and limits checkpoint input to 2 MiB.
+
 ## Script sessions
 
 `CreateSession()` creates an independent instance of a parsed program. `Step` takes a span of positional inputs. `StepNamed` accepts the same names as `RunNamed`. Each step has a fresh loop and call budget. Ordinary `Run` and `RunNamed` calls are still stateless.
@@ -218,6 +236,14 @@ The caller owns the underlying stream. On a full-duplex connection, one read and
 Bind two `SnapshotChannel` instances to loopback port zero. Connect each to the other’s `LocalEndpoint`. Call `Send(tick, poses)` and await `ReceiveAsync(token)` with a deadline. Each receiver tracks one peer. Start a fresh channel when the tick sequence restarts.
 
 The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, retransmission, discovery or session management.
+
+## Snapshot receipts
+
+Call `ReceiveEventAsync(true, token)` to acknowledge valid OBS1 snapshots automatically. The returned event holds either a new `Update` or a peer `Receipt`. Use a single receive loop per connected peer. The original `ReceiveAsync` sends no receipts and skips incoming receipt messages. Connecting resets the local `Received` window.
+
+Each OBA1 datagram is 20 bytes. Four ASCII magic bytes precede a little-endian unsigned 64-bit latest tick and a little-endian unsigned 64-bit mask. Bit zero confirms the latest tick. Bit n confirms the tick n steps earlier. `receipt.Contains(tick)` checks the window without unsigned wraparound. A zero bit can represent loss or delay. Older ticks outside the window cannot be confirmed from that receipt.
+
+Duplicates and reordered updates are acknowledged while a receive loop is running, but only increasing ticks reach the application. Receipts never trigger replies. UDP can drop either packet. Applications decide whether to retransmit and how to handle reconnects. An acknowledgment confirms transport receipt only. Peers must be trusted. See [ReplayDemo](../samples/OpenBrutal.Playground/ReplayDemo.cs).
 
 ## Assets and tools
 

@@ -12,7 +12,7 @@ public readonly record struct Snapshot(ulong Tick, Pose[] Poses);
 public sealed class SnapshotChannel : IDisposable
 {
     private readonly UdpClient _socket;
-    private ulong? _last;
+    public SnapshotReceipt Received { get; private set; }
     public IPEndPoint LocalEndpoint => (IPEndPoint)_socket.Client.LocalEndPoint!;
 
     public SnapshotChannel(IPEndPoint local) => _socket = new UdpClient(local);
@@ -20,21 +20,34 @@ public sealed class SnapshotChannel : IDisposable
     public void Connect(IPEndPoint peer)
     {
         _socket.Connect(peer);
-        _last = null;
+        Received = default;
     }
 
     public void Send(ulong tick, ReadOnlySpan<Pose> poses) => _socket.Send(Encode(tick, poses));
 
     public async ValueTask<Snapshot> ReceiveAsync(CancellationToken cancellationToken)
     {
+        while (true)
+        {
+            var message = await ReceiveEventAsync(false, cancellationToken).ConfigureAwait(false);
+            if (message.Update is { } snapshot) return snapshot;
+        }
+    }
+
+    /// <summary>Read a new snapshot or a peer receipt. Optionally acknowledge every valid snapshot, including duplicates.</summary>
+    public async ValueTask<SnapshotEvent> ReceiveEventAsync(bool acknowledge, CancellationToken cancellationToken)
+    {
         if (!_socket.Client.Connected) throw new InvalidOperationException("Connect a peer before receiving.");
         while (true)
         {
             var packet = await _socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (SnapshotReceipt.TryDecode(packet.Buffer, out var receipt)) return new(null, receipt);
             if (!TryDecode(packet.Buffer, out var snapshot)) continue;
-            if (_last.HasValue && snapshot.Tick <= _last.Value) continue;
-            _last = snapshot.Tick;
-            return snapshot;
+            bool fresh = Received.Mask == 0 || snapshot.Tick > Received.Latest;
+            var next = Received.Record(snapshot.Tick);
+            if (acknowledge) _socket.Send(next.Encode());
+            Received = next;
+            if (fresh) return new(snapshot, null);
         }
     }
 

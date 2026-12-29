@@ -1,0 +1,10 @@
+# Deterministic wind and occasional gusts. Return the buoy's height.
+state motion = [0, 0];
+let wind = (random(7) - 0.5) * 0.11;
+if (every(60) && chance(0.8, 3)) {
+    wind += 0.23;
+}
+let spring = (sin(tick() / 38) - motion[0]) * 0.023;
+motion[1] = 0.94 * motion[1] + spring + wind;
+motion[0] += motion[1];
+return motion[0];

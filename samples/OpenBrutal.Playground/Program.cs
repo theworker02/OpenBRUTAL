@@ -211,14 +211,19 @@ if (args is ["--rigid", ..])
     }
 }
 
-if (args is ["--impact", ..])
+if (args is ["--impact" or "--replay", ..])
 {
     if (args.Length != 3)
     {
-        Console.Error.WriteLine("Usage: --impact rule.obr output.wav");
+        Console.Error.WriteLine("Usage: --impact rule.obr output.wav or --replay rule.obr new.png");
         return 2;
     }
-    try { return await ImpactDemo.RunAsync(args[1], args[2]); }
+    try
+    {
+        if (args[0] == "--impact") return await ImpactDemo.RunAsync(args[1], args[2]);
+        await ReplayDemo.RunAsync(args[1], args[2]);
+        return 0;
+    }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
         or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException
         or OperationCanceledException or System.Net.Sockets.SocketException or InvalidDataException)
@@ -228,10 +233,12 @@ if (args is ["--impact", ..])
     }
 }
 
-if (args is ["--script" or "--trace" or "--check" or "--steps", ..])
+if (args is ["--script" or "--trace" or "--check" or "--steps" or "--save-steps" or "--resume-steps", ..])
 {
-    if (args.Length < 2 || (args[0] == "--steps" && args.Length < 3))
+    int inputStart = args[0] switch { "--steps" => 3, "--save-steps" => 4, "--resume-steps" => 5, _ => 2 };
+    if (args.Length < inputStart)
     {
+        Console.Error.WriteLine("Usage: --save-steps file.obr count new.obc [inputs] or --resume-steps file.obr count old.obc new.obc [inputs]");
         Console.Error.WriteLine("Usage: --script or --trace file.obr [number ...], --steps file.obr count [number ...] or --check file.obr [name/arity ...]");
         return 2;
     }
@@ -252,15 +259,28 @@ if (args is ["--script" or "--trace" or "--check" or "--steps", ..])
             return 0;
         }
         var script = BrutalScript.Parse(source);
-        bool step = args[0] == "--steps";
-        var inputs = args.Skip(step ? 3 : 2).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
+        bool step = inputStart > 2;
+        var inputs = args.Skip(inputStart).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
         if (step)
         {
             if (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count is < 1 or > 10000)
                 throw new ArgumentException("Step count must be between 1 and 10000.");
             var instance = script.CreateSession();
+            if (args[0] == "--resume-steps")
+            {
+                using var saved = File.OpenRead(args[3]);
+                if (saved.Length > 2 * 1024 * 1024) throw new InvalidDataException("Oversized checkpoint.");
+                byte[] bytes = new byte[(int)saved.Length];
+                saved.ReadExactly(bytes);
+                instance.Restore(bytes);
+            }
             for (int i = 0; i < count; i++)
                 Console.WriteLine(instance.Step(inputs).ToString("R", CultureInfo.InvariantCulture));
+            if (inputStart >= 4)
+            {
+                using var output = File.Open(args[inputStart - 1], FileMode.CreateNew, FileAccess.Write);
+                output.Write(instance.Save());
+            }
         }
         else if (args[0] == "--trace")
         {
@@ -272,7 +292,7 @@ if (args is ["--script" or "--trace" or "--check" or "--steps", ..])
         return 0;
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
-        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException)
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException or InvalidDataException)
     {
         Console.Error.WriteLine($"{args[1]}: {ex.Message}");
         return 1;

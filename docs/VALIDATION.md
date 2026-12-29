@@ -144,3 +144,7 @@ The Windows x64 Release suite passed 189/189 tests. Cases cover default literals
 ## Texture archives and generated arrays
 
 Windows x64 Release passed 194/194 tests. New cases cover generated state arrays, scoped bindings, shared loop budgets, clamped and periodic sampling, transparent color stops, odd texture sizes, stream boundaries and damaged archives. A second Prism build reused the verified archive. Its extracted 512 × 512 PNG matched direct rendering byte for byte. Linux execution and Windows presentation were not exercised locally.
+
+## Session recovery and UDP receipts
+
+Windows x64 Release passed 200/200 tests. Two separate 240-step invocations produced the same 480 numeric outputs and final checkpoint bytes as one uninterrupted run. The local replay acknowledged 480 OBS1 datagrams and compared the final 240 script results bit for bit. Additional tests covered invalid checkpoint data, stale and duplicate snapshots, receipt gaps, cancellation and tick boundaries. No remote network, Linux host or Windows presentation surface was tested in this run.

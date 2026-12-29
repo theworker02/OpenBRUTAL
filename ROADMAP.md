@@ -100,7 +100,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
-- [ ] Replication acknowledgments and session recovery, script debugging, streaming audio devices, remote diagnostics and plugin lifecycle.
+- [x] Track 64-tick UDP receipt windows and verify a restored script over loopback.
+- [x] Save and restore script state, tick counters and repeatable simulation samples.
+- [ ] Network reconnection and retransmission policies, script debugging, streaming audio devices, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.
