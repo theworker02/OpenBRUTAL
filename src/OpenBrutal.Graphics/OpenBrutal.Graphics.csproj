@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../Shared/Srgb.cs" Link="Shared/Srgb.cs" />
     <ProjectReference Include="../OpenBrutal.Core/OpenBrutal.Core.csproj" />
   </ItemGroup>
 </Project>

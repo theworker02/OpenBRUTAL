@@ -57,8 +57,12 @@ public sealed partial class TextureData
     public int Width {get;}
     public int Height {get;}
     public ReadOnlySpan<byte> Rgba=>pixels;
-    public TextureData(int width,int height,ReadOnlySpan<byte> rgba)
+    public bool IsSrgb { get; }
+    internal byte RenderingIntent { get; init; }
+    public TextureData(int width,int height,ReadOnlySpan<byte> rgba) : this(width,height,rgba,false) { }
+    public TextureData(int width,int height,ReadOnlySpan<byte> rgba,bool srgb)
     {
+        IsSrgb = srgb;
         if(width is <1 or >4096||height is <1 or >4096)throw new ArgumentOutOfRangeException(nameof(width));
         if(rgba.Length!=checked(width*height*4))throw new ArgumentException("Expected tightly packed RGBA8.",nameof(rgba));
         Width=width;Height=height;pixels=rgba.ToArray();ByteLength=pixels.Length;

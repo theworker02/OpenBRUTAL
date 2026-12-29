@@ -1,0 +1,38 @@
+# A mountain lake at sunset. Coordinates start at the upper left.
+input u;
+input v;
+const horizon = 0.66;
+const sunX = 0.66;
+const sunY = 0.40;
+const sky = 0x272057FF;
+const ember = 0xFF6142FF;
+const gold = 0xFFCA74FF;
+const sea = 0x101731FF;
+
+fn ridge(x, seed) {
+    return 0.67 * noise2(x * 4, seed)
+         + 0.22 * noise2(x * 13, seed)
+         + 0.11 * noise2(x * 45, seed);
+}
+
+fn scene(x, y) {
+    let d = distance2(x, y, sunX, sunY);
+    let tint = mixColor(sky, ember, pow(saturate(y / horizon), 2));
+    tint = mixColor(tint, gold, 0.75 * (1 - smoothstep(0.08, 0.44, d)));
+    if (d < 0.127) { tint = mixColor(0xFFF8DAFF, gold, smoothstep(0.35, 0.52, y)); }
+    if (y > 0.57 - 0.24 * ridge(x, 18)) { tint = 0xAA455DFF; }
+    if (y > 0.64 - 0.23 * ridge(x, 11)) { tint = 0x593362FF; }
+    if (y > 0.77 - 0.21 * ridge(x, 7) - 0.28 * abs(x - 0.58)) { tint = 0x201D42FF; }
+    return tint;
+}
+
+if (v < horizon) { return scene(u, v); }
+let depth = (v - horizon) / (1 - horizon);
+let wave = noise2(u * 12, v * 255) - 0.5;
+let reflected = scene(u + wave * 0.14, horizon - depth * 0.34 + wave * 0.09);
+let water = mixColor(reflected, sea, 0.60 + depth * 0.35);
+let gleam = abs(u - sunX + wave * 0.21);
+if (gleam < 0.085 - depth * 0.05 && wave > 0.04) {
+    return over(0xFFB251CF, water);
+}
+return water;

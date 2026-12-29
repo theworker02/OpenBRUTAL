@@ -9,12 +9,12 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--pendulum" or "--ricochet" or "--terrain", ..])
+if (args is ["--pendulum" or "--ricochet" or "--terrain" or "--texture", ..])
 {
-    bool terrain = args[0] == "--terrain";
+    bool terrain = args[0] is "--terrain" or "--texture";
     if (terrain ? args.Length is not (3 or 4) : args.Length != (args[0] == "--pendulum" ? 4 : 3))
     {
-        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png or --ricochet file.obr new-plot.png or --terrain file.obr new.png [level]");
+        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png or --ricochet file.obr new-plot.png or --terrain/--texture file.obr new.png [level]");
         return 2;
     }
     try
@@ -22,7 +22,7 @@ if (args is ["--pendulum" or "--ricochet" or "--terrain", ..])
         if (terrain)
         {
             int? level = args.Length == 4 ? int.Parse(args[3], CultureInfo.InvariantCulture) : null;
-            TerrainDemo.Run(args[1], args[2], level);
+            TerrainDemo.Run(args[1], args[2], level, args[0] == "--texture");
         }
         else if (args[0] == "--ricochet") RicochetDemo.Run(args[1], args[2]);
         else PendulumDemo.Run(args[1], args[2], args[3]);

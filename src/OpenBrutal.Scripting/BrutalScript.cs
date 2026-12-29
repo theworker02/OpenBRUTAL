@@ -641,6 +641,14 @@ public sealed partial class BrutalScript
 
         private double Number()
         {
+            if (source.AsSpan(_pos).StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                _pos += 2;
+                int digits = _pos;
+                while (_pos < source.Length && char.IsAsciiHexDigit(source[_pos])) _pos++;
+                if (_pos - digits is < 1 or > 8) throw Error("Expected one to eight hexadecimal digits.");
+                return uint.Parse(source.AsSpan(digits, _pos - digits), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            }
             int start = _pos;
             while (_pos < source.Length && (char.IsAsciiDigit(source[_pos]) || source[_pos] == '.')) _pos++;
             if (_pos < source.Length && source[_pos] is 'e' or 'E')
@@ -725,7 +733,10 @@ public sealed partial class BrutalScript
             int count = function?.Arity ?? (name switch
             {
                 "radians" or "degrees" or "fract" or "saturate" => 1,
-                "step" or "noise2" => 2,
+                "red" or "green" or "blue" or "alpha" or "luminance" => 1,
+                "step" or "noise2" or "over" => 2,
+                "rgb" or "mixColor" => 3,
+                "rgba" => 4,
                 "smoothstep" => 3,
                 "rotateX" or "rotateY" => 3,
                 "dot2" or "cross2" or "distance2" => 4,
@@ -751,6 +762,15 @@ public sealed partial class BrutalScript
                         "floor" => Math.Floor(a), "ceil" => Math.Ceiling(a),
                         "sign" => Math.Sign(a), "round" => Math.Round(a),
                         "hypot" => double.Hypot(a, b),
+                        "rgb" => Pack(a, b, c, 255),
+                        "rgba" => Pack(a, b, c, d),
+                        "red" => Color(a) >> 24,
+                        "green" => (Color(a) >> 16) & 255,
+                        "blue" => (Color(a) >> 8) & 255,
+                        "alpha" => Color(a) & 255,
+                        "luminance" => Luminance(Color(a)),
+                        "mixColor" => Blend(Color(a), Color(b), c),
+                        "over" => Blend(Color(a), Color(b), null),
                         "fract" => Math.Min(a - Math.Floor(a), double.BitDecrement(1)),
                         "saturate" => Math.Clamp(a, 0, 1),
                         "step" => b < a ? 0 : 1,

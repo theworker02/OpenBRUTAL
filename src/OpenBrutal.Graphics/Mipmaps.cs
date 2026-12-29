@@ -1,3 +1,5 @@
+using OpenBrutal.Shared;
+
 namespace OpenBrutal.Graphics;
 
 public sealed partial class TextureData
@@ -6,10 +8,12 @@ public sealed partial class TextureData
     public int MipCount { get; } = 1;
     public int ByteLength { get; }
 
-    private TextureData(int width, int height, byte[] owned, TextureData? next)
+    private TextureData(int width, int height, byte[] owned, TextureData? next, TextureData original)
     {
         Width = width;
         Height = height;
+        IsSrgb = original.IsSrgb;
+        RenderingIntent = original.RenderingIntent;
         pixels = owned;
         _next = next;
         MipCount = 1 + (next?.MipCount ?? 0);
@@ -25,13 +29,13 @@ public sealed partial class TextureData
         return image;
     }
 
-    /// <summary>Build all levels to 1x1. Input channels are linear, straight-alpha RGBA8.</summary>
+    /// <summary>Build all levels to 1x1. Filter straight-alpha RGBA8 in linear light.</summary>
     public TextureData WithMipmaps() => _next != null || (Width == 1 && Height == 1)
         ? this : Build(Width, Height, pixels);
 
-    private static TextureData Build(int w, int h, byte[] source)
+    private TextureData Build(int w, int h, byte[] source)
     {
-        if (w == 1 && h == 1) return new(w, h, source, null);
+        if (w == 1 && h == 1) return new(w, h, source, null, this);
         int width = Math.Max(1, w / 2), height = Math.Max(1, h / 2);
         var result = new byte[width * height * 4];
         // Measure overlap in integer units. Odd dimensions split edge texels
@@ -41,7 +45,8 @@ public sealed partial class TextureData
         for (int x = 0; x < width; x++)
         {
             int left = x*w, right = left+w, top = y*h, bottom = top+h;
-            long r = 0, g = 0, b = 0, alpha = 0;
+            double r = 0, g = 0, b = 0;
+            long alpha = 0;
             for (int sy = top / height; sy * height < bottom; sy++)
             {
                 int dy = Math.Min(bottom, (sy+1)*height) - Math.Max(top, sy*height);
@@ -51,18 +56,21 @@ public sealed partial class TextureData
                     int i = (sy*w + sx)*4;
                     long weight = (long)dx * dy * source[i+3];
                     alpha += weight;
-                    r += weight * source[i];
-                    g += weight * source[i+1];
-                    b += weight * source[i+2];
+                    r += weight * Decode(source[i]);
+                    g += weight * Decode(source[i+1]);
+                    b += weight * Decode(source[i+2]);
                 }
             }
             int j = (y*width+x)*4;
             result[j+3] = (byte)((alpha + area/2) / area);
             if (result[j+3] == 0) continue;
-            result[j] = (byte)((r + alpha/2) / alpha);
-            result[j+1] = (byte)((g + alpha/2) / alpha);
-            result[j+2] = (byte)((b + alpha/2) / alpha);
+            result[j] = Encode(r / alpha);
+            result[j+1] = Encode(g / alpha);
+            result[j+2] = Encode(b / alpha);
         }
-        return new(w, h, source, Build(width, height, result));
+        return new(w, h, source, Build(width, height, result), this);
+
+        double Decode(byte value) => IsSrgb ? Srgb.Decode(value) : value;
+        byte Encode(double value) => IsSrgb ? Srgb.Encode(value) : (byte)Math.Floor(value + .5);
     }
 }

@@ -24,6 +24,8 @@ public static unsafe partial class VulkanRuntime
     {
         private const uint ShaderStages=VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT;
         private const int ColorFormat=VK_FORMAT_R8G8B8A8_UNORM;
+        private static int TextureFormat(TextureData texture) =>
+            texture.IsSrgb ? VK_FORMAT_R8G8B8A8_SRGB : ColorFormat;
         private static long nextOwner;
         private readonly long owner=Interlocked.Increment(ref nextOwner);
         private readonly int thread=Environment.CurrentManagedThreadId;
@@ -129,6 +131,12 @@ public static unsafe partial class VulkanRuntime
                 uint required=VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
                 if(window is not null)required|=VK_FORMAT_FEATURE_BLIT_SRC_BIT;
                 if((color.optimalTilingFeatures&required)!=required)continue;
+                if (textures.Any(t => t.IsSrgb))
+                {
+                    VkFormatProperties srgb = new();
+                    formatQuery(d.Handle,VK_FORMAT_R8G8B8A8_SRGB,&srgb);
+                    if ((srgb.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) == 0) continue;
+                }
                 formatQuery(d.Handle,VK_FORMAT_D32_SFLOAT,&depth);
                 if((depth.optimalTilingFeatures&VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)==0)
                 {formatQuery(d.Handle,VK_FORMAT_D16_UNORM,&depth);if((depth.optimalTilingFeatures&VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)==0)continue;}
@@ -284,7 +292,7 @@ public static unsafe partial class VulkanRuntime
                 for(int i=0;i<textures.Length;i++)
                 {
                     var texture=textures[i];ulong image=0;
-                    VkImageCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,imageType=VK_IMAGE_TYPE_2D,format=ColorFormat,
+                    VkImageCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,imageType=VK_IMAGE_TYPE_2D,format=TextureFormat(texture),
                         extent=new(){width=(uint)texture.Width,height=(uint)texture.Height,depth=1},mipLevels=(uint)texture.MipCount,arrayLayers=1,samples=(int)VK_SAMPLE_COUNT_1_BIT,
                         tiling=VK_IMAGE_TILING_OPTIMAL,usage=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,sharingMode=VK_SHARING_MODE_EXCLUSIVE,initialLayout=VK_IMAGE_LAYOUT_UNDEFINED};
                     Check(D<vkCreateImage>()(device,&info,null,&image),"vkCreateImage(texture)");handles[i]=image;
@@ -297,7 +305,7 @@ public static unsafe partial class VulkanRuntime
                     Release();Array.Clear(handles);var isolated=new ImageResource[textures.Length];
                     for(int i=0;i<textures.Length;i++)
                     {
-                        var t=textures[i];isolated[i]=Own(CreateImage(t.Width,t.Height,ColorFormat,VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT,(uint)t.MipCount),DestroyImage);
+                        var t=textures[i];isolated[i]=Own(CreateImage(t.Width,t.Height,TextureFormat(t),VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT,(uint)t.MipCount),DestroyImage);
                         textureMemoryBlocks++;textureReservedBytes=checked(textureReservedBytes+requirements[i].Size);
                     }
                     owned=true;return isolated;
@@ -308,7 +316,7 @@ public static unsafe partial class VulkanRuntime
                 for(int i=0;i<textures.Length;i++)
                 {
                     Check(D<vkBindImageMemory>()(device,handles[i],memory,plan.Offsets[i]),"vkBindImageMemory(texture range)");
-                    VkImageViewCreateInfo vi=new(){sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,image=handles[i],viewType=VK_IMAGE_VIEW_TYPE_2D,format=ColorFormat,subresourceRange=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,levelCount=(uint)textures[i].MipCount,layerCount=1}};
+                    VkImageViewCreateInfo vi=new(){sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,image=handles[i],viewType=VK_IMAGE_VIEW_TYPE_2D,format=TextureFormat(textures[i]),subresourceRange=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,levelCount=(uint)textures[i].MipCount,layerCount=1}};
                     ulong view=0;Check(D<vkCreateImageView>()(device,&vi,null,&view),"vkCreateImageView(texture)");views[i]=view;
                     images[i]=new(handles[i],memory,view);
                 }

@@ -77,6 +77,11 @@ jobs:
           grep -F '60,1,6,5,0' route.csv
       - name: Check the lettering host signature without a native library
         run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
+      - name: Render a scripted sRGB texture
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --texture samples/scripts/sundown.obr lake.png 2
+          test -s lake.png
       - name: Generate terrain preview and standalone texture
         shell: bash
         run: |

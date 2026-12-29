@@ -5,7 +5,7 @@ using OpenBrutal.Scripting;
 
 internal static class TerrainDemo
 {
-    public static void Run(string scriptPath, string output, int? level)
+    public static void Run(string scriptPath, string output, int? level, bool color)
     {
         const int size = 512;
         if (level is < 0 or > 9) throw new ArgumentOutOfRangeException(nameof(level), "Expected mip level 0 through 9.");
@@ -20,18 +20,25 @@ internal static class TerrainDemo
             inputs[0] = (x + .5) / size;
             inputs[1] = (y + .5) / size;
             double value = program.Run(inputs);
+            int offset = (y * size + x) * 4;
+            if (color)
+            {
+                if (value < 0 || value > uint.MaxValue || value != Math.Truncate(value))
+                    throw new ArgumentException($"Expected a packed RGBA32 integer at ({x}, {y}).");
+                BinaryPrimitives.WriteUInt32BigEndian(pixels.AsSpan(offset), (uint)value);
+                continue;
+            }
             if (value is < 0 or > 1) throw new ArgumentException($"Expected 0 to 1 at ({x}, {y}).");
             float t = (float)value * (palette.Length - 1);
             int band = Math.Min((int)t, palette.Length - 2);
             var rgb = Vector3.Lerp(palette[band], palette[band+1], t-band);
-            int offset = (y * size + x) * 4;
             pixels[offset] = (byte)MathF.Round(rgb.X);
             pixels[offset+1] = (byte)MathF.Round(rgb.Y);
             pixels[offset+2] = (byte)MathF.Round(rgb.Z);
             pixels[offset+3] = 255;
         }
-        var texture = new TextureData(size, size, pixels).WithMipmaps();
-        var result = level.HasValue ? texture.GetMipLevel(level.Value) : Preview(texture);
+        var texture = new TextureData(size, size, pixels, srgb: color).WithMipmaps();
+        var result = level.HasValue ? texture.GetMipLevel(level.Value) : color ? texture : Preview(texture);
         using var file = File.Open(output, FileMode.CreateNew, FileAccess.Write);
         SceneAssetLoader.WritePng(file, result);
         Console.WriteLine($"{texture.MipCount} levels, {texture.ByteLength} bytes.");

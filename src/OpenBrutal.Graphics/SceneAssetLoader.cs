@@ -74,6 +74,8 @@ public static class SceneAssetLoader
         ArgumentNullException.ThrowIfNull(source);
         Span<byte> signature=stackalloc byte[8];source.ReadExactly(signature);
         if(!signature.SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))throw new FormatException("Invalid PNG signature.");
+        byte? intent = null;
+        bool paletteSeen = false;
         int width=0,height=0,channels=0;bool header=false,data=false,dataEnded=false;int chunks=0;long total=0;
         using var compressed=new MemoryStream();Span<byte> prefix=stackalloc byte[8],crcBytes=stackalloc byte[4];
         while(true)
@@ -90,12 +92,19 @@ public static class SceneAssetLoader
                 if(w is <1 or >4096||h is <1 or >4096||bytes[8]!=8||bytes[9] is not (2 or 6)||bytes[10]!=0||bytes[11]!=0||bytes[12]!=0)throw new NotSupportedException("Only bounded, noninterlaced 8-bit RGB/RGBA PNG supported.");
                 width=(int)w;height=(int)h;channels=bytes[9]==2?3:4;header=true;
             }
+            else if(type.SequenceEqual("sRGB"u8))
+            {
+                if(intent.HasValue || paletteSeen || data || length != 1 || bytes[0] > 3)
+                    throw new FormatException("Invalid PNG sRGB chunk.");
+                intent = bytes[0];
+            }
             else if(type.SequenceEqual("IDAT"u8))
             {if(dataEnded)throw new FormatException("Non-consecutive IDAT chunks.");data=true;compressed.Write(bytes);}
             else if(type.SequenceEqual("IEND"u8))
             {if(!data||length!=0)throw new FormatException("Invalid IEND.");break;}
             else
             {
+                if(type.SequenceEqual("PLTE"u8)) paletteSeen = true;
                 if(data)dataEnded=true;
                 // PLTE is optional for truecolor; tRNS would change alpha and is explicitly unsupported.
                 if(type.SequenceEqual("tRNS"u8)||((type[0]&32)==0&&!type.SequenceEqual("PLTE"u8)))throw new NotSupportedException("Unsupported PNG chunk.");
@@ -117,7 +126,7 @@ public static class SceneAssetLoader
             (previous,current)=(current,previous);
         }
         if(zlib.ReadByte()!=-1)throw new FormatException("PNG decompressed stream exceeds declared extent.");
-        return new(width,height,rgba);
+        return new TextureData(width,height,rgba,intent.HasValue) { RenderingIntent = intent ?? 0 };
     }
     private static int Paeth(int a,int b,int c)
     {int p=a+b-c,pa=Math.Abs(p-a),pb=Math.Abs(p-b),pc=Math.Abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
@@ -134,6 +143,7 @@ public static class SceneAssetLoader
         header[8] = 8;
         header[9] = 6;
         WriteChunk(destination, "IHDR"u8, header);
+        if (texture.IsSrgb) WriteChunk(destination, "sRGB"u8, [texture.RenderingIntent]);
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
         {

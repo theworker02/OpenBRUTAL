@@ -128,3 +128,7 @@ Windows x64 Release passed 169/169 tests with SDL2 dummy video, FreeType and off
 ## Mipmaps and procedural textures
 
 The Windows x64 Release run passed 173/173 tests. The 18-frame persistent Vulkan test rendered a 256 × 256 alternating checkerboard on a smaller quad and compared two interior pixels to the filtered color on a Radeon RX 7800 XT. CPU cases cover odd widths, transparent edges, narrow images, invalid levels, smooth thresholds and periodic noise. The terrain sample builds ten levels totaling 1,398,100 bytes. Windows presentation and Linux execution remain untested in this local run.
+
+## Script colors and sRGB textures
+
+Windows x64 Release passed 177/177 tests. The 19-frame offscreen Vulkan case checked that tagged RGB bytes (128, 188, 255) reached the linear target as approximately (55, 128, 255) on a Radeon RX 7800 XT. The suite compared 128 seeded pairs of RGBA pixels between script interpolation and mipmap reduction, tested PNG tag round trips and rejected duplicate and late declarations. Linux execution and Windows presentation were not exercised locally.

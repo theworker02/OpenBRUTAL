@@ -44,7 +44,7 @@ Each 2D world owns its joints. The solver rotates local anchors into world space
 
 ## Scripting and host services
 
-OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts can call only built-ins, declared script functions and host callbacks explicitly supplied at parse time. The host owns callback lifetime and thread safety. The Playground handles file loading and diagnostics.
+OpenBrutal.Scripting depends only on .NET. Graphics and scripting compile the same internal sRGB conversion source from `src/Shared/Srgb.cs` to keep color calculations consistent. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts can call only built-ins, declared script functions and host callbacks explicitly supplied at parse time. The host owns callback lifetime and thread safety. The Playground handles file loading and diagnostics.
 
 Core provides immutable message catalogs, synchronous event sinks and strict conversion of caller-owned UTF-8 buffers. Hosts choose the culture, logging destination and synchronization policy.
 

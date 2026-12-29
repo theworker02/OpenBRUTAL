@@ -78,7 +78,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences, dynamic asset lifetime, staging allocator and dedicated allocation support.
 - [x] Build alpha-weighted mipmaps and sample them with the persistent Vulkan renderer.
 - [x] Generate terrain textures with scripted value noise, thresholds and interpolation.
-- [ ] GPU integration tests on Windows WSI. Add sRGB color handling, trilinear filtering, a material system, point lights, shadows and PBR research.
+- [x] Read and write sRGB PNG tags, filter in linear light and decode tagged textures in Vulkan.
+- [x] Add hexadecimal literals, RGBA operations and a full-color texture host.
+- [ ] GPU integration tests on Windows WSI. Add display color management, trilinear filtering, a material system, point lights, shadows and PBR research.
 
 ## 0.3.0 — data-oriented engine services
 - [ ] Expand generalized ECS with deterministic iteration and parallel scheduling.

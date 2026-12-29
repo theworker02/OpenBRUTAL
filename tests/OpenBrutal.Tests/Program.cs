@@ -19,6 +19,66 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("hex literals and RGBA channels round trip through numeric scripts", Sync(()=>{
+        Eq((double)uint.MaxValue,BrutalScript.Parse("return 0Xffffffff;").Run());
+        Eq(1d,BrutalScript.Parse("return match(0xAF){175:1,_:0};").Run());
+        Eq(1d,BrutalScript.Parse("return match(-15){-0xf:1,_:0};").Run());
+        Eq(1d,BrutalScript.Parse("""
+            let c=0x12Ab34CD;
+            assert(rgb(18,171,52)==0x12AB34FF);
+            return rgba(red(c),green(c),blue(c),alpha(c))==c;
+            """).Run());
+        Eq(9d,BrutalScript.Parse("fn red(x)=x;return red(9);").Run());
+        foreach(string literal in new[]{"0x","0xzz","0x123456789","0xAB.1"})
+            Throws<FormatException>(()=>BrutalScript.Parse("return "+literal+";"));
+    })),
+    ("linear light blends handle alpha and reject invalid inputs", Sync(()=>{
+        Eq((double)0xBCBCBCFFu,BrutalScript.Parse("return mixColor(0x000000FF,0xFFFFFFFF,.5);").Run());
+        Eq((double)0xFF000080u,BrutalScript.Parse("return mixColor(0xFF0000FF,0x0000FF00,.5);").Run());
+        Eq((double)0xBCBCBCFFu,BrutalScript.Parse("return over(0xFFFFFF80,0x000000FF);").Run());
+        Eq(0d,BrutalScript.Parse("return over(0xFF000000,0x12345600);").Run());
+        Near(.21586f,(float)BrutalScript.Parse("return luminance(0x808080FF);").Run());
+        foreach(string bad in new[]{"rgb(1,2,256)","rgba(1,2,3,.5)","red(-1)","alpha(4294967296)","mixColor(0,0,2)"})
+            Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("return "+bad+";").Run());
+    })),
+    ("sRGB mipmaps agree with script interpolation and preserve PNG color space", Sync(()=>{
+        byte[] pixels=[0,0,0,255,255,255,255,255];
+        var original=new TextureData(2,1,pixels,true).WithMipmaps();
+        var reduced=original.GetMipLevel(1);
+        True(reduced.IsSrgb);
+        Sequence(new byte[]{188,188,188,255},reduced.Rgba.ToArray());
+        Eq((byte)128,new TextureData(2,1,pixels).WithMipmaps().GetMipLevel(1).Rgba[0]);
+        var mix=BrutalScript.Parse("input a;input b;return mixColor(a,b,.5);");
+        var random=new Random(27);
+        for(int i=0;i<128;i++)
+        {
+            random.NextBytes(pixels);
+            var level=new TextureData(2,1,pixels,true).WithMipmaps().GetMipLevel(1);
+            double result=mix.Run(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(pixels),
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(pixels.AsSpan(4)));
+            Eq(result,(double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(level.Rgba));
+        }
+        foreach(var texture in new[]{original,reduced,TextureData.Solid(42,0,1)})
+        {
+            using var stream=new MemoryStream();
+            SceneAssetLoader.WritePng(stream,texture); stream.Position=0;
+            var copy=SceneAssetLoader.ReadPng(stream);
+            Eq(texture.IsSrgb,copy.IsSrgb);
+            Sequence(texture.Rgba.ToArray(),copy.Rgba.ToArray());
+        }
+    })),
+    ("PNG rejects duplicate and misplaced sRGB declarations with valid CRCs", Sync(()=>{
+        using var stream=new MemoryStream();
+        SceneAssetLoader.WritePng(stream,new TextureData(1,1,[128,0,255,255],true));
+        byte[] png=stream.ToArray();
+        // Signature + IHDR occupy 33 bytes. The one-byte sRGB chunk occupies 13.
+        byte[] tag=png[33..46];
+        True(tag.AsSpan(4,4).SequenceEqual("sRGB"u8));
+        byte[] duplicate=[..png[..33],..tag,..png[33..]];
+        byte[] late=[..png[..33],..png[46..^12],..tag,..png[^12..]];
+        Throws<FormatException>(()=>SceneAssetLoader.ReadPng(new MemoryStream(duplicate)));
+        Throws<FormatException>(()=>SceneAssetLoader.ReadPng(new MemoryStream(late)));
+    })),
     ("pattern functions clamp, interpolate and respect existing declarations", Sync(()=>{
         Eq(.75,BrutalScript.Parse("return fract(-1.25);").Run());
         Eq(1d,BrutalScript.Parse("return saturate(-1)+saturate(4);").Run());
@@ -1228,7 +1288,8 @@ var tests = new (string Name, Func<Task> Run)[]
     })),
     ("persistent Vulkan textured indexed mesh, depth and frame tickets", Sync(()=>{
         var status=VulkanRuntime.SceneRenderer.TryCreate(128,128,[MeshData.Quad(),MeshData.Cube()],
-            [new TextureData(2,2,[255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255]),TextureData.Solid(255,0,0),TextureData.Solid(0,255,0),TextureData.Checker(256,1).WithMipmaps()],out var renderer,out var error);
+            [new TextureData(2,2,[255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255]),TextureData.Solid(255,0,0),TextureData.Solid(0,255,0),TextureData.Checker(256,1).WithMipmaps(),
+             new TextureData(1,1,[128,188,255,255],true)],out var renderer,out var error);
         if(status==VulkanSmokeStatus.Unavailable&&Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1"){Console.WriteLine($"  Scene integration skipped: {error}");return;}
         if(status!=VulkanSmokeStatus.Succeeded||renderer is null)throw new Exception($"Scene renderer {status}: {error}");
         using(renderer)
@@ -1254,8 +1315,10 @@ var tests = new (string Name, Func<Task> Run)[]
             var reduced=renderer.Render(Frame(Vector3.UnitZ,0,new MeshDraw(0,3,Matrix4x4.CreateTranslation(0,0,.2f))));
             Pixel(reduced,64,64,133,129,98);
             Pixel(reduced,55,60,133,129,98);
-            Eq(18ul,renderer.Stats.SubmittedFrames);Eq(2,renderer.Stats.FrameSlots);
-            True(renderer.Stats.GeometryBytes>0);True(renderer.Stats.TextureMemoryBlocks>=1&&renderer.Stats.TextureMemoryBlocks<=4);True(renderer.Stats.TextureReservedBytes>0);
+            var linear=renderer.Render(Frame(Vector3.UnitZ,0,new MeshDraw(0,4,Matrix4x4.CreateTranslation(0,0,.2f))));
+            Pixel(linear,64,64,55,128,255);
+            Eq(19ul,renderer.Stats.SubmittedFrames);Eq(2,renderer.Stats.FrameSlots);
+            True(renderer.Stats.GeometryBytes>0);True(renderer.Stats.TextureMemoryBlocks>=1&&renderer.Stats.TextureMemoryBlocks<=5);True(renderer.Stats.TextureReservedBytes>0);
             Console.WriteLine($"  Persistent offscreen: {renderer.Stats.SubmittedFrames} frames, GPU ms={cube.GpuMilliseconds}, {colors.Count} 3D pixel colors on {renderer.DeviceName}");
         }
         Throws<ObjectDisposedException>(()=>renderer.SubmitFrame(default));

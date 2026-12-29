@@ -281,6 +281,37 @@ Use `const` to make array elements read-only. Functions can read earlier globals
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
+## Paint a texture in OpenBRUTAL
+
+The [Sundown sample](samples/scripts/sundown.obr) draws a mountain lake with layered noise, a sunset gradient and reflections. It needs no font or GPU. Build Release first, then run the commands below with fresh filenames.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --texture samples/scripts/sundown.obr lake.png
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --texture samples/scripts/sundown.obr lake-small.png 2
+```
+
+The first command writes a 512 × 512 sRGB PNG. The second writes level 2 at 128 × 128. Levels 0 through 9 are available. The host calls the rule once per source pixel with normalized coordinates `u` and `v`, measured from the upper left. Return one packed `0xRRGGBBAA` integer. Use `FF` for opaque alpha. A six-digit literal has no implicit alpha.
+
+For a simple two-color sky, save this rule as `sky.obr` and substitute that filename for the sample path.
+
+```text
+input u;
+input v;
+let sky = mixColor(0x272057FF, 0xFF814EFF, v);
+let glow = 1 - smoothstep(0.08, 0.30, distance2(u, v, 0.65, 0.45));
+return over(rgba(255, 232, 160, round(glow * 255)), sky);
+```
+
+| Expression | Result |
+|---|---|
+| `rgb(r,g,b)`, `rgba(r,g,b,a)` | Pack whole channels from 0 to 255. RGB defaults to opaque |
+| `red(c)`, `green(c)`, `blue(c)`, `alpha(c)` | Read a single byte |
+| `mixColor(a,b,t)` | Blend from a to b with a weight from 0 to 1 |
+| `over(source,background)` | Composite a foreground over a background |
+| `luminance(c)` | Relative luminance of the RGB channels, ignoring alpha |
+
+Hexadecimal literals accept one to eight digits after `0x` or `0X` and work in arithmetic and `match` keys. Color functions use the same numeric values as the rest of the language. Both blending functions decode sRGB before combining colors, weight by alpha and return straight-alpha sRGB. Halfway between black and white is `0xBCBCBCFF`. Existing user-defined functions with these names keep precedence.
+
 ## Generate a terrain texture
 
 The [terrain script](samples/scripts/terrain.obr) combines three scales of smooth noise with contour lines. The Playground samples the script once per pixel at the center of each texel. It maps results in [0, 1] to a fixed palette and builds ten levels from 512 × 512 to 1 × 1. The generator runs on the CPU without a graphics driver.
