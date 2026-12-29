@@ -1,0 +1,49 @@
+# Playground sample catalog
+
+Run commands from the repository root or the extracted Playground folder. Each row gives the arguments to append to the appropriate command below. Output paths are relative to your working directory. The inspector and texture commands refuse to overwrite an existing file. Choose fresh filenames when repeating those examples.
+
+**From source**, [build once](../README.md#get-started), then use this form.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25
+```
+
+**From the [binary download](../README.md#downloads)**, use the shorter form.
+
+```sh
+dotnet OpenBrutal.Playground.dll --script samples/scripts/health.obr 100 40 0.25
+```
+
+## Game rules and state
+
+| Script | Arguments | Experiment |
+| --- | --- | --- |
+| [Health](scripts/health.obr) | `--script samples/scripts/health.obr 100 40 0.25` | Double armor to 0.5 and compare health |
+| [Camera](scripts/camera.obr) | `--script samples/scripts/camera.obr 1 2` | Vary elapsed time while keeping duration fixed |
+| [Regeneration](scripts/regeneration.obr) | `--script samples/scripts/regeneration.obr 42 3 1` | Set the poison flag to zero |
+| [Docking](scripts/docking.obr) | `--inspect samples/scripts/docking.obr 14 6 docking.html 6` | Open the HTML and compare hits 4 and 5 |
+| [Drift](scripts/drift.obr) | `--replay samples/scripts/drift.obr buoy.png` | Follow the [checkpoint tutorial](../README.md#save-a-simulation-and-replay-it) |
+| [Steering](scripts/steering.obr) | `--steps samples/scripts/steering.obr 3 1 0 0` | Set the final brake input to 1 |
+
+## Simulations and sound
+
+| Script | Arguments | Result |
+| --- | --- | --- |
+| [Route](scripts/route.obr) | `--route samples/scripts/route.obr route.csv route.png` | Compare coordinates with a plotted route |
+| [Pendulum](scripts/pendulum.obr) | `--pendulum samples/scripts/pendulum.obr pendulum.csv pendulum.png` | Inspect the swing in a spreadsheet |
+| [Current](scripts/current.obr) | `--current samples/scripts/current.obr trails.png 4` | Compare four workers with one |
+| [Ricochet](scripts/ricochet.obr) | `--ricochet samples/scripts/ricochet.obr arena.png` | Follow the rebounds |
+| [Impact](scripts/impact.obr) | `--impact samples/scripts/impact.obr impact.wav` | Listen to the collision |
+
+## Images, meshes and type
+
+| Script | Arguments | Result |
+| --- | --- | --- |
+| [Sundown](scripts/sundown.obr) | `--texture samples/scripts/sundown.obr lake.png` | Lake at sunset |
+| [Prism](scripts/prism.obr) | `--texture samples/scripts/prism.obr prism.png` | Sampled color ribbons |
+| [Terrain](scripts/terrain.obr) | `--terrain samples/scripts/terrain.obr preview.png` | Texture preview |
+| [Summit](scripts/summit.obr) | `--bake-mesh samples/scripts/summit.obr summit.obm` | [Render the mesh with Vulkan](../README.md#build-a-3d-island-from-a-script) |
+| [Lettering](scripts/lettering.obr) | `--check samples/scripts/lettering.obr advance/1` | Validate the required function |
+| [Paragraph](scripts/paragraph.obr) | `--trace samples/scripts/paragraph.obr 0.12 0.04 0.09` | Inspect spacing calculations |
+
+The final two commands exercise typography rules without a font. Follow [Render scalable type](../README.md#render-scalable-type) to produce images using FreeType and a local font.

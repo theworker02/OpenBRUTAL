@@ -2,15 +2,101 @@
 
 # OpenBRUTAL
 
+[![CI](https://github.com/theworker02/OpenBRUTAL/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/theworker02/OpenBRUTAL/actions/workflows/ci.yml)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-276749)](LICENSE)
+[![Preview](https://img.shields.io/badge/preview-0.1.0--alpha.4-B45309)](https://github.com/theworker02/OpenBRUTAL/releases/tag/v0.1.0-alpha.4)
+
 **Build a C# game loop, tune its rules in a script, and render a scene with Vulkan.**
 
-[Get started](#get-started) · [Write a script](#write-a-script) · [Embed in C#](#embed-a-script) · [Render a scene](#render-a-textured-3d-scene) · [Troubleshooting](#troubleshooting) · [Roadmap](ROADMAP.md)
+[Download](#downloads) · [Gallery](#gallery) · [Sample catalog](samples/README.md) · [Build from source](#get-started) · [Write a script](#write-a-script) · [Embed in C#](#embed-a-script) · [Render a scene](#render-a-textured-3d-scene) · [Troubleshooting](#troubleshooting) · [Roadmap](ROADMAP.md)
+
+## About OpenBRUTAL
 
 OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine development. You choose which parts to use. A game can load damage formulas from text files without initializing a graphics driver. A renderer can submit textured meshes without adopting the entity system or scheduler.
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
 > **Experimental alpha** · The current project version is `0.1.0-alpha.4`. The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+
+## Downloads
+
+[Read the preview release notes](https://github.com/theworker02/OpenBRUTAL/releases/tag/v0.1.0-alpha.4) or see the [changelog](CHANGELOG.md). Choose one of the two archives below.
+
+| File | Choose it when | Install first |
+| --- | --- | --- |
+| [Playground ZIP](https://github.com/theworker02/OpenBRUTAL/releases/download/v0.1.0-alpha.4/OpenBRUTAL-Playground-0.1.0-alpha.4.zip) | You want to edit and run the 17 examples immediately | [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| [Source ZIP](https://github.com/theworker02/OpenBRUTAL/releases/download/v0.1.0-alpha.4/OpenBRUTAL-Source-0.1.0-alpha.4.zip) | You want to build the libraries, run tests or change the engine | [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| [SHA256SUMS.txt](https://github.com/theworker02/OpenBRUTAL/releases/download/v0.1.0-alpha.4/SHA256SUMS.txt) | You want to verify either download | PowerShell or a SHA-256 utility |
+
+<details>
+<summary>Verify a download before extracting it</summary>
+
+Save the checksum file next to the ZIP. In PowerShell, run the following from your downloads folder.
+
+```powershell
+$file = "OpenBRUTAL-Playground-0.1.0-alpha.4.zip"
+$hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+if ((Get-Content SHA256SUMS.txt) -notcontains "$hash  $file") { throw "Checksum mismatch" }
+```
+
+On Linux use `sha256sum --ignore-missing -c SHA256SUMS.txt`. On macOS use `shasum -a 256 OpenBRUTAL-Playground-0.1.0-alpha.4.zip` and compare the full digest with the corresponding line. Use the exact Source filename for the source package. The checksums apply to the two named assets above. GitHub also generates its own archives with different filenames and contents.
+
+</details>
+
+### Run the binary in a new folder
+
+Extract the Playground ZIP into a writable directory. Open a terminal alongside `OpenBrutal.Playground.dll`. The following examples run locally without a graphics driver, native window library or development environment.
+
+```sh
+dotnet --list-runtimes
+dotnet OpenBrutal.Playground.dll --script samples/scripts/health.obr 100 40 0.25
+dotnet OpenBrutal.Playground.dll --inspect samples/scripts/docking.obr 14 6 docking.html 6
+dotnet OpenBrutal.Playground.dll --texture samples/scripts/sundown.obr lake.png
+```
+
+1. Check for `Microsoft.NETCore.App 10.x` in the runtime list. The health rule should print `70`.
+2. Open `docking.html` in a browser. Advance to hit 5 and watch the movement limit change. The report works offline.
+3. Open `lake.png` and compare it with the gallery below. Edit [sundown.obr](samples/scripts/sundown.obr) in your extracted folder, then repeat the last command with a new output filename to compare versions.
+
+**Using the rest of this guide with the ZIP** — Replace `dotnet run --project samples/OpenBrutal.Playground -c Release --no-build --` with `dotnet OpenBrutal.Playground.dll`. Keep everything from the command flag onward. The [sample catalog](samples/README.md) lists the arguments separately.
+
+## Gallery
+
+These are outputs from the included scripts. Select a title for the commands that reproduce it, or open the image at full resolution.
+
+| [Sunset lake](#paint-a-texture-in-openbrutal) | [Procedural palette](#generate-arrays-and-sample-a-color-palette) |
+| --- | --- |
+| ![Sunset over a mountain lake](docs/gallery/sundown.png) | ![Bands of color generated from UV coordinates](docs/gallery/prism.png) |
+| [Ricochet arena](#launch-a-disk-through-a-ricochet-arena) | [Paragraph layout](#render-scalable-type) |
+| ![Disk trajectory through the arena](docs/gallery/ricochet.png) | ![Typeset paragraph with varying line widths](docs/gallery/paragraph.png) |
+
+### How a script becomes a result
+
+```mermaid
+flowchart LR
+    File[".obr file"] --> Parse["Parse and validate"]
+    Parse --> Script["Compiled script"]
+    Script --> Run["Run once"]
+    Run --> Value["Damage or color"]
+    Script --> Session["Start a session"]
+    Session --> Step["Step with inputs"]
+    Step --> State["Updated state"]
+    State --> Step
+    State --> Save["Checkpoint"]
+    Save -->|Restore| Session
+```
+
+Pick **Run** for independent calculations such as the color at a pixel. Pick **Step** for values that depend on the previous tick, such as velocity. A checkpoint lets you continue a session later. A trace lets you study what happened during a run.
+
+| Goal | Start here | What to look for |
+| --- | --- | --- |
+| Tune a rule | [Write a script](#write-a-script) | Inputs and return values |
+| Diagnose unexpected movement | [Inspector](#inspect-a-running-rule) | Changes between consecutive hits |
+| Resume a simulation | [Save and replay](#save-a-simulation-and-replay-it) | Checkpoints and matching results |
+| Make a reusable asset | [3D island](#build-a-3d-island-from-a-script) | Separate baking and rendering steps |
+| Integrate a library | [Embedding](#embed-a-script) and [architecture](ARCHITECTURE.md) | Project references and object lifetimes |
+| Assess compatibility | [Coverage](COMPATIBILITY.md) and [validation](docs/VALIDATION.md) | Implemented paths and platform limits |
 
 ## Get started
 
@@ -297,6 +383,8 @@ dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --in
 dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --debug samples/scripts/docking.obr 14 6 6
 ```
 
+![Docking inspector with highlighted source, recorded hits and variable values](docs/gallery/inspector.png)
+
 Open `docking.html` locally. Select **Next** or use the arrow keys to visit the 24 recorded hits. At hit 5 the gap has fallen to 4 and the movement limit drops from 0.5 to 0.25. The source panel highlights the statement about to execute. The variables panel shows values before that statement, with changes since the preceding hit.
 
 The arguments after the script are the one-based source line, step count, optional report path for `--inspect`, then the script inputs. In this example the final `6` is the destination. The report embeds source and variable values. Review it before sharing.
@@ -400,6 +488,18 @@ return first + second;
 The result is `1.75`. Both block functions and expression functions accept defaults. Required parameters come first. Defaults can be signed numeric literals, hexadecimal integers or booleans. Positional arguments must precede named ones. Names are case-sensitive. The parser rejects missing required arguments, unknown labels and duplicate assignments. Argument expressions run once in written order. Built-ins and host callbacks still take positional arguments.
 
 ## Build a 3D island from a script
+
+![Summit island rendered from a baked mesh with Vulkan](docs/gallery/summit.png)
+
+```mermaid
+flowchart LR
+    A["summit.obr"] --> B["Bake mesh on CPU"]
+    B --> C["summit.obm"]
+    C --> D["Render with Vulkan"]
+    D --> E["summit.png"]
+```
+
+Keep the baked file to render the same geometry again. If you change the terrain formula, bake a new mesh before comparing the two renders.
 
 The [Summit rule](samples/scripts/summit.obr) combines four peaks with three scales of noise. It takes normalized coordinates `u` and `v` and returns elevation. The Playground samples a 193 × 193 grid, constructs an indexed surface and writes a versioned OpenBRUTAL mesh. The first command needs only a Release build. The second uses an offscreen Vulkan device. Choose fresh output paths.
 
@@ -845,6 +945,14 @@ Never retain an arena or buffer span beyond its owner's lifetime, reset or growt
 | [docs/brand](docs/brand) | Banner and scalable project mark |
 
 ## Development
+
+### Build a distributable Playground
+
+Run `pwsh -File tools/release/pack.ps1` from the repository root with PowerShell 7 and the .NET 10 SDK. The script reads the version from `Directory.Build.props` and publishes a framework-dependent build. It includes the scripts, sample configuration, license, notices and a [quick-start guide](tools/release/START-HERE.md).
+
+The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder and texture generator. After all three pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
+
+### Work on the framework
 
 - [Architecture](ARCHITECTURE.md)
 - [Current validation evidence](docs/VALIDATION.md)

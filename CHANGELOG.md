@@ -1,0 +1,19 @@
+# OpenBRUTAL 0.1.0-alpha.4
+
+First packaged preview of the framework and Playground. APIs and binary formats may change.
+
+## Highlights
+
+- Write game rules in .obr files, step through a simulation, save a checkpoint and inspect a trace offline in a browser.
+- Generate procedural textures and bake a mesh from a script. Render the island with Vulkan or try the lake texture on the CPU.
+- Explore steering, collision response, particle motion, text layout and audio with 17 editable examples.
+
+## Downloads
+
+Download the Playground ZIP to run examples with the .NET 10 Runtime. Extract it and open START-HERE.md. The Source ZIP includes the solution, tests, documentation and build tools for the .NET 10 SDK. SHA256SUMS.txt covers both named ZIP files.
+
+## Requirements and limitations
+
+The Playground includes managed assemblies and sample data. It uses the host's .NET runtime. GPU rendering requires a Vulkan driver. Interactive windows, audio playback and font rendering may require additional native libraries. Fonts and native libraries are distributed separately by their respective providers.
+
+Use trusted scripts and assets. The inspector captures a recorded run. Editing a script requires generating a fresh recording.

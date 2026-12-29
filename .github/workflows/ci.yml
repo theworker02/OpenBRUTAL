@@ -48,6 +48,9 @@ jobs:
           "OPENBRUTAL_VULKAN_ABI_FIXTURE=$fixture" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: dotnet build OpenBrutal.sln -c Release
       - run: dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
+      - name: Package and test the extracted Playground
+        shell: pwsh
+        run: ./tools/release/pack.ps1
       - name: Verify script command and numeric output
         shell: bash
         run: |

@@ -1,0 +1,33 @@
+#requires -Version 7.0
+param([string]$OutputDirectory = "$PSScriptRoot/../../artifacts/release")
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path "$PSScriptRoot/../..").Path
+$version = ([xml](Get-Content "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
+$output = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
+$name = "OpenBRUTAL-Playground-$version.zip"
+$temp = Join-Path $root "artifacts/$([guid]::NewGuid())"
+$stage = "$temp/package"
+$check = "$temp/check"
+
+dotnet publish "$root/samples/OpenBrutal.Playground/OpenBrutal.Playground.csproj" -m:1 -p:UseSharedCompilation=false -c Release --self-contained false `
+    -p:UseAppHost=false -p:DebugType=None -p:DebugSymbols=false -o $stage
+if ($LASTEXITCODE) { throw 'Playground publish failed' }
+Copy-Item "$root/LICENSE","$root/NOTICE","$root/CHANGELOG.md","$PSScriptRoot/START-HERE.md" $stage
+New-Item -ItemType Directory "$stage/samples" | Out-Null
+Copy-Item "$root/samples/scripts" "$stage/samples" -Recurse
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, "$temp/$name")
+[IO.Compression.ZipFile]::ExtractToDirectory("$temp/$name", $check)
+
+Push-Location $check
+try {
+    $result = dotnet OpenBrutal.Playground.dll --script samples/scripts/health.obr 100 40 0.25
+    if ($LASTEXITCODE -or "$result".Trim() -ne '70') { throw "Unexpected health result: $result" }
+    dotnet OpenBrutal.Playground.dll --inspect samples/scripts/docking.obr 14 6 docking.html 6
+    if ($LASTEXITCODE -or !(Test-Path docking.html)) { throw 'Inspector smoke test failed' }
+    dotnet OpenBrutal.Playground.dll --texture samples/scripts/sundown.obr lake.png
+    if ($LASTEXITCODE -or !(Test-Path lake.png)) { throw 'Texture smoke test failed' }
+} finally {
+    Pop-Location
+}
+Copy-Item "$temp/$name" $output -Force
+Get-FileHash "$output/$name" -Algorithm SHA256
