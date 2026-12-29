@@ -9,6 +9,27 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--bake-mesh" or "--render-mesh", ..])
+{
+    if (args.Length != 3)
+    {
+        Console.Error.WriteLine("Usage: --bake-mesh rule.obr new.obm or --render-mesh scene.obm new.png");
+        return 2;
+    }
+    try
+    {
+        if (args[0] == "--bake-mesh") SummitDemo.Bake(args[1], args[2]);
+        else SummitDemo.Render(args[1], args[2]);
+        return 0;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or InvalidDataException or NotSupportedException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--current", ..])
 {
     int limit = Math.Min(64, Environment.ProcessorCount);

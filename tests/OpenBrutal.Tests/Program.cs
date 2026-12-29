@@ -19,6 +19,81 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("script defaults and named arguments work in both function forms", Sync(()=>{
+        var p=BrutalScript.Parse("""
+            fn blend(a,b=2,c=-1e1) = a+b+c;
+            fn choose(flag=true, color=0xFF) {
+                if(flag){ return color; }
+                return 0;
+            }
+            assert(blend(1)==-7);
+            assert(blend(1,c:4)==7);
+            assert(blend(c:2,b:4,a:1)==7);
+            assert(choose()==255 && choose(flag:false)==0);
+            return choose(color:blend(2,3,c:5));
+            """);
+        Eq(10d,p.Run());
+        Eq(2d,BrutalScript.Parse("fn f(x,y=1)=x+y;let a=1;return f(a ? a : 0);").Run());
+    })),
+    ("named calls preserve expression order and optional slots across runs", Sync(()=>{
+        int calls=0;
+        var p=BrutalScript.Parse("fn f(x,y,z=5)=100*x+10*y+z;return f(y:next(),x:next());",
+            new HostFunction("next",0,_=>++calls));
+        Eq(215d,p.Run()); Eq(435d,p.Run()); Eq(4,calls);
+        Eq(10d,BrutalScript.Parse("fn f(a,b,c,d,e,f0,g,h,i=9)=a+i;return f(1,2,3,4,5,6,7,8);").Run());
+    })),
+    ("script call errors are caught at parse time", Sync(()=>{
+        foreach(string call in new[]{"f()","f(1,2,3)","f(1,x:2)","f(x:1,x:2)","f(y:2,1)","f(1,z:2)","f(y:2)","f(X:1)"})
+            Throws<FormatException>(()=>BrutalScript.Parse("fn f(x,y=2)=x+y;return "+call+";"));
+        foreach(string invalid in new[]{"fn f(x=1,y)=x;","fn f(x=unknown)=x;","fn f(x=1+2)=x;","fn f(x=1e999)=x;"})
+            Throws<FormatException>(()=>BrutalScript.Parse(invalid+"return 0;"));
+        Throws<FormatException>(()=>BrutalScript.Parse("return abs(x:1);"));
+    })),
+    ("height fields sample endpoints, orient faces upward and reject invalid heights", Sync(()=>{
+        int calls=0;
+        var mesh=HeightField.Build(3,2,(u,v)=>{calls++;return u+2*v;});
+        Eq(6,calls); Eq(12,mesh.Indices.Length);
+        Eq(new Vector3(-1,0,-1),mesh.Vertices[0].Position);
+        Eq(new Vector3(1,3,1),mesh.Vertices[^1].Position);
+        Eq(Vector2.One,mesh.Vertices[^1].UV);
+        foreach(var vertex in mesh.Vertices)
+            Near(1,Vector3.Dot(Vector3.Normalize(new(-.5f,1,-1)),vertex.Normal));
+        Throws<ArgumentOutOfRangeException>(()=>HeightField.Build(1,4,(_,_)=>0));
+        Throws<ArgumentException>(()=>HeightField.Build(2,2,(_,_)=>float.NaN));
+    })),
+    ("OBM round trips exactly and leaves consecutive archives readable", Sync(()=>{
+        var mesh=HeightField.Build(6,9,(u,v)=>MathF.Sin(u*2)*v);
+        using var data=new MemoryStream();
+        string digest=MeshArchive.Write(data,mesh);
+        long size=data.Length;
+        Eq(48L+32*mesh.Vertices.Length+4*mesh.Indices.Length,size);
+        MeshArchive.Write(data,MeshData.Cube()); data.Position=0;
+        var copy=MeshArchive.Read(data);
+        Eq(size,data.Position); Eq(24,MeshArchive.Read(data).Vertices.Length);
+        Sequence(mesh.Vertices.ToArray(),copy.Vertices.ToArray());
+        Sequence(mesh.Indices.ToArray(),copy.Indices.ToArray());
+        using var second=new MemoryStream();
+        Eq(digest,MeshArchive.Write(second,copy));
+        Sequence(data.ToArray().Take((int)size),second.ToArray());
+    })),
+    ("OBM rejects bad versions, lengths, digests and rehashed invalid geometry", Sync(()=>{
+        using var data=new MemoryStream();
+        MeshArchive.Write(data,MeshData.Quad());
+        byte[] bytes=data.ToArray();
+        foreach(int i in new[]{0,4,11,18,bytes.Length-1})
+        {
+            var bad=bytes.ToArray(); bad[i]^=128;
+            Throws<InvalidDataException>(()=>MeshArchive.Read(new MemoryStream(bad)));
+        }
+        Throws<EndOfStreamException>(()=>MeshArchive.Read(new MemoryStream(bytes[..^1])));
+        foreach(int offset in new[]{16,28,bytes.Length-36})
+        {
+            var bad=bytes.ToArray();
+            bad.AsSpan(offset,4).Fill(255);
+            System.Security.Cryptography.SHA256.HashData(bad.AsSpan(0,bad.Length-32),bad.AsSpan(bad.Length-32));
+            Throws<InvalidDataException>(()=>MeshArchive.Read(new MemoryStream(bad)));
+        }
+    })),
     ("array loops read live values, scope bindings and support control flow", Sync(()=>{
         var p=BrutalScript.Parse("""
             let values=[2,3,4,5];

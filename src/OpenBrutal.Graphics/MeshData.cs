@@ -15,6 +15,9 @@ public sealed class MeshData
     public ReadOnlySpan<MeshVertex> Vertices => vertices;
     public ReadOnlySpan<uint> Indices => indices;
     public MeshData(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices)
+        : this(vertices, indices, false) { }
+
+    internal MeshData(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, bool preserveNormals)
     {
         if (vertices.IsEmpty || vertices.Length > 4_000_000) throw new ArgumentOutOfRangeException(nameof(vertices));
         if (indices.IsEmpty || indices.Length % 3 != 0 || indices.Length > 12_000_000) throw new ArgumentException("Expected a bounded triangle list.",nameof(indices));
@@ -23,7 +26,9 @@ public sealed class MeshData
         {
             if(!Finite(v.Position)||!Finite(v.Normal)||!float.IsFinite(v.UV.X)||!float.IsFinite(v.UV.Y) || !float.IsFinite(v.Normal.LengthSquared()) || v.Normal.LengthSquared()<1e-12f)
                 throw new ArgumentException("Invalid vertex position, normal or UV.",nameof(vertices));
-            v=v with {Normal=Vector3.Normalize(v.Normal)};
+            if (!preserveNormals) v=v with {Normal=Vector3.Normalize(v.Normal)};
+            else if (MathF.Abs(v.Normal.LengthSquared()-1) > 1e-5f)
+                throw new ArgumentException("Expected a unit normal.",nameof(vertices));
         }
         foreach(uint index in this.indices)if(index>=this.vertices.Length)throw new ArgumentException("Index outside vertex range.",nameof(indices));
     }

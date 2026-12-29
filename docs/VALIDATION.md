@@ -136,3 +136,7 @@ Windows x64 Release passed 177/177 tests. The 19-frame offscreen Vulkan case che
 ## Ordered entities and array loops
 
 The Windows x64 Release suite passed 183/183 tests. Cases cover slot reuse, migration, mutable array reads, nested iteration budgets, filtering, worker failure, cancellation and reads of unchanged components. With the supplied script, 3,000 particles and 96 updates, worker limits of one and four produced identical PNG bytes on the same machine. This check does not establish cross-platform bitwise equality or a speedup.
+
+## Script calls and OBM meshes
+
+The Windows x64 Release suite passed 189/189 tests. Cases cover default literals, mixed call syntax, source-order evaluation, invalid arguments, grid normals, consecutive archives, truncation, corruption and invalid geometry with a recomputed digest. The Summit sample produced 37,249 vertices and 73,728 triangles. The offscreen renderer loaded the archive on a Radeon RX 7800 XT. Linux and Windows presentation were not exercised locally.

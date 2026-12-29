@@ -53,6 +53,13 @@ jobs:
         run: |
           result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25)
           test "${result%$'\r'}" = 70
+      - name: Verify repeatable height-field archives
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --bake-mesh samples/scripts/summit.obr first.obm
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --bake-mesh samples/scripts/summit.obr second.obm
+          test -s first.obm
+          cmp first.obm second.obm
       - name: Verify simulation, script, PCM export and loopback replication
         shell: bash
         run: |
@@ -176,6 +183,11 @@ jobs:
           python3 tools/vulkan/validate-shaders.py
           echo "OPENBRUTAL_VULKAN_ABI_FIXTURE=$RUNNER_TEMP/vulkan-abi.txt" >> "$GITHUB_ENV"
       - run: dotnet build OpenBrutal.sln -c Release
+      - name: Load and render an archived height field
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --bake-mesh samples/scripts/summit.obr summit.obm
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --render-mesh summit.obm summit.png
+          test -s summit.png
       - name: Render a scripted type specimen
         run: |
           dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --type samples/scripts/lettering.obr "$OPENBRUTAL_FONT" "$RUNNER_TEMP/specimen.png"

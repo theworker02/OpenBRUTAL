@@ -87,7 +87,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Add array iteration, indexed iteration and search expressions to the language.
 - [ ] Schedule multiple ECS systems from declared component dependencies and benchmark staging costs.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
-- [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
+- [x] Serialize indexed meshes in OBM v1 with a content digest and load them for Vulkan rendering.
+- [x] Generate height fields using script functions with optional parameters and named arguments.
+- [ ] Extend asset handling with full glTF, material metadata, texture archives and incremental rebuilds.
 - [x] Constrain rotating local anchors with 2D distance joints and measure drift in a scripted pendulum.
 - [x] Select numeric cases with match expressions and report labeled values and assertion messages.
 - [x] Sweep dynamic disks against fixed boxes and circles with impact history and a ricochet sample.

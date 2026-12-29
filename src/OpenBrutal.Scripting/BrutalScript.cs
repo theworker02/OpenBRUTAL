@@ -14,7 +14,8 @@ public sealed partial class BrutalScript
     private readonly record struct Outcome(Flow Flow, double Value = 0);
     private delegate Outcome Statement(Frame frame);
     private delegate double Expression(Frame frame);
-    private sealed record Function(int Arity, Expression Body);
+    private sealed record Signature(Dictionary<string, int> Slots, int Required, double[] Defaults);
+    private sealed record Function(int Arity, Expression Body, Signature? Parameters = null);
     private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth, Action<ScriptTrace>? trace)
     {
         public readonly Span<double> Globals = globals;
@@ -224,15 +225,19 @@ public sealed partial class BrutalScript
                 {
                     string name = NewName();
                     Require('(');
+                    var defaults = new List<double>();
                     if (!Take(')'))
                     {
                         do
                         {
                             string parameter = NewName();
                             if (parameter == name || !_parameters.TryAdd(parameter, _parameters.Count)) throw Error("Duplicate parameter name.");
+                            if (Take('=')) defaults.Add(DefaultValue());
+                            else if (defaults.Count != 0) throw Error("Required parameters must precede optional ones.");
                         } while (Take(','));
                         Require(')');
                     }
+                    var signature = new Signature(new(_parameters), _parameters.Count - defaults.Count, defaults.ToArray());
                     if (Peek() == '{')
                     {
                         // No recursion or forward calls. Each function owns disjoint slots per run.
@@ -242,12 +247,12 @@ public sealed partial class BrutalScript
                         _functionName = null;
                         _functionBase = 0;
                         _functions.Add(name, new Function(_parameters.Count, frame =>
-                            body(frame) is { Flow: Flow.Return } result ? result.Value : throw new InvalidOperationException("Missing function return.")));
+                            body(frame) is { Flow: Flow.Return } result ? result.Value : throw new InvalidOperationException("Missing function return."), signature));
                         _parameters.Clear();
                         continue;
                     }
                     Require('=');
-                    _functions.Add(name, new Function(_parameters.Count, Conditional()));
+                    _functions.Add(name, new Function(_parameters.Count, Conditional(), signature));
                     _parameters.Clear();
                 }
                 else
@@ -683,6 +688,67 @@ public sealed partial class BrutalScript
             return frame => arms.TryGetValue(selector(frame), out var arm) ? arm(frame) : fallback(frame);
         }
 
+        private double DefaultValue()
+        {
+            if (char.IsAsciiLetter(Peek()))
+                return Name() switch
+                {
+                    "true" => 1, "false" => 0,
+                    _ => throw Error("Expected a numeric or boolean default literal.")
+                };
+            bool negative = Take('-');
+            if (!negative) Take('+');
+            Peek();
+            double value = Number();
+            return negative ? -value : value;
+        }
+
+        // Resolve argument destinations once. At runtime, evaluate expressions in source order.
+        private Expression ScriptCall(string name, Function function, Signature signature)
+        {
+            var supplied = new bool[function.Arity];
+            var arguments = new List<(int Slot, Expression Value)>();
+            bool named = false;
+            if (!Take(')'))
+            {
+                do
+                {
+                    int start = _pos;
+                    string? label = null;
+                    if (char.IsAsciiLetter(Peek()) || Peek() == '_')
+                    {
+                        string candidate = Name();
+                        if (Take(':')) label = candidate;
+                        else _pos = start;
+                    }
+                    int slot = arguments.Count;
+                    if (label != null)
+                    {
+                        named = true;
+                        if (!signature.Slots.TryGetValue(label, out slot))
+                            throw Error($"Unknown parameter '{label}' for '{name}'.");
+                    }
+                    else if (named) throw Error("Positional arguments must precede named arguments.");
+                    if (slot >= function.Arity) throw Error($"Too many arguments for '{name}'.");
+                    if (supplied[slot]) throw Error($"Duplicate argument for '{name}'.");
+                    supplied[slot] = true;
+                    arguments.Add((slot, Conditional()));
+                } while (Take(','));
+                Require(')');
+            }
+            foreach (var (parameter, index) in signature.Slots)
+                if (index < signature.Required && !supplied[index])
+                    throw Error($"Missing argument '{parameter}' for '{name}'.");
+            return frame =>
+            {
+                if (--frame.Calls[0] < 0) throw new InvalidOperationException("Function call limit exceeded.");
+                Span<double> locals = function.Arity <= 8 ? stackalloc double[function.Arity] : new double[function.Arity];
+                signature.Defaults.AsSpan().CopyTo(locals[signature.Required..]);
+                foreach (var (slot, value) in arguments) locals[slot] = value(frame);
+                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1, frame.Trace));
+            };
+        }
+
         private double Number()
         {
             if (source.AsSpan(_pos).StartsWith("0x", StringComparison.OrdinalIgnoreCase))
@@ -781,13 +847,14 @@ public sealed partial class BrutalScript
                 }
                 throw Error($"Unknown variable '{name}'.");
             }
+            _functions.TryGetValue(name, out var function);
+            if (function?.Parameters is { } signature) return ScriptCall(name, function, signature);
             var args = new List<Expression>();
             if (!Take(')'))
             {
                 do { args.Add(Conditional()); } while (Take(','));
                 Require(')');
             }
-            _functions.TryGetValue(name, out var function);
             // Existing scripts and host bindings can override these optional built-ins.
             int count = function?.Arity ?? (name switch
             {

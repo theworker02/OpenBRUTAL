@@ -286,6 +286,34 @@ Use `const` to make array elements read-only. Functions can read earlier globals
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
+## Named arguments and default values
+
+Use names when several numbers have different meanings. This rule calculates the height of a peak. The first call uses the default radius, and the second supplies both arguments by name.
+
+```text
+fn peak(distance, radius = 0.5, height = 1) {
+    return height * saturate(1 - distance / radius);
+}
+let first = peak(0.25, height: 2);
+let second = peak(radius: 1, distance: 0.25);
+return first + second;
+```
+
+The result is `1.75`. Both block functions and expression functions accept defaults. Required parameters come first. Defaults can be signed numeric literals, hexadecimal integers or booleans. Positional arguments must precede named ones. Names are case-sensitive. The parser rejects missing required arguments, unknown labels and duplicate assignments. Argument expressions run once in written order. Built-ins and host callbacks still take positional arguments.
+
+## Build a 3D island from a script
+
+The [Summit rule](samples/scripts/summit.obr) combines four peaks with three scales of noise. It takes normalized coordinates `u` and `v` and returns elevation. The Playground samples a 193 × 193 grid, constructs an indexed surface and writes a versioned OpenBRUTAL mesh. The first command needs only a Release build. The second uses an offscreen Vulkan device. Choose fresh output paths.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --bake-mesh samples/scripts/summit.obr summit.obm
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --render-mesh summit.obm summit.png
+```
+
+The first command prints vertex and triangle counts plus a SHA-256 content digest. The second reads the archive independently of the script and colors the terrain by elevation. To broaden the main mountain, increase `radius: 0.52` to `radius: 0.65` in a copy of the rule and bake it again. The demo camera and palette suit heights between zero and one.
+
+See the [mesh format and embedding guide](docs/specifications/mesh-archive.md) for storage limits and C# examples.
+
 ## Simulate a current with 3,000 particles
 
 The [current script](samples/scripts/current.obr) uses three vortex centers and an array of indices to choose which vortices spin clockwise. The [host](samples/OpenBrutal.Playground/CurrentDemo.cs) updates particle positions in parallel, then draws trails in a consistent order. Run these commands from the repository root after a Release build. Choose unused output filenames.
