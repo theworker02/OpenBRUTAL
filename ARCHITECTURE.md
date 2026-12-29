@@ -22,6 +22,7 @@ flowchart TB
   Vulkan --> Graphics
   Game --> Collections
   Game --> Scripting
+  Game --> Text --> Interop
   Game --> Physics
   Game --> Audio
   Game --> Networking
@@ -34,9 +35,13 @@ The [simulation demo](samples/OpenBrutal.Playground/ImpactDemo.cs) maps contact 
 
 ## Scripting and host services
 
-OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts have no direct access to engine state. The Playground handles file loading and diagnostics.
+OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts can call only built-ins, declared script functions and host callbacks explicitly supplied at parse time. The host owns callback lifetime and thread safety. The Playground handles file loading and diagnostics.
 
 Core provides immutable message catalogs, synchronous event sinks and strict conversion of caller-owned UTF-8 buffers. Hosts choose the culture, logging destination and synchronization policy.
+
+## Scalable text
+
+OpenBrutal.Text depends on Interop. It loads FreeType only when rasterization is requested. The face and library exist for one load operation. Returned glyph masks are managed and immutable, so later measurement and drawing need no native state. The sample supplies a glyph width callback to a script and passes the completed RGBA surface to Graphics for PNG export.
 
 ## Snapshot transport and plots
 

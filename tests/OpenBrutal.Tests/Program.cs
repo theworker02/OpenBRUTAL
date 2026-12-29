@@ -10,6 +10,7 @@ using OpenBrutal.ECS;
 using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
 using OpenBrutal.Scripting;
+using OpenBrutal.Text;
 using OpenBrutal.Audio;
 using OpenBrutal.Diagnostics;
 using OpenBrutal.Networking;
@@ -17,6 +18,97 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("range loops support positive and negative strides and exclusive ends", Sync(()=>{
+        Eq(9d, BrutalScript.Parse("let n=0;for(i in range(1,7,2)){n+=i;}return n;").Run());
+        Eq(12d, BrutalScript.Parse("let n=0;for(i in range(6,0,-2)){n+=i;}return n;").Run());
+        Eq(1d, BrutalScript.Parse("for(i in range(4,0)){return 0;}return 1;").Run());
+        Eq(3d, BrutalScript.Parse("let n=3;for(i in range(0,n)){n-=1;}let i=3;return i+n;").Run());
+        Eq(1d, BrutalScript.Parse("let n=0;for(i in range(2147483646,2147483647,2)){n+=1;}return n;").Run());
+        Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("for(i in range(0,3,0)){}return 1;").Run());
+        Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("for(i in range(0,1.2)){}return 1;").Run());
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse("for(i in range(0,10001)){}return 0;").Run());
+    })),
+    ("break and continue affect only the nearest enclosing loop", Sync(()=>{
+        var rule=BrutalScript.Parse("""
+            let n=0;
+            for(i in range(0,5)) {
+                if(i==2){continue;}
+                repeat(8){n+=1;break;}
+                if(i==3){break;}
+            }
+            while(true){n+=1;if(n<6){continue;}break;}
+            return n;
+            """);
+        Eq(6d,rule.Run());
+        Eq(2d,BrutalScript.Parse("fn f(){for(i in range(0,5)){if(i==2){return i;}}return 9;}return f();").Run());
+        foreach(string bad in new[]{"break;return 1;","if(true){continue;}return 1;",
+            "for(i in range(0,3)){i+=1;}return 0;", "for(i in range(0,1)){}return i;",
+            "fn f(){break;return 0;}return f();"})
+            Throws<FormatException>(()=>BrutalScript.Parse(bad));
+    })),
+    ("scientific literals parse invariantly and reject overflow", Sync(()=>{
+        Eq(125.25,BrutalScript.Parse("return 1.25E+2 + 25e-2;").Run());
+        foreach(var invalid in new[]{"1e", "1e+", "3E999", "1.2.3e0"})
+            Throws<FormatException>(()=>BrutalScript.Parse($"return {invalid};"));
+    })),
+    ("host callbacks are explicit, checked and short-circuited", Sync(()=>{
+        int calls=0;
+        var host=new HostFunction("dot",2,a=>{calls++;return a[0]*a[1];});
+        var rule=BrutalScript.Parse("input x; return x>0 ? dot(x,2) : 0;",host);
+        Eq(0d,rule.Run(-1)); Eq(0,calls);
+        Eq(6d,rule.Run(3)); Eq(1,calls);
+        Throws<FormatException>(()=>BrutalScript.Parse("return dot(3,4);"));
+        Throws<FormatException>(()=>BrutalScript.Parse("return dot(3);",host));
+        Throws<FormatException>(()=>BrutalScript.Parse("let dot=1;return dot;",host));
+        Throws<ArgumentException>(()=>BrutalScript.Parse("return 1;",host,host));
+        Throws<ArgumentException>(()=>BrutalScript.Parse("return 1;",host with {Name="sqrt"}));
+        Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("return 1;",host with {Arity=65}));
+        Throws<ArithmeticException>(()=>BrutalScript.Parse("return bad();",new HostFunction("bad",0,_=>double.NaN)).Run());
+        Eq(12d,BrutalScript.Parse("return dot(dot(2,3),2);",host).Run());
+    })),
+    ("scripted lettering centers glyphs and isolates host bindings", Sync(()=>{
+        var source=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"lettering.obr"));
+        var rule=BrutalScript.Parse(source,new HostFunction("advance",1,a=>10+a[0]));
+        Eq(11d,rule.Run(0,3,60,2));
+        Eq(23d,rule.Run(1,3,60,2));
+        Eq(36d,rule.Run(2,3,60,2));
+    })),
+    ("glyph masks blend, measure, clip and reject missing characters", Sync(()=>{
+        var glyphs=new GlyphSet(new(){[new System.Text.Rune('A')]=new(2,1,-1,1,3,[255,128])},12);
+        byte[] pixels=new byte[8];
+        Eq(6,glyphs.Measure("AA"));
+        Eq(3,glyphs.Draw(pixels,2,1,0,1,"A",0xff0000ff));
+        True(pixels.AsSpan().SequenceEqual(new byte[]{255,0,0,128,0,0,0,0}));
+        glyphs.Draw(pixels,2,1,0,1,"A",0x0000ffff);
+        True(pixels.AsSpan(0,4).SequenceEqual(new byte[]{85,0,170,192}));
+        glyphs.Draw(pixels,2,1,int.MaxValue,int.MinValue,"A",0xffffffff);
+        Throws<ArgumentException>(()=>glyphs.Draw(pixels,2,1,0,0,"B",0));
+        Throws<ArgumentException>(()=>glyphs.Draw(pixels,2,2,0,0,"A",0));
+    })),
+    ("FreeType native structure offsets and scalable grayscale rendering", Sync(()=>{
+        string? fixture=Environment.GetEnvironmentVariable("OPENBRUTAL_FREETYPE_ABI");
+        if(fixture is null){Console.WriteLine("  FreeType ABI and font test opt-in.");return;}
+        var types = new[]{typeof(FreeType.Face),typeof(FreeType.Slot),typeof(FreeType.Bitmap)};
+        var seen=new HashSet<string>();
+        foreach(string line in File.ReadLines(fixture))
+        {
+            var parts=line.Split(' ');
+            var field=parts[0].Split('.');
+            True(seen.Add(parts[0]));
+            Eq(int.Parse(parts[1]),Marshal.OffsetOf(types.Single(t=>t.Name==field[0]),field[1]).ToInt32());
+        }
+        Eq(11,seen.Count);
+        var lib=Environment.GetEnvironmentVariable("OPENBRUTAL_FREETYPE")!;
+        var bytes=File.ReadAllBytes(Environment.GetEnvironmentVariable("OPENBRUTAL_FONT")!);
+        Throws<InvalidDataException>(()=>FreeType.Rasterize(lib,new byte[]{1,2,3},"A",20));
+        var face=FreeType.Rasterize(lib,bytes,"AZA é",48);
+        Eq(4,face.Count);True(face.Measure("A")>10);True(face.Measure(" ")>0);
+        var pixels=new byte[256*96*4];
+        face.Draw(pixels,256,96,4,60,"AZ é",0xffffffff);
+        True(pixels.Any(b=>b>0 && b<255));True(pixels.Any(b=>b==255));
+        True(FreeType.Rasterize(lib,bytes,"A",24).Measure("A")<face.Measure("A"));
+        Console.WriteLine("  Verified 11 FreeType offsets, two pixel sizes and grayscale output.");
+    })),
     ("PNG export preserves random RGBA bytes across multiple chunks", Sync(()=>{
         byte[] pixels = new byte[256*192*4];
         new Random(1024).NextBytes(pixels);

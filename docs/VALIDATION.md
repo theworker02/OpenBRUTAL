@@ -100,3 +100,9 @@ The recovery demo loaded the same rule for en-US and fr-CA. Health changed from 
 Windows x64, .NET SDK 10.0.400, Release. The test runner reported 135/135 with OPENBRUTAL_REQUIRE_VULKAN=1. Desktop WSI and the Windows native layout fixture were unavailable. New checks cover script array isolation, block functions, named inputs, partial and cancelled reads, malformed frames, PNG round trips, clipped glyphs and peak preservation in dense plots.
 
 The route command sent 121 OBS1 snapshots through a TCP loopback connection. Its 122-line CSV included the header and heights 0, 2, 5, 1 and 0 at ticks 0, 30, 60, 90 and 120. The plotted image is included in the README.
+
+## Host functions and scalable text
+
+Windows x64 Release, .NET SDK 10.0.400. The runner reported 142/142 with offscreen Vulkan and the FreeType fixture enabled. The C program compiled against MSYS2 UCRT64 FreeType headers matched all 11 checked field offsets. Rendering used local Arial Bold at two test sizes, with additional 164 px and 38 px specimens. No typeface or native binary is shipped. An invalid font produced a managed error. The standard run also passed without the optional font fixture.
+
+The lettering syntax check accepted advance/1 and rejected advance/2. Linux CI is configured to compile the fixture and run with DejaVu Sans Bold. Linux execution, Windows desktop WSI and the Windows Vulkan ABI fixture were not validated in this local run.

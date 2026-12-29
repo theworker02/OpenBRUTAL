@@ -75,6 +75,8 @@ jobs:
           test -s route.png
           test "$(wc -l < route.csv)" -eq 122
           grep -F '60,1,6,5,0' route.csv
+      - name: Check the lettering host signature without a native library
+        run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
       - name: Verify rigid-body collision replay
         shell: bash
         run: |
@@ -98,7 +100,14 @@ jobs:
       - name: Install Mesa, validation layers, GLFW and a virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libglfw3 xvfb xauth gcc spirv-tools
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libglfw3 xvfb xauth gcc spirv-tools libfreetype-dev fonts-dejavu-core
+      - name: Compile FreeType layout checks and select a system font
+        run: |
+          gcc -I/usr/include/freetype2 tools/freetype/abi-layout.c -o "$RUNNER_TEMP/ft-layout"
+          "$RUNNER_TEMP/ft-layout" > "$RUNNER_TEMP/ft-layout.txt"
+          echo "OPENBRUTAL_FREETYPE_ABI=$RUNNER_TEMP/ft-layout.txt" >> "$GITHUB_ENV"
+          echo "OPENBRUTAL_FREETYPE=libfreetype.so.6" >> "$GITHUB_ENV"
+          echo "OPENBRUTAL_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" >> "$GITHUB_ENV"
       - name: Check generated bindings and build the native ABI fixture
         shell: bash
         run: |
@@ -120,6 +129,10 @@ jobs:
           python3 tools/vulkan/validate-shaders.py
           echo "OPENBRUTAL_VULKAN_ABI_FIXTURE=$RUNNER_TEMP/vulkan-abi.txt" >> "$GITHUB_ENV"
       - run: dotnet build OpenBrutal.sln -c Release
+      - name: Render a scripted type specimen
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --type samples/scripts/lettering.obr "$OPENBRUTAL_FONT" "$RUNNER_TEMP/specimen.png"
+          test -s "$RUNNER_TEMP/specimen.png"
       - name: Run strict Vulkan tests (including WSI) under Xvfb
         run: |
           set -euo pipefail

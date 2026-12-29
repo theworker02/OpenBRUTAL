@@ -1,0 +1,17 @@
+# The specimen host supplies advance(i), the width of glyph i in pixels.
+input index;
+input count;
+input width;
+input tracking;
+
+fn span(end) {
+    let pixels = 0;
+    for (i in range(0, end)) {
+        pixels += advance(i);
+        if (i + 1 < count) { pixels += tracking; }
+    }
+    return pixels;
+}
+
+const margin = (width - span(count)) / 2;
+return floor(margin + span(index));

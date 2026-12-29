@@ -2,10 +2,16 @@ using System.Globalization;
 
 namespace OpenBrutal.Scripting;
 
+/// <summary>The argument span is borrowed for this call only.</summary>
+public delegate double ScriptCallback(ReadOnlySpan<double> arguments);
+public sealed record HostFunction(string Name, int Arity, ScriptCallback Callback);
+
 /// <summary>A parsed numeric program. Runs use isolated variables and may execute concurrently.</summary>
 public sealed class BrutalScript
 {
-    private delegate double? Statement(Frame frame);
+    private enum Flow { Next, Return, Break, Continue }
+    private readonly record struct Outcome(Flow Flow, double Value = 0);
+    private delegate Outcome Statement(Frame frame);
     private delegate double Expression(Frame frame);
     private sealed record Function(int Arity, Expression Body);
     private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth)
@@ -25,11 +31,17 @@ public sealed class BrutalScript
 
     private BrutalScript() => InputNames = _names.AsReadOnly();
 
-    public static BrutalScript Parse(string source)
+    public static BrutalScript Parse(string source) => Parse(source, []);
+
+    /// <summary>Compile against explicit, trusted host callbacks. Bindings are fixed at parse time.</summary>
+    public static BrutalScript Parse(string source, params HostFunction[] bindings)
     {
+        ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(source);
         if (source.Length > 65536) throw new FormatException("Source exceeds 65536 characters.");
-        return new Parser(source).Parse();
+        var parser = new Parser(source);
+        foreach (var binding in bindings) parser.Bind(binding);
+        return parser.Parse();
     }
 
     public double Run(params double[] inputs)
@@ -69,7 +81,7 @@ public sealed class BrutalScript
         Span<int> calls = stackalloc int[] { 10000, 10000 };
         var frame = new Frame(globals, [], calls, 0);
         foreach (var statement in _statements)
-            if (statement(frame) is double result) return result;
+            if (statement(frame) is { Flow: Flow.Return } result) return result.Value;
         return _result(frame);
     }
 
@@ -84,6 +96,7 @@ public sealed class BrutalScript
         private string? _functionName;
         private int _nextSlot;
         private int _blockDepth;
+        private int _loopDepth;
         private int _pos;
         private int _depth;
 
@@ -132,11 +145,26 @@ public sealed class BrutalScript
             _ => -1
         };
 
+        public void Bind(HostFunction binding)
+        {
+            ArgumentNullException.ThrowIfNull(binding);
+            ArgumentNullException.ThrowIfNull(binding.Callback);
+            string name = binding.Name;
+            if (string.IsNullOrEmpty(name) || (!char.IsAsciiLetter(name[0]) && name[0] != '_') ||
+                name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') || Reserved(name) ||
+                name == "len" || _functions.ContainsKey(name))
+                throw new ArgumentException("Invalid, reserved or duplicate host function name.", nameof(binding));
+            if (binding.Arity is < 0 or > 64) throw new ArgumentOutOfRangeException(nameof(binding));
+            _functions.Add(name, new Function(binding.Arity, frame => Finite(binding.Callback(frame.Locals))));
+        }
+
+        private static bool Reserved(string name) => name is "for" or "break" or "continue" or "let" or "fn" or "input" or "return" or "if" or "else" or "repeat" or "while" or "const"
+                or "true" or "false" || Arity(name) >= 0;
+
         private string NewName()
         {
             string name = Name();
-            if (name is "let" or "fn" or "input" or "return" or "if" or "else" or "repeat" or "while" or "const"
-                or "true" or "false" || Arity(name) >= 0 ||
+            if (Reserved(name) ||
                 name == _functionName || _parameters.ContainsKey(name) ||
                 _functions.ContainsKey(name) || _globals.ContainsKey(name))
                 throw Error($"Reserved or duplicate name '{name}'.");
@@ -188,7 +216,7 @@ public sealed class BrutalScript
                         _functionName = null;
                         _functionBase = 0;
                         _functions.Add(name, new Function(_parameters.Count, frame =>
-                            body(frame) ?? throw new InvalidOperationException("Missing function return.")));
+                            body(frame) is { Flow: Flow.Return } result ? result.Value : throw new InvalidOperationException("Missing function return.")));
                         _parameters.Clear();
                         continue;
                     }
@@ -229,8 +257,8 @@ public sealed class BrutalScript
             return frame =>
             {
                 foreach (var statement in statements)
-                    if (statement(frame) is double result) return result;
-                return null;
+                    if (statement(frame) is { Flow: not Flow.Next } result) return result;
+                return default;
             };
         }
 
@@ -240,22 +268,30 @@ public sealed class BrutalScript
             {
                 var result = Conditional();
                 Require(';');
-                return frame => result(frame);
+                return frame => new Outcome(Flow.Return, result(frame));
             }
+            if (keyword is "break" or "continue")
+            {
+                if (_loopDepth == 0) throw Error($"'{keyword}' requires an enclosing loop.");
+                Require(';');
+                var control = new Outcome(keyword == "break" ? Flow.Break : Flow.Continue);
+                return _ => control;
+            }
+            if (keyword == "for") return ForLoop();
             if (keyword is "input" or "fn") throw Error("Inputs and functions must be declared at top level.");
             if (keyword is "if" or "repeat" or "while")
             {
                 Require('(');
                 var test = Conditional();
                 Require(')');
-                var body = Block();
+                var body = keyword == "if" ? Block() : LoopBody();
                 if (keyword == "if")
                 {
                     Statement? other = null;
                     int start = _pos;
                     if (Peek() == 'e' && Name() == "else") other = Block();
                     else _pos = start;
-                    return frame => test(frame) != 0 ? body(frame) : other?.Invoke(frame);
+                    return frame => test(frame) != 0 ? body(frame) : other?.Invoke(frame) ?? default;
                 }
                 bool repeat = keyword == "repeat";
                 return frame =>
@@ -266,9 +302,11 @@ public sealed class BrutalScript
                     for (int i = 0; repeat ? i < count : test(frame) != 0; i++)
                     {
                         if (--frame.Calls[1] < 0) throw new InvalidOperationException("Loop iteration limit exceeded.");
-                        if (body(frame) is double value) return value;
+                        var outcome = body(frame);
+                        if (outcome.Flow == Flow.Break) break;
+                        if (outcome.Flow == Flow.Return) return outcome;
                     }
-                    return null;
+                    return default;
                 };
             }
 
@@ -303,7 +341,7 @@ public sealed class BrutalScript
                 {
                     for (int i = 0; i < elements.Count; i++)
                         frame.Globals[startSlot + i] = elements[i](frame);
-                    return null;
+                    return default;
                 };
             }
             var value = Conditional();
@@ -321,7 +359,59 @@ public sealed class BrutalScript
                 double right = value(frame);
                 ref double left = ref frame.Globals[destination];
                 left = op == '=' ? right : Arithmetic(left, op, right);
-                return null;
+                return default;
+            };
+        }
+
+        private Statement LoopBody()
+        {
+            _loopDepth++;
+            var body = Block();
+            _loopDepth--;
+            return body;
+        }
+
+        private Statement ForLoop()
+        {
+            Require('(');
+            string counter = NewName();
+            if (Name() != "in" || Name() != "range") throw Error("Expected 'in range'.");
+            Require('(');
+            var start = Conditional();
+            Require(',');
+            var end = Conditional();
+            Expression? step = Take(',') ? Conditional() : null;
+            Require(')');
+            Require(')');
+            int slot = _nextSlot++;
+            _globals.Add(counter, slot);
+            _constants.Add(counter);
+            var body = LoopBody();
+            _globals.Remove(counter);
+            _constants.Remove(counter);
+
+            static int Integer(double number)
+            {
+                if (number < int.MinValue || number > int.MaxValue || number != Math.Truncate(number))
+                    throw new ArgumentOutOfRangeException(nameof(number), "Range requires 32-bit integers.");
+                return (int)number;
+            }
+
+            return frame =>
+            {
+                long i = Integer(start(frame));
+                int stop = Integer(end(frame));
+                int stride = step is null ? 1 : Integer(step(frame));
+                if (stride == 0) throw new ArgumentOutOfRangeException(nameof(stride), "Range step cannot be zero.");
+                for (; stride > 0 ? i < stop : i > stop; i += stride)
+                {
+                    if (--frame.Calls[1] < 0) throw new InvalidOperationException("Loop iteration limit exceeded.");
+                    frame.Globals[slot] = i;
+                    var outcome = body(frame);
+                    if (outcome.Flow == Flow.Break) break;
+                    if (outcome.Flow == Flow.Return) return outcome;
+                }
+                return default;
             };
         }
 
@@ -462,7 +552,13 @@ public sealed class BrutalScript
             {
                 int start = _pos;
                 while (_pos < source.Length && (char.IsAsciiDigit(source[_pos]) || source[_pos] == '.')) _pos++;
-                if (!double.TryParse(source.AsSpan(start, _pos - start), NumberStyles.AllowDecimalPoint,
+                if (_pos < source.Length && source[_pos] is 'e' or 'E')
+                {
+                    _pos++;
+                    if (_pos < source.Length && source[_pos] is '+' or '-') _pos++;
+                    while (_pos < source.Length && char.IsAsciiDigit(source[_pos])) _pos++;
+                }
+                if (!double.TryParse(source.AsSpan(start, _pos - start), NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
                     CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number))
                     throw Error("Invalid number.");
                 return _ => number;

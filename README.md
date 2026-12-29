@@ -162,6 +162,23 @@ return duration > 0 ? sample(tick / duration) : 0;
 
 This version uses linear segments. The bundled script eases into and out of each waypoint. Pass either file to `--route` with the same input names.
 
+### Iterate over a range
+
+A range evaluates its start, stop and optional step once. The stop is exclusive. The example below adds **6** from the first two positive samples. It skips the negative reading and stops at the zero sentinel.
+
+```text
+const readings = [2, -1, 4, 0, 9];
+let sum = 0;
+for (i in range(0, len(readings))) {
+    if (readings[i] < 0) { continue; }
+    if (readings[i] == 0) { break; }
+    sum += readings[i];
+}
+return sum;
+```
+
+Use `range(5, 0, -2)` to visit 5, 3 and 1. The counter is read-only inside the loop and goes out of scope at the closing brace. Bounds and step must be signed 32-bit integers. The default step is 1. Zero is invalid. A step pointing away from the stop produces zero iterations.
+
 ### Language reference
 
 | Syntax | Behavior |
@@ -173,6 +190,9 @@ This version uses linear segments. The bundled script eases into and out of each
 | `x += 1;` | Updates a variable with `+=`, `-=`, `*=`, `/=` or `%=` |
 | `if (condition) { … } else { … }` | Runs one block. The else block is optional. |
 | `repeat (count) { … }` | Evaluates the count once. Requires a nonnegative integer. |
+| `for (i in range(0, n)) { … }` | Iterates from zero to n minus one |
+| `break;` and `continue;` | Leave the nearest loop or skip to its next iteration |
+| `1.25e-3` | Scientific notation with an optional signed exponent |
 | `while (condition) { … }` | Tests before each iteration |
 | `return value;` | Exits the program immediately, including from nested loops |
 | `true`, `false`, `!x` | Numeric booleans and logical negation |
@@ -197,11 +217,11 @@ This version uses linear segments. The bundled script eases into and out of each
 
 Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. End declarations, assignments and returns with semicolons. Control blocks use braces without a trailing semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Logical AND binds more tightly than OR. Both follow comparisons. Conditional expressions have the lowest precedence and associate right to left. Zero is false. Logical operators return 0 or 1.
 
-Declare names before use. Inputs and functions belong at the top level. Block variables are local to their braces and initialize on every entry. Active names cannot be shadowed. Keep a final top-level return even when a block returns early. Older scripts that used `const`, `true`, `false`, `if`, `else`, `repeat` or `while` as names must rename them.
+Declare names before use. Inputs and functions belong at the top level. Block variables are local to their braces and initialize on every entry. Active names cannot be shadowed. Keep a final top-level return even when a block returns early. Older scripts that used `const`, `true`, `false`, `if`, `else`, `repeat`, `while`, `for`, `break` or `continue` as names must rename them.
 
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
-Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
 ## Embed a script
 
@@ -242,6 +262,46 @@ double height = route.RunNamed(new Dictionary<string, double>
 });
 Console.WriteLine(height); // 5
 ```
+
+### Register a C# function
+
+Supply a name, argument count and synchronous callback when parsing the script. Only registered functions are visible to that program. An unknown function or incorrect argument count fails during parsing.
+
+```csharp
+using OpenBrutal.Scripting;
+
+var pixels = new HostFunction("pixels", 1, args => args[0] * 32);
+var sizeRule = BrutalScript.Parse("input meters; return pixels(meters);", pixels);
+Console.WriteLine(sizeRule.Run(2.5)); // 80
+```
+
+The host owns the callback and anything it captures. Keep callbacks bounded, validate application-specific inputs and return a finite number. See the [runtime contract](docs/runtime.md#host-functions) for lifetime and concurrency requirements.
+
+## Render scalable type
+
+The [lettering program](samples/scripts/lettering.obr) calls `advance(i)` to read the width of each letter. It uses a range loop to calculate the starting position for each glyph. The [Playground](samples/OpenBrutal.Playground/TypeDemo.cs) draws the result into a standalone PNG. The numbers below the baseline show horizontal advances in pixels.
+
+You can validate the script on any platform without loading a native library. `advance/1` declares one argument for the syntax check.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
+```
+
+Rendering requires a trusted FreeType 2 installation and a local scalable font. Neither is bundled. The following Windows x64 example uses an existing MSYS2 UCRT64 installation. Adjust the paths to match your system.
+
+```powershell
+$env:OPENBRUTAL_FREETYPE = 'C:\msys64\ucrt64\bin\libfreetype-6.dll'
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --type samples/scripts/lettering.obr C:\Windows\Fonts\arialbd.ttf specimen.png
+```
+
+On Linux x64 with `libfreetype.so.6` and DejaVu Sans installed, run the following command.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --type samples/scripts/lettering.obr /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf specimen.png
+```
+
+Choose a new output filename on each run. FreeType is optional for all other samples. See [native text setup and validation](tools/freetype/README.md).
 
 ## Inspect and play a WAV file
 
@@ -287,7 +347,8 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Module | Implementation |
 |---|---|
 | Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, JSON translations and JSON Lines logging |
-| Scripting | Arrays, block functions, named inputs, constants, loops, logical operators and early returns |
+| Scripting | Arrays, block functions, named inputs, host callbacks, constants, range loops, short-circuit logic and early returns |
+| Text | Optional FreeType 2 glyph rasterization, measurement and clipped RGBA compositing |
 | Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
 | Audio | PCM WAV decoding, mixing, pan, gain, looping, WAV export and optional Windows playback |
 | Networking | Ordered TCP snapshots, framed streams and latest-tick UDP reception |

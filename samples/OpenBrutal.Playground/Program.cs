@@ -9,6 +9,23 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--type", ..])
+{
+    if (args.Length != 4)
+    {
+        Console.Error.WriteLine("Usage: --type lettering.obr font.ttf new-image.png");
+        return 2;
+    }
+    try { TypeDemo.Run(args[1], args[2], args[3]); return 0; }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException
+        or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidDataException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--route", ..])
 {
     if (args.Length is not (3 or 4))
@@ -110,19 +127,28 @@ if (args is ["--impact", ..])
 
 if (args is ["--script" or "--check", ..])
 {
-    if (args.Length < 2 || (args[0] == "--check" && args.Length != 2))
+    if (args.Length < 2)
     {
-        Console.Error.WriteLine("Usage: --script file.obr [number ...] or --check file.obr");
+        Console.Error.WriteLine("Usage: --script file.obr [number ...] or --check file.obr [name/arity ...]");
         return 2;
     }
     try
     {
-        var script = BrutalScript.Parse(File.ReadAllText(args[1]));
+        var source = File.ReadAllText(args[1]);
         if (args[0] == "--check")
         {
-            Console.WriteLine($"Valid script. Inputs ({script.InputNames.Count}): {string.Join(", ", script.InputNames)}");
+            var signatures = args.Skip(2).Select(signature =>
+            {
+                var parts = signature.Split('/');
+                if (parts.Length != 2 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int count))
+                    throw new FormatException("Expected host signature name/arity.");
+                return new HostFunction(parts[0], count, _ => throw new InvalidOperationException("Validation only."));
+            }).ToArray();
+            var parsed = BrutalScript.Parse(source, signatures);
+            Console.WriteLine($"Valid script. Inputs ({parsed.InputNames.Count}): {string.Join(", ", parsed.InputNames)}");
             return 0;
         }
+        var script = BrutalScript.Parse(source);
         var inputs = args.Skip(2).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture));
         Console.WriteLine(script.Run(inputs.ToArray()).ToString("R", CultureInfo.InvariantCulture));
         return 0;

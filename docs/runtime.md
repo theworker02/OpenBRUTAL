@@ -86,6 +86,18 @@ Array lengths are fixed by nonempty literal initializers. Array elements occupy 
 
 Functions bind only to earlier declarations, so there are no call cycles. Each block function owns a separate range of slots per run. The same function can appear in its own call arguments because the arguments finish before the outer call starts. Local declarations reinitialize on entry. Both function styles share the run's loop and call budgets.
 
+## Host functions
+
+`BrutalScript.Parse(source, bindings)` fixes the available callbacks when parsing. Each `HostFunction` names one function with 0–64 numeric arguments. Names use the same identifier rules as scripts. Duplicate names, keywords, built-ins and `len` are rejected. Arguments are evaluated in order. A short-circuited expression never invokes the callback. The callback sees a borrowed `ReadOnlySpan<double>` valid only for its synchronous invocation. The parser retains the callback delegate for the program lifetime.
+
+The host must keep captured resources valid and synchronize any mutable state when running a parsed program concurrently. Exceptions propagate to the caller. Non-finite callback results raise `ArithmeticException`. The script call budget counts each invocation but cannot limit callback work or prevent a callback from starting a separate run. Keep callbacks small and avoid reentry. Expose only capabilities the script should exercise.
+
+`--check file.obr name/arity` installs a validation-only signature. Supply multiple signatures as separate arguments. This checks names and argument counts without calling the host. `--script` has no custom bindings. Use the embedding API or the specific sample host to execute a script that needs them.
+
+## Scalable glyphs
+
+`FreeType.Rasterize` takes a trusted library path, font bytes, requested characters and pixel size. It returns an immutable `GlyphSet`. Call `Measure` for total horizontal advance and `Draw` for a clipped line at a given baseline. Both use Unicode scalar values. Missing requested characters in the font use the face's default glyph. Passing a character omitted from the set throws before drawing. Glyphs blend over straight-alpha RGBA8 using a packed `0xRRGGBBAA` foreground. Use a separate destination buffer for each concurrent draw. See [ABI and lifecycle details](../tools/freetype/README.md).
+
 ## Snapshots
 
 ### Ordered streams
