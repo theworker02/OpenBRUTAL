@@ -38,11 +38,18 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Generalized SoA archetype storage, component migration and scoped typed queries, randomized model test.
 - [x] Strict 3D screenshot artifact and validation-layer CI configuration.
 
+## Development branch
+- [x] Numeric scripting library, command-line runner and examples for health and camera distance.
+- [x] Strict UTF-8 native strings, culture-aware messages and filtered log events.
+- [x] COL-01 collision churn and allocation-failure recovery during compaction and growth.
+- [ ] Add comparisons and lazy conditional expressions. Test that an unused branch cannot trigger arithmetic errors.
+- [ ] Benchmark repeated script evaluation and document allocations per run.
+
 ## Next — hardening and ABI expansion
 - [ ] **MEM-01**: guarded allocation diagnostics, allocation counters, sanitizer/Valgrind experiments and lifetime misuse analysis. Accept: reproducible leak checks and documented overhead.
 - [ ] **MEM-02**: compare slab and free-list strategies under fragmentation; deterministic workload and peak resident bytes.
 - [ ] **ABI-01 follow-up**: maintain compiled Windows/Linux x64 fixtures; verify ARM64 and extend the registry allowlist as new features require.
-- [ ] **COL-01**: hash-map adversarial and allocation-failure testing, alternate probing strategy comparison.
+- [ ] **COL-01**: compare alternate probing strategies under identical collision workloads.
 - [ ] Scheduler follow-up: allocation overhead, persistent worker pool, bounded queue/backpressure and work-stealing experiments.
 - [ ] **TEST-01**: formal ABI and memory tests for ARM64, CI test output and fuzzing.
 
@@ -59,7 +66,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
-- [ ] Networking transport and replication, scripting, audio, diagnostics, plugin lifecycle.
+- [ ] Networking transport and replication, script integration with ECS, audio, diagnostics, plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.

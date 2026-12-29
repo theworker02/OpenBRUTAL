@@ -1,16 +1,147 @@
+![OpenBRUTAL](docs/brand/banner.png)
+
 # OpenBRUTAL
 
-**An independent, research-driven C# foundation for games and custom engines.**
+**Build a C# game loop, tune its rules in a script, and render a scene with Vulkan.**
 
-OpenBRUTAL explores low-level native interoperability, explicit memory ownership, data-oriented computation and modular engine services. It is inspired by [Ahwoo's BRUTAL framework](https://github.com/ahwootech/BRUTAL), but is not a fork, an official project, or a drop-in replacement. This repository contains original implementations; no upstream BRUTAL source, assets, or packages are included.
+[Get started](#get-started) · [Write a script](#write-a-script) · [Embed in C#](#embed-a-script) · [Render a scene](#render-a-textured-3d-scene) · [Troubleshooting](#troubleshooting) · [Roadmap](ROADMAP.md)
 
-> **Status: experimental alpha (0.1.0-alpha.4).** Public APIs may change. Native memory APIs require careful lifetime management. Do not use this build in production without auditing it.
+OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine development. You choose which parts to use. A game can load damage formulas from text files without initializing a graphics driver. A renderer can submit textured meshes without adopting the entity system or scheduler.
+
+The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
+
+> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. This development branch adds scripting and Core utilities. APIs may change. Review native memory ownership and driver requirements before deploying.
+
+## Get started
+
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and extract the source archive. Open a terminal in the directory containing `OpenBrutal.sln`. The managed projects have no external NuGet package dependencies. The first example requires only the SDK and source.
+
+```sh
+dotnet --version
+dotnet build OpenBrutal.sln -c Release
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25
+```
+
+You should see **70**. The player starts with 100 health and takes 40 damage. Armor absorbs a quarter of the hit, leaving 30 damage. Change the last argument to `0.5` and the result becomes **80**. You can edit the script and repeat the command without rebuilding C#.
+
+For an overview of the other systems, run the Playground without arguments. It simulates entities, prints a render plan and probes local Vulkan support.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
+dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
+```
+
+The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Write a script
+
+Open [health.obr](samples/scripts/health.obr) or save the following as `health.obr`.
+
+```text
+# Current health, incoming damage and fractional armor resistance
+input health;
+input damage;
+input armor;
+fn absorbed(hit, resistance) = hit * clamp(resistance, 0, 1);
+let taken = damage - absorbed(damage, armor);
+health = max(0, health - max(0, taken));
+return health;
+```
+
+1. Declare each `input` in command-line order. The host supplies finite numbers.
+2. Define a function with `fn`. Each call binds its own parameter values. Functions can read previously declared globals and call earlier functions.
+3. Create variables with `let`. Assign a new value with `=`. Changes last for one run.
+4. End the program with `return` and a numeric expression. The Playground prints that value to standard output.
+
+Try a second example with [camera.obr](samples/scripts/camera.obr). It eases a camera from 4 to 12 units over two seconds.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/camera.obr 1 2
+```
+
+At one second the camera is **8** units away. Try elapsed times of `0` and `2` for the endpoints. Use a positive duration.
+
+### Language reference
+
+| Syntax | Behavior |
+|---|---|
+| `# comment` | Ignores the rest of the line |
+| `let speed = 2.5;` | Declares a mutable double-precision number |
+| `speed = speed + 1;` | Updates a declared variable |
+| `fn square(x) = x * x;` | Defines a single-expression function |
+| `+ -` | Unary signs, addition and subtraction |
+| `* / %` | Multiplication, division and remainder, evaluated before addition |
+| `(expression)` | Overrides precedence |
+| `abs(x)`, `sqrt(x)` | Magnitude and square root |
+| `sin(x)`, `cos(x)` | Trigonometric functions in radians |
+| `min(a,b)`, `max(a,b)` | Smaller or larger value |
+| `clamp(x,lo,hi)` | Inclusive bounds with `lo <= hi` |
+| `lerp(a,b,t)` | Linear interpolation using `a + (b - a) * t`. Allows extrapolation. |
+
+Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. Terminate statements with a semicolon. Operators of equal binary precedence associate left to right. Parameters cannot shadow existing globals. Declare names before use.
+
+This first language version supports numeric expressions only. It has no strings, loops, branches, recursion, file operations or native calls. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, runtime depth to 96 and calls to 10,000 per run including built-ins. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+
+## Embed a script
+
+From an existing .NET 10 application, add a project reference. Adjust the relative path to point to your checkout.
+
+```sh
+dotnet add reference ../OpenBRUTAL/src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj
+```
+
+Parse once when loading a level. Reuse the program for multiple entities. Each invocation gets fresh variables and allocates managed state, so measure before using it inside a tight simulation loop.
+
+```csharp
+using OpenBrutal.Scripting;
+
+var program = BrutalScript.Parse("""
+    input baseSpeed;
+    input stamina;
+    fn multiplier(s) = lerp(0.5, 1, clamp(s, 0, 1));
+    return baseSpeed * multiplier(stamina);
+    """);
+
+Console.WriteLine(program.Run(12, 1));   // 12
+Console.WriteLine(program.Run(12, 0.5)); // 9
+```
+
+For file-based rules, pass `File.ReadAllText(path)` to `Parse`. Validate a replacement program before swapping it into a running game. Syntax errors throw `FormatException` with a line and column. Invalid inputs throw `ArgumentException`. Non-finite arithmetic throws `ArithmeticException`. Execution limits throw `InvalidOperationException`.
+
+## Localize messages and capture events
+
+Reference `src/OpenBrutal.Core` for these APIs. The catalog searches the requested culture, its parents, then the invariant entry (`""`). It formats numbers using the requested culture. Use a stable key for each message.
+
+```csharp
+using System.Globalization;
+using OpenBrutal.Core;
+
+var messages = new MessageCatalog([
+    new("", "score", "Score {0:F1}"),
+    new("fr", "score", "Points {0:F1}")
+]);
+var log = new EventLog(e => Console.WriteLine($"[{e.Level}] {e.Category} / {e.Message}"));
+var text = messages.Format(CultureInfo.GetCultureInfo("fr-CA"), "score", 12.5);
+log.Write(LogLevel.Information, "match", text);
+// [Information] match / Points 12,5
+```
+
+The sink runs synchronously on the calling thread. Synchronize shared sinks and handle sink failures in the host. `Utf8Z` provides strict UTF-8 conversion when passing text to native APIs. The caller owns the buffer.
+
+```csharp
+using OpenBrutal.Core;
+
+Span<byte> label = stackalloc byte[64];
+int bytes = Utf8Z.Write("Player 1", label); // Includes the trailing zero
+Console.WriteLine(Utf8Z.Read(label[..bytes]));
+```
 
 ## What works now
 
 | Module | Implementation |
 |---|---|
-| Core | Checked alignment, bounded fixed-step timekeeping |
+| Core | Checked alignment, bounded fixed-step timekeeping, UTF-8, localization and event logging |
+| Scripting | Numeric programs with host inputs, mutable variables and user-defined functions |
 | Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool, opt-in guarded allocations and live/peak/reserved-byte accounting |
 | Collections | Growable unmanaged vector, fixed-capacity FIFO ring queue, open-addressed hash map |
 | Interop | Dynamic native library loading, symbol resolution and scoped native calls |
@@ -22,9 +153,9 @@ OpenBRUTAL explores low-level native interoperability, explicit memory ownership
 
 The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.
 
-## Quick start
+## Run the engine examples
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+Run these commands from the repository root.
 
 ```sh
 dotnet build OpenBrutal.sln -c Release
@@ -37,7 +168,7 @@ dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1
 
 The solution contains no external NuGet package references. The test runner is a dependency-free executable (not `dotnet test`); it returns nonzero for failures. Vulkan integration is optional by default, and a missing loader/device is reported rather than treated as successful rendering. Set `OPENBRUTAL_REQUIRE_VULKAN=1` to require successful native transfer and graphics readback on a configured Vulkan driver.
 
-### Render a triangle
+## Render a triangle
 
 ```sh
 # Headless render and write a verified PPM screenshot
@@ -49,7 +180,7 @@ dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --pr
 
 The desktop demo polls the window, recreates the scoped renderer after resize and exits on Escape or close. On Linux install `libglfw3` and a Vulkan ICD; on Windows provide a trusted `glfw3.dll` available to the process. GLFW and driver binaries are not bundled. Set `OPENBRUTAL_REQUIRE_WSI=1` to require the opt-in native window test on a desktop or Xvfb. For strict validation, see [Vulkan rendering specification](docs/specifications/vulkan-rendering.md).
 
-### Render a textured 3D scene
+## Render a textured 3D scene
 
 ```sh
 # Render rotating textured cubes and a ground plane; write a verified image
@@ -86,7 +217,7 @@ using (renderer)
 
 For asynchronous offscreen rendering, submit up to the configured frame-slot count and collect their tickets. Desktop rendering retains the device when rebuilding a resized swapchain. See the [persistent renderer contract](docs/specifications/persistent-renderer.md) for supported features, synchronization and limitations.
 
-### Explicit lifetimes
+## Explicit lifetimes
 
 ```csharp
 using OpenBrutal.Memory;
@@ -109,6 +240,30 @@ await graph.RunAsync(maxConcurrency: 4);
 ```
 
 Never retain an arena or buffer span beyond its owner's lifetime, reset or growth; do not share mutation across threads without synchronization. See [memory contract](docs/specifications/memory.md).
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| SDK resolution failed | Run `dotnet --list-sdks` and compare with [global.json](global.json). Install the SDK, including the build tools. |
+| A sample cannot start with `--no-build` | Build the solution in Release from the same checkout. For build-server issues try `dotnet build OpenBrutal.sln -c Release -m:1 -p:UseSharedCompilation=false`. |
+| Script reports an unexpected name | Check declaration order, spelling, the terminating semicolon and the line and column in the error. |
+| Script reports missing inputs | Supply exactly one number for each `input`, in order. Use a period for decimals. |
+| Script exits with an error | Exit 2 means the script path is missing. Exit 1 indicates a file, parse, input or evaluation error. Read standard error. |
+| Vulkan reports unavailable | Verify the loader and driver. Use `--script` for a CPU-only workflow. Desktop mode additionally needs GLFW and a display. |
+| No image viewer opens the screenshot | The renderer writes binary PPM. Choose a viewer that supports Netpbm images. |
+
+## Repository guide
+
+| Path | Contents |
+|---|---|
+| [src](src) | Independently referenceable library projects |
+| [samples](samples) | Playground command line and runnable script examples |
+| [tests](tests/OpenBrutal.Tests) | Executable correctness tests, randomized models and optional native checks |
+| [benchmarks](benchmarks) | Workloads for local performance comparisons |
+| [docs](docs) | Contracts, research notes and validation records |
+| [tools/vulkan](tools/vulkan) | Registry generation and ABI verification tools |
+| [docs/brand](docs/brand) | Banner and scalable project mark |
 
 ## Development
 

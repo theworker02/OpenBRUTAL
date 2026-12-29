@@ -23,6 +23,12 @@ flowchart TB
   Game --> Collections
 ```
 
+## Scripting and host services
+
+OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. The host supplies numeric inputs and receives a single number. Scripts have no direct access to engine state. The Playground handles file loading and diagnostics.
+
+Core provides immutable message catalogs, synchronous event sinks and strict conversion of caller-owned UTF-8 buffers. Hosts choose the culture, logging destination and synchronization policy.
+
 ## Ownership and thread model
 
 The native buffer is a disposable owner. Spans are scoped borrows without runtime lifetime enforcement. Arena allocation is linear time in cleared bytes, amortized constant time in metadata. Pool handles carry an owner, a slot, and a generation; a generation is retired rather than wrapped. The arena, pool, vector, ring queue and ECS are single-threaded unless the caller supplies synchronization. Opt-in GuardedNativeBuffer provides canary checks and an allocation ledger without changing baseline allocator performance. Job graph execution is bounded and thread-safe only if job bodies follow their own data-access contracts. The scheduler queues ready jobs as their prerequisite counters reach zero, with a bounded worker count. It keeps the original wave executor as a baseline; it does not implement work stealing.

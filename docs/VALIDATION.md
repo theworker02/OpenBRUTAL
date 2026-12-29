@@ -74,3 +74,9 @@ The software driver and native C fixtures do not establish performance or compat
 ### Attachment-reuse synchronization follow-up
 
 The first hosted alpha.4 strict run completed all 78 functional cases but the runner's validation layer reported a write-after-read hazard when a frame slot reused its color image after a presentation blit. The incoming external subpass dependency now explicitly orders previous transfer reads and attachment writes before the next attachment layout transitions. The outgoing dependency still orders rendering before blit/readback. The full strict local suite passed again (78/78, no validation errors, screenshot and benchmark smoke); hosted confirmation is tracked in the follow-up CI run.
+
+## Windows development branch checks
+
+.NET SDK 10.0.400 on Windows, AMD Radeon RX 7800 XT. Release build with one MSBuild node and shared compilation disabled produced zero warnings and errors. The runner reported 87/87 with OPENBRUTAL_REQUIRE_VULKAN=1. The run exercised GPU transfer, triangle readback and 17 persistent offscreen frames. Desktop WSI was disabled and no Windows C layout fixture was supplied.
+
+The health and camera CLI samples returned 70 and 8 respectively with the README inputs. All C# examples in the README compiled and ran together in a temporary .NET 10 console project.
