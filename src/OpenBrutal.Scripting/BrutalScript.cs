@@ -17,6 +17,7 @@ public sealed class BrutalScript
     }
     private readonly List<Statement> _statements = [];
     private readonly List<string> _names = [];
+    private readonly Dictionary<string, int> _inputOrder = new(StringComparer.Ordinal);
     public IReadOnlyList<string> InputNames { get; }
     private readonly List<int> _inputs = [];
     private int _slotCount;
@@ -34,6 +35,27 @@ public sealed class BrutalScript
     public double Run(params double[] inputs)
     {
         ArgumentNullException.ThrowIfNull(inputs);
+        return Evaluate(inputs);
+    }
+
+    /// <summary>Bind every declared input once using exact, case-sensitive names.</summary>
+    public double RunNamed(IReadOnlyDictionary<string, double> inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        if (inputs.Count != _names.Count) throw new ArgumentException("Expected exactly the declared inputs.", nameof(inputs));
+        Span<double> ordered = inputs.Count <= 64 ? stackalloc double[inputs.Count] : new double[inputs.Count];
+        ordered.Fill(double.NaN);
+        foreach (var (name, value) in inputs)
+        {
+            if (!_inputOrder.TryGetValue(name, out int index))
+                throw new ArgumentException($"Unknown input '{name}'.", nameof(inputs));
+            ordered[index] = value;
+        }
+        return Evaluate(ordered);
+    }
+
+    private double Evaluate(ReadOnlySpan<double> inputs)
+    {
         if (inputs.Length != _inputs.Count)
             throw new ArgumentException($"Expected {_inputs.Count} finite input values.", nameof(inputs));
         // Names resolve at parse time. Every slot is assigned before any expression can read it.
@@ -57,6 +79,9 @@ public sealed class BrutalScript
         private readonly Dictionary<string, Function> _functions = new();
         private readonly Dictionary<string, int> _parameters = [];
         private readonly HashSet<string> _constants = [];
+        private readonly Dictionary<string, int> _lengths = [];
+        private int _functionBase;
+        private string? _functionName;
         private int _nextSlot;
         private int _blockDepth;
         private int _pos;
@@ -112,6 +137,7 @@ public sealed class BrutalScript
             string name = Name();
             if (name is "let" or "fn" or "input" or "return" or "if" or "else" or "repeat" or "while" or "const"
                 or "true" or "false" || Arity(name) >= 0 ||
+                name == _functionName || _parameters.ContainsKey(name) ||
                 _functions.ContainsKey(name) || _globals.ContainsKey(name))
                 throw Error($"Reserved or duplicate name '{name}'.");
             return name;
@@ -136,6 +162,7 @@ public sealed class BrutalScript
                 {
                     string name = NewName();
                     program._inputs.Add(_nextSlot);
+                    program._inputOrder.Add(name, program._names.Count);
                     program._names.Add(name);
                     _globals.Add(name, _nextSlot++);
                 }
@@ -152,6 +179,19 @@ public sealed class BrutalScript
                         } while (Take(','));
                         Require(')');
                     }
+                    if (Peek() == '{')
+                    {
+                        // No recursion or forward calls. Each function owns disjoint slots per run.
+                        _functionBase = _nextSlot;
+                        _functionName = name;
+                        var body = Block(requireReturn: true);
+                        _functionName = null;
+                        _functionBase = 0;
+                        _functions.Add(name, new Function(_parameters.Count, frame =>
+                            body(frame) ?? throw new InvalidOperationException("Missing function return.")));
+                        _parameters.Clear();
+                        continue;
+                    }
                     Require('=');
                     _functions.Add(name, new Function(_parameters.Count, Conditional()));
                     _parameters.Clear();
@@ -165,21 +205,25 @@ public sealed class BrutalScript
             }
         }
 
-        private Statement Block()
+        private Statement Block(bool requireReturn = false)
         {
             if (++_blockDepth > 32) throw Error("Block nesting limit exceeded.");
             Require('{');
             var statements = new List<Statement>();
             var declared = new List<string>();
+            string? last = null;
             while (!Take('}'))
             {
                 if (Peek() == '\0') throw Error("Expected '}'.");
-                statements.Add(ParseStatement(Name(), declared));
+                last = Name();
+                statements.Add(ParseStatement(last, declared));
             }
+            if (requireReturn && last != "return") throw Error("Function block must end with return.");
             foreach (string name in declared)
             {
                 _globals.Remove(name);
                 _constants.Remove(name);
+                _lengths.Remove(name);
             }
             _blockDepth--;
             return frame =>
@@ -232,6 +276,9 @@ public sealed class BrutalScript
             string name = declaration ? NewName() : keyword;
             if (!declaration && !_globals.ContainsKey(name)) throw Error($"Unknown variable '{name}'.");
             if (_constants.Contains(name)) throw Error($"Cannot assign constant '{name}'.");
+            if (!declaration && _globals[name] < _functionBase)
+                throw Error("Functions cannot change outer variables.");
+            Expression? index = declaration ? null : Index(name);
             char op = '=';
             if (!declaration && Peek() is '+' or '-' or '*' or '/' or '%')
             {
@@ -239,6 +286,26 @@ public sealed class BrutalScript
                 if (_pos >= source.Length || source[_pos] != '=') throw Error("Expected compound assignment.");
             }
             Require('=');
+            if (declaration && Take('['))
+            {
+                var elements = new List<Expression>();
+                if (Peek() == ']') throw Error("Expected a nonempty numeric array.");
+                do { elements.Add(Conditional()); } while (Take(','));
+                Require(']');
+                Require(';');
+                int startSlot = _nextSlot;
+                _nextSlot += elements.Count;
+                _globals.Add(name, startSlot);
+                _lengths.Add(name, elements.Count);
+                declared?.Add(name);
+                if (keyword == "const") _constants.Add(name);
+                return frame =>
+                {
+                    for (int i = 0; i < elements.Count; i++)
+                        frame.Globals[startSlot + i] = elements[i](frame);
+                    return null;
+                };
+            }
             var value = Conditional();
             Require(';');
             if (declaration)
@@ -250,10 +317,30 @@ public sealed class BrutalScript
             int slot = _globals[name];
             return frame =>
             {
+                int destination = index is null ? slot : slot + (int)index(frame);
                 double right = value(frame);
-                ref double left = ref frame.Globals[slot];
+                ref double left = ref frame.Globals[destination];
                 left = op == '=' ? right : Arithmetic(left, op, right);
                 return null;
+            };
+        }
+
+        private Expression? Index(string name)
+        {
+            if (!_lengths.TryGetValue(name, out int length))
+            {
+                if (Peek() == '[') throw Error($"'{name}' is not an array.");
+                return null;
+            }
+            Require('[');
+            var offset = Conditional();
+            Require(']');
+            return frame =>
+            {
+                double i = offset(frame);
+                if (i < 0 || i >= length || Math.Truncate(i) != i)
+                    throw new ArgumentOutOfRangeException(name, i, $"Expected an integer index from 0 through {length-1}.");
+                return i;
             };
         }
 
@@ -381,12 +468,25 @@ public sealed class BrutalScript
                 return _ => number;
             }
             string name = Name();
+            if (name == "len" && Peek() == '(' && !_functions.ContainsKey(name))
+            {
+                Require('(');
+                string array = Name();
+                if (!_lengths.TryGetValue(array, out int length)) throw Error($"Expected array '{array}'.");
+                Require(')');
+                return _ => length;
+            }
             if (!Take('('))
             {
                 if (name == "true") return _ => 1;
                 if (name == "false") return _ => 0;
                 if (_parameters.TryGetValue(name, out int local)) return frame => frame.Locals[local];
-                if (_globals.TryGetValue(name, out int global)) return frame => frame.Globals[global];
+                if (_globals.TryGetValue(name, out int global))
+                {
+                    var index = Index(name);
+                    return index is null ? frame => frame.Globals[global] :
+                        frame => frame.Globals[global + (int)index(frame)];
+                }
                 throw Error($"Unknown variable '{name}'.");
             }
             var args = new List<Expression>();

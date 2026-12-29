@@ -1,0 +1,18 @@
+# Interpolate successive waypoints using a smooth start and stop.
+input tick;
+input duration;
+const heights = [0, 2, 5, 1, 0];
+
+fn sample(progress) {
+    if (progress <= 0) { return heights[0]; }
+    if (progress >= 1) { return heights[len(heights) - 1]; }
+    let scaled = progress * (len(heights) - 1);
+    let index = floor(scaled);
+    let t = scaled - index;
+    let weights = [1, t * t * (3 - 2 * t)];
+    weights[0] -= weights[1];
+    return heights[index] * weights[0] + heights[index + 1] * weights[1];
+}
+
+if (duration <= 0) { return 0; }
+return sample(tick / duration);

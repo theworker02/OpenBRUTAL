@@ -94,3 +94,9 @@ The Windows x64 Release run with OPENBRUTAL_REQUIRE_VULKAN=1 reported 109/109. T
 Windows x64 Release, .NET SDK 10.0.400. The test runner reported 123/123 with OPENBRUTAL_REQUIRE_VULKAN=1. The new checks cover short-circuit evaluation, scoped names, early returns, shared iteration budgets, concurrent script reuse, filtered entity visits, stale command batches, JSON resource parsing, concurrent logging and PCM layouts. Desktop WSI and native Windows ABI checks remained unavailable.
 
 The recovery demo loaded the same rule for en-US and fr-CA. Health changed from 42 to 60 and 85 to 100. Both logs contained three records. The impact WAV decoded to 48,000 stereo frames at 48 kHz. A silent Windows format query indicated support. Audible playback was not exercised.
+
+## Scripted routes and ordered streams
+
+Windows x64, .NET SDK 10.0.400, Release. The test runner reported 135/135 with OPENBRUTAL_REQUIRE_VULKAN=1. Desktop WSI and the Windows native layout fixture were unavailable. New checks cover script array isolation, block functions, named inputs, partial and cancelled reads, malformed frames, PNG round trips, clipped glyphs and peak preservation in dense plots.
+
+The route command sent 121 OBS1 snapshots through a TCP loopback connection. Its 122-line CSV included the header and heights 0, 2, 5, 1 and 0 at ticks 0, 30, 60, 90 and 120. The plotted image is included in the README.

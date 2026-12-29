@@ -34,9 +34,13 @@ The [simulation demo](samples/OpenBrutal.Playground/ImpactDemo.cs) maps contact 
 
 ## Scripting and host services
 
-OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. The host supplies numeric inputs and receives a single number. Scripts have no direct access to engine state. The Playground handles file loading and diagnostics.
+OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts have no direct access to engine state. The Playground handles file loading and diagnostics.
 
 Core provides immutable message catalogs, synchronous event sinks and strict conversion of caller-owned UTF-8 buffers. Hosts choose the culture, logging destination and synchronization policy.
+
+## Snapshot transport and plots
+
+Networking uses the OBS1 pose codec for UDP datagrams and length-prefixed stream frames. The stream wrapper leaves connection ownership to its caller. The route example evaluates a script for each tick, verifies the received positions, then draws the measured heights with the CPU plot and bitmap text routines. The graphics library remains independent of networking and scripting.
 
 ## Ownership and thread model
 

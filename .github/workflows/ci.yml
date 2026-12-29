@@ -68,6 +68,13 @@ jobs:
           grep -F 'Unit 0 recovered from 42 to 60 health.' recovery.jsonl
           grep -F '2 units treated, 1 fully recovered.' recovery.jsonl
           test "$(wc -l < recovery.jsonl)" -eq 3
+      - name: Verify scripted TCP waypoint snapshots
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --route samples/scripts/route.obr route.csv route.png
+          test -s route.png
+          test "$(wc -l < route.csv)" -eq 122
+          grep -F '60,1,6,5,0' route.csv
       - name: Verify rigid-body collision replay
         shell: bash
         run: |

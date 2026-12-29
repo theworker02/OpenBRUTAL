@@ -21,14 +21,14 @@ This inventory follows the broad areas in the [public BRUTAL overview](https://g
 | Math, collections and scheduling | Transforms, spatial tests, native collections and bounded job dispatch | SIMD comparisons and worker reuse |
 | Text, localization and logging | Bounded UTF-8 strings, JSON catalogs, culture fallback and JSON Lines logs | Pluralization and rotating file sinks |
 | Graphics and windows | Selected Vulkan and GLFW operations | Additional bindings, queued input events and multiple windows |
-| UI and monitoring | Software buttons and sliders, frame statistics and ASCII plots | ImGui, ImPlot, docking, remote monitor and RenderDoc integrations |
+| UI and monitoring | Software controls, bitmap labels, frame statistics, RGBA and ASCII plots | ImGui, ImPlot, docking, remote monitor and RenderDoc integrations |
 | Physics | 2D rigid boxes and disks with friction, 3D particles and spheres | 3D rigid bodies, joints, Jolt and Box2D bindings |
 | Audio | PCM WAV import/export, stereo mixing and synchronous Windows output | Streaming devices, compressed codecs, FMOD, OpenAL and SDL mixer |
-| Networking | Trusted-peer UDP snapshots | Reliable transport and RakNet integration |
+| Networking | Trusted-peer UDP snapshots and ordered TCP streams | Session recovery, replication policies and RakNet integration |
 | Graphics toolchain | Vulkan subset and offline shader assets | OpenGL, VMA, ShaderC and Slang integrations |
-| Assets | OBJ, PNG, a GLB primitive subset, vertex compaction and zlib blocks | Full glTF scenes, KTX, GLI, stb, MeshOptimizer and compressed GPU textures |
-| Platform and text | GLFW mouse, keyboard and window operations, UTF-8 builder | SDL family, font rasterization, native file dialogs, NotCurses and analyzers |
-| OpenBRUTAL additions | Scoped numeric scripting, filtered ECS updates, command buffers and render planning | Generalized host bindings and script debugging |
+| Assets | OBJ, PNG decoding and encoding, a GLB primitive subset, vertex compaction and zlib blocks | Full glTF scenes, KTX, GLI, stb, MeshOptimizer and compressed GPU textures |
+| Platform and text | GLFW mouse, keyboard and window operations, UTF-8 builder and a fixed bitmap font | SDL family, scalable font rasterization, native file dialogs, NotCurses and analyzers |
+| OpenBRUTAL additions | Numeric arrays, block functions, named script inputs, filtered ECS updates, command buffers and render planning | Generalized host bindings and script debugging |
 
 Any future compatibility layer must be separate from original modules. Propose a public API behavior spec, identify independent sources, document provenance and license requirements, and write tests using authorized public inputs before a compatibility claim. Do not paste upstream code or treat its custom license as plain MIT. If third-party material is introduced, retain the applicable notices and review redistribution conditions.
 

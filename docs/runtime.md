@@ -80,13 +80,31 @@ Record `Set`, `Remove` and `Destroy` through `world.CreateCommandBuffer()` while
 
 `WindowsAudio.Supports` uses a [format query](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-waveoutopen) without opening the output device. `TryPlay` re-encodes stereo floats to PCM16, keeps the buffer alive throughout the synchronous Windows multimedia call and returns false when the platform or device is unavailable. Use it for short sounds off the simulation thread. It does not change system volume. There is no streaming device backend.
 
+## Arrays and function calls
+
+Array lengths are fixed by nonempty literal initializers. Array elements occupy consecutive numeric slots. Each index is checked before conversion and access. Negative, fractional and out-of-range values throw `ArgumentOutOfRangeException`. An unindexed array cannot be assigned, passed to a function or returned. Initializers execute each time their declaration is reached.
+
+Functions bind only to earlier declarations, so there are no call cycles. Each block function owns a separate range of slots per run. The same function can appear in its own call arguments because the arguments finish before the outer call starts. Local declarations reinitialize on entry. Both function styles share the run's loop and call budgets.
+
 ## Snapshots
+
+### Ordered streams
+
+Use `SnapshotStream` when the receiver needs each record in sequence. The [route demo](../samples/OpenBrutal.Playground/RouteDemo.cs) uses two connected TCP endpoints on loopback. Each frame begins with a four-byte little-endian payload length followed by a standard OBS1 packet. The receiver validates the length before allocating. It accepts split reads, preserves repeated or decreasing ticks and returns null for EOF between frames. The sender flushes each frame.
+
+The caller owns the underlying stream. On a full-duplex connection, one read and one write may overlap. A second concurrent operation in the same direction is rejected. Cancellation before starting leaves the stream usable. Cancellation during I/O, a truncated frame, an invalid payload or a transport error faults the wrapper. Close and replace that connection. Supply deadlines and use trusted peers. The channel has no authentication, automatic reconnect or delivery confirmation after a disconnect.
+
+### Latest-tick UDP
 
 Bind two `SnapshotChannel` instances to loopback port zero. Connect each to the other’s `LocalEndpoint`. Call `Send(tick, poses)` and await `ReceiveAsync(token)` with a deadline. Each receiver tracks one peer. Start a fresh channel when the tick sequence restarts.
 
 The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, retransmission, discovery or session management.
 
 ## Assets and tools
+
+- `TracePlot.Render(samples, title)` plots 2–65,536 finite values sampled at equal intervals. It returns a 1200 × 600 RGBA texture. The horizontal axis shows the zero-based sample index. Dense data preserves the minimum and maximum in each pixel column. Titles accept up to 30 characters.
+- `PixelFont.Draw` writes clipped 5 × 7 bitmap text to a supplied RGBA surface using a packed `0xRRGGBBAA` replacement color. Scale is 1–32. ASCII letters use uppercase glyphs. Digits, spaces and basic punctuation are supported. Unsupported characters display as question marks.
+- `SceneAssetLoader.WritePng` writes top-down RGBA8 pixels with alpha intact, using zlib and bounded IDAT chunks. It leaves the destination stream open.
 
 - `GlbMesh.Read(bytes, meshIndex, primitiveIndex)` extracts one local-space triangle primitive. It follows the [Khronos glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) for the supported subset. Supply a JSON chunk followed by a single embedded binary chunk, float positions and normals, optional float UV0 and optional unsigned 8/16/32-bit indices. Interleaved attributes are supported. Maximum file size is 128 MiB with up to 8 MiB of JSON. Required extensions and sparse accessors are rejected. The loader does not apply scene transforms, materials, skinning or animation.
 - `MeshPacking.Compact` removes unused and duplicate vertices in first-use order. Different normals and texture coordinates preserve seams.

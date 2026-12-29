@@ -121,6 +121,51 @@ public static class SceneAssetLoader
     }
     private static int Paeth(int a,int b,int c)
     {int p=a+b-c,pa=Math.Abs(p-a),pb=Math.Abs(p-b),pc=Math.Abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
+    /// <summary>Encode a top-down RGBA8 texture without changing channels. The caller owns the stream.</summary>
+    public static void WritePng(Stream destination, TextureData texture)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(texture);
+        destination.Write([137,80,78,71,13,10,26,10]);
+        Span<byte> header = stackalloc byte[13];
+        header.Clear();
+        BinaryPrimitives.WriteInt32BigEndian(header, texture.Width);
+        BinaryPrimitives.WriteInt32BigEndian(header[4..], texture.Height);
+        header[8] = 8;
+        header[9] = 6;
+        WriteChunk(destination, "IHDR"u8, header);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            int stride = texture.Width * 4;
+            for (int y = 0; y < texture.Height; y++)
+            {
+                zlib.WriteByte(0);
+                zlib.Write(texture.Rgba.Slice(y * stride, stride));
+            }
+        }
+        var remaining = compressed.GetBuffer().AsSpan(0, (int)compressed.Length);
+        while (!remaining.IsEmpty)
+        {
+            int size = Math.Min(remaining.Length, 65536);
+            WriteChunk(destination, "IDAT"u8, remaining[..size]);
+            remaining = remaining[size..];
+        }
+        WriteChunk(destination, "IEND"u8, []);
+    }
+
+    private static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> content)
+    {
+        Span<byte> word = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(word, content.Length);
+        output.Write(word);
+        output.Write(type);
+        output.Write(content);
+        uint crc = UpdateCrc(UpdateCrc(uint.MaxValue, type), content) ^ uint.MaxValue;
+        BinaryPrimitives.WriteUInt32BigEndian(word, crc);
+        output.Write(word);
+    }
+
     private static readonly uint[] CrcTable=BuildCrc();
     private static uint[] BuildCrc()
     {

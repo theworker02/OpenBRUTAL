@@ -10,7 +10,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. The framework includes a scriptable simulation, audio, UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Get started
 
@@ -130,6 +130,38 @@ The second command prints **60**. The three pulses move health from 42 to 46, th
 
 `--check` parses both branches without evaluating either. Runtime errors such as division by zero still require test inputs. The C# host can inspect `BrutalScript.InputNames` in declaration order.
 
+### Animate a route with arrays and functions
+
+The [route script](samples/scripts/route.obr) stores five heights in an array. A function finds the current segment and blends its endpoints. Run the script once at tick 60, then send all 121 positions over a local TCP connection and plot the received data.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/route.obr 60 120
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --route samples/scripts/route.obr route.csv route.png
+```
+
+The first command prints **5**. The second verifies every tick and position before writing `route.csv` and the optional `route.png`. Choose unused paths. The sample binds only to loopback and requires no GPU.
+
+![Route height plotted from 121 received snapshots, peaking at 5 on tick 60](docs/route.png)
+
+Try a shorter version in a new file. The block function below uses a local variable, an early return and an indexed lookup.
+
+```text
+input tick;
+input duration;
+const heights = [0, 2, 5, 1, 0];
+
+fn sample(t) {
+    if (t >= 1) { return heights[len(heights) - 1]; }
+    let x = max(0, t) * (len(heights) - 1);
+    let i = floor(x);
+    return lerp(heights[i], heights[i + 1], x - i);
+}
+
+return duration > 0 ? sample(tick / duration) : 0;
+```
+
+This version uses linear segments. The bundled script eases into and out of each waypoint. Pass either file to `--route` with the same input names.
+
 ### Language reference
 
 | Syntax | Behavior |
@@ -146,6 +178,10 @@ The second command prints **60**. The three pulses move health from 42 to 46, th
 | `true`, `false`, `!x` | Numeric booleans and logical negation |
 | `a && b`, `a \|\| b` | Short-circuit AND and OR. Only evaluate the right side when needed. |
 | `fn square(x) = x * x;` | Defines a single-expression function |
+| `fn square(x) { let v = x*x; return v; }` | Defines a block function. End it with an unconditional return. |
+| `let weights = [1, 2, 3];` | Declares a nonempty, fixed-size array initialized in order |
+| `weights[0] += 4;` | Updates one element. Indices must be integers in the range zero through length minus one. |
+| `len(weights)` | Returns the number of elements |
 | `+ -` | Unary signs, addition and subtraction |
 | `* / %` | Multiplication, division and remainder, evaluated before addition |
 | `(expression)` | Overrides precedence |
@@ -162,6 +198,8 @@ The second command prints **60**. The three pulses move health from 42 to 46, th
 Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. End declarations, assignments and returns with semicolons. Control blocks use braces without a trailing semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Logical AND binds more tightly than OR. Both follow comparisons. Conditional expressions have the lowest precedence and associate right to left. Zero is false. Logical operators return 0 or 1.
 
 Declare names before use. Inputs and functions belong at the top level. Block variables are local to their braces and initialize on every entry. Active names cannot be shadowed. Keep a final top-level return even when a block returns early. Older scripts that used `const`, `true`, `false`, `if`, `else`, `repeat` or `while` as names must rename them.
+
+Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
@@ -190,6 +228,20 @@ Console.WriteLine(program.Run(12, 0.5)); // 9
 ```
 
 For file-based rules, pass `File.ReadAllText(path)` to `Parse`. Validate a replacement program before swapping it into a running game. Syntax errors throw `FormatException` with a line and column. Invalid inputs throw `ArgumentException`. Non-finite arithmetic throws `ArithmeticException`. Execution limits throw `InvalidOperationException`.
+
+When the caller knows names instead of order, use `RunNamed`. Every declared input must appear exactly once with its original spelling.
+
+```csharp
+using OpenBrutal.Scripting;
+
+var route = BrutalScript.Parse(File.ReadAllText("samples/scripts/route.obr"));
+double height = route.RunNamed(new Dictionary<string, double>
+{
+    ["duration"] = 120,
+    ["tick"] = 60
+});
+Console.WriteLine(height); // 5
+```
 
 ## Inspect and play a WAV file
 
@@ -235,10 +287,10 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Module | Implementation |
 |---|---|
 | Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, JSON translations and JSON Lines logging |
-| Scripting | Numeric functions, constants, scoped blocks, loops, logical operators and early returns |
+| Scripting | Arrays, block functions, named inputs, constants, loops, logical operators and early returns |
 | Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
 | Audio | PCM WAV decoding, mixing, pan, gain, looping, WAV export and optional Windows playback |
-| Networking | Bounded position snapshots and latest-tick UDP reception |
+| Networking | Ordered TCP snapshots, framed streams and latest-tick UDP reception |
 | Diagnostics | Rolling frame statistics and terminal plots |
 | Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool, opt-in guarded allocations and live/peak/reserved-byte accounting |
 | Collections | Growable unmanaged vector, fixed-capacity FIFO ring queue, open-addressed hash map |
@@ -246,7 +298,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Mathematics | SRT transforms, quaternion rotation and axis-aligned bounding boxes/ray tests |
 | Concurrency | Validated dependency DAG, dependency-driven ready queue, bounded workers, failure/cancellation propagation; wave baseline |
 | ECS | Generational entities, sparse sets, fixed SoA chunks, archetype migration, filtered visits and deferred component changes |
-| Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ, PNG and GLB mesh import, mesh compaction, CPU overlay |
+| Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ and GLB mesh import, PNG reading and writing, mesh compaction, CPU overlays, bitmap labels and trace plots |
 | Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 
 The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.

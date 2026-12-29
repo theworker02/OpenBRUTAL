@@ -17,6 +17,153 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("PNG export preserves random RGBA bytes across multiple chunks", Sync(()=>{
+        byte[] pixels = new byte[256*192*4];
+        new Random(1024).NextBytes(pixels);
+        using var output = new MemoryStream();
+        SceneAssetLoader.WritePng(output, new TextureData(256,192,pixels));
+        True(output.Length > 65536);
+        output.Position = 0;
+        var decoded = SceneAssetLoader.ReadPng(output);
+        Eq(256,decoded.Width); Eq(192,decoded.Height);
+        True(decoded.Rgba.SequenceEqual(pixels));
+    })),
+    ("pixel font clips glyphs and preserves neighboring bytes", Sync(()=>{
+        byte[] rgba = new byte[8];
+        PixelFont.Draw(rgba,1,1,-1,0,"a",0xAABBCCDD);
+        True(rgba.AsSpan().SequenceEqual(new byte[]{170,187,204,221,0,0,0,0}));
+        PixelFont.Draw(rgba,1,1,int.MinValue,int.MaxValue,"?",0xFFFFFFFF,32);
+        Eq((byte)170,rgba[0]);
+        Throws<ArgumentException>(()=>PixelFont.Draw(rgba,3,1,0,0,"!",0));
+        Throws<ArgumentOutOfRangeException>(()=>PixelFont.Draw(rgba,1,1,0,0,"A",0,0));
+    })),
+    ("trace plot handles flat data and preserves a single dense peak", Sync(()=>{
+        var flat=TracePlot.Render([1f,1f],"constant");
+        Eq(1200,flat.Width);Eq(600,flat.Height);
+        float[] samples=new float[65536];
+        samples[32768]=1;
+        var plot=TracePlot.Render(samples,"spike");
+        True(plot.Rgba.Slice((160*1200+646)*4,4).SequenceEqual(new byte[]{99,228,210,255}));
+        Throws<ArgumentException>(()=>TracePlot.Render([0,float.NaN],"invalid"));
+        Throws<ArgumentOutOfRangeException>(()=>TracePlot.Render([1],"short"));
+    })),
+    ("snapshot stream rejects overlapping receives and faults on mid-frame cancellation", async ()=>{
+        using var raw=new PausedReadStream();
+        var channel=new SnapshotStream(raw);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var first=channel.ReceiveAsync(cancel.Token).AsTask();
+        await ThrowsAsync<InvalidOperationException>(async()=>await channel.ReceiveAsync(cancel.Token));
+        cancel.Cancel();
+        await ThrowsAsync<OperationCanceledException>(async()=>await first);
+        await ThrowsAsync<InvalidOperationException>(async()=>await channel.ReceiveAsync());
+    }),
+    ("route sample interpolates named inputs in any order", Sync(()=>{
+        var route=BrutalScript.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"route.obr")));
+        var inputs=new Dictionary<string,double>{{"duration",120},{"tick",15}};
+        Eq(1d,route.RunNamed(inputs));
+        Eq(5d,route.Run(60,120));
+        Eq(0d,route.Run(120,120));
+        Eq(0d,route.Run(3,0));
+        Throws<ArgumentException>(()=>route.RunNamed(new Dictionary<string,double>{{"tick",0}}));
+        Throws<ArgumentException>(()=>route.RunNamed(new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase)
+            {{"Tick",0},{"duration",120}}));
+        inputs["tick"]=double.PositiveInfinity;
+        Throws<ArgumentException>(()=>route.RunNamed(inputs));
+    })),
+    ("block functions have independent slots, nested calls and local returns", Sync(()=>{
+        var script=BrutalScript.Parse("""
+            input start;
+            const factors = [1, 2, 3];
+            fn scale(v) {
+                let total = 0;
+                let i = 0;
+                while (i < len(factors)) {
+                    if (v < 0) { return 0; }
+                    total += v * factors[i];
+                    i += 1;
+                }
+                return total;
+            }
+            fn twice(x) { let total = scale(x); return scale(total); }
+            return twice(start) + scale(scale(start));
+            """);
+        Eq(0d,script.Run(-1));
+        Parallel.For(0,100,i=>Eq(72d*i,script.Run(i)));
+    })),
+    ("array slots, compound writes and block reinitialization", Sync(()=>{
+        var script=BrutalScript.Parse("""
+            input x;
+            let a=[x, x+1, 0];
+            let indexes=[1,0];
+            a[indexes[0]]*=2;
+            repeat(3) { let tmp=[1]; tmp[0]+=2; a[2]+=tmp[0]; }
+            return a[0]+a[1]+a[2];
+            """);
+        Eq(17d,script.Run(2));
+        Eq(14d,script.Run(1));
+        Eq(3d,BrutalScript.Parse("let len=3;return len;").Run());
+        Eq(6d,BrutalScript.Parse("fn len(x)=2*x;return len(3);").Run());
+        Eq(69d,BrutalScript.Parse("let a=["+string.Join(",",Enumerable.Range(0,70))+"];return a[69];").Run());
+    })),
+    ("invalid array access cannot read adjacent variables", Sync(()=>{
+        var read=BrutalScript.Parse("input i;let a=[1,2];let after=3;return a[i];");
+        var write=BrutalScript.Parse("input i;let a=[1,2];let after=3;a[i]+=2;return after;");
+        foreach(double i in new double[]{-1,.1,2,double.MaxValue})
+        {
+            Throws<ArgumentOutOfRangeException>(()=>read.Run(i));
+            Throws<ArgumentOutOfRangeException>(()=>write.Run(i));
+        }
+        Eq(3d,write.Run(1));
+        Eq(1d,BrutalScript.Parse("let a=[1];return true ? a[0] : a[9];").Run());
+    })),
+    ("array and function declaration diagnostics", Sync(()=>{
+        foreach(string bad in new[]{
+            "let a=[];return 0;", "let a=[1];return a;", "let a=2;return len(a);",
+            "let a=1;return a[0];", "const a=[0];a[0]=1;return 1;", "let a=[0];a=1;return 1;",
+            "fn f(x){let x=1;return x;}return 0;", "fn f(){let x=1;}return 1;",
+            "fn f(){return f();}return 1;", "let a=[2];fn f(){a[0]+=1;return 1;}return f();",
+            "fn f(){let a=[1];return a[0];}return a[0];", "let v=3;fn f(){v=4;return v;}return f();"})
+            Throws<FormatException>(()=>BrutalScript.Parse(bad));
+    })),
+    ("stream receives split headers, repeated ticks and clean EOF", async ()=>{
+        using var bytes=new FragmentedStream();
+        var stream=new SnapshotStream(bytes);
+        foreach(ulong tick in new ulong[]{5,5,1})
+            await stream.SendAsync(tick,new Pose[]{new(3,Vector3.One)});
+        bytes.Position=0;
+        foreach(ulong tick in new ulong[]{5,5,1})
+        {
+            var s=await stream.ReceiveAsync() ?? throw new Exception("Unexpected EOF");
+            Eq(tick,s.Tick);Eq(Vector3.One,s.Poses.Single().Position);
+        }
+        True(await stream.ReceiveAsync() is null);
+        True(await stream.ReceiveAsync() is null);
+        True(bytes.CanRead);
+    }),
+    ("stream rejects truncated and invalid frames before reuse", async ()=>{
+        foreach(byte[] packet in new byte[][]{[1,2],[12,0,0,0,1,2,3]})
+        {
+            var stream=new SnapshotStream(new MemoryStream(packet));
+            await ThrowsAsync<EndOfStreamException>(async()=>await stream.ReceiveAsync());
+            await ThrowsAsync<InvalidOperationException>(async()=>await stream.ReceiveAsync());
+        }
+        foreach(byte[] packet in new byte[][]{[255,255,255,127],[13,0,0,0],[12,0,0,0,..new byte[12]]})
+        {
+            var stream=new SnapshotStream(new MemoryStream(packet));
+            await ThrowsAsync<InvalidDataException>(async()=>await stream.ReceiveAsync());
+            await ThrowsAsync<InvalidOperationException>(async()=>await stream.ReceiveAsync());
+        }
+    }),
+    ("stream validates before writing and allows pre-cancelled retries", async ()=>{
+        using var bytes=new MemoryStream();
+        var stream=new SnapshotStream(bytes);
+        await ThrowsAsync<ArgumentException>(async()=>await stream.SendAsync(0,new Pose[]{new(0,default),new(0,default)}));
+        Eq(0L,bytes.Length);
+        await ThrowsAsync<OperationCanceledException>(async()=>await stream.ReceiveAsync(new CancellationToken(true)));
+        await stream.SendAsync(0,Array.Empty<Pose>());
+        bytes.Position=0;
+        Eq(0UL,(await stream.ReceiveAsync())!.Value.Tick);
+    }),
     ("WAVE reads stereo PCM16 and downmixes for the mixer", Sync(()=>{
         using var stream=new MemoryStream();
         StereoMixer.WriteWave(stream,[-1, .5f, .25f, .75f],44100);
@@ -995,3 +1142,20 @@ static string CLibrary()=>OperatingSystem.IsWindows()?"ucrtbase.dll":"libc.so.6"
 delegate int AbsFn(int value);
 
 readonly record struct CollisionKey(int Value) { public override int GetHashCode() => 1; }
+
+sealed class FragmentedStream : MemoryStream
+{
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        => base.ReadAsync(buffer[..Math.Min(1, buffer.Length)], cancellationToken);
+}
+
+sealed class PausedReadStream : MemoryStream
+{
+    private bool started;
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (!started) { started=true; buffer.Span[0]=12; return 1; }
+        await Task.Delay(Timeout.Infinite,cancellationToken);
+        return 0;
+    }
+}

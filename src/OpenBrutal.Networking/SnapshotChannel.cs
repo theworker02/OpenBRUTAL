@@ -60,11 +60,12 @@ public sealed class SnapshotChannel : IDisposable
         return packet;
     }
 
+    internal static bool ValidLength(int length) => length is >= 12 and <= 1196 && (length - 12) % 16 == 0;
+
     public static bool TryDecode(ReadOnlySpan<byte> packet, out Snapshot snapshot)
     {
         snapshot = default;
-        if (packet.Length is < 12 or > 1196 || (packet.Length - 12) % 16 != 0 ||
-            !packet.StartsWith("OBS1"u8)) return false;
+        if (!ValidLength(packet.Length) || !packet.StartsWith("OBS1"u8)) return false;
         var data = packet[12..];
         var poses = new Pose[data.Length / 16];
         var ids = new HashSet<int>();

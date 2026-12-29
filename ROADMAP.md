@@ -50,6 +50,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Apply scripted rules using filtered ECS queries and deferred structural changes.
 - [x] Load JSON localization resources and write JSON Lines logs.
 - [x] Decode PCM WAV files and provide opt-in synchronous Windows output.
+- [x] Add fixed-length numeric arrays, named host inputs and block functions.
+- [x] Send framed OBS1 snapshots over TCP and export a verified route to CSV and PNG.
+- [x] Draw bitmap text and diagnostic plots without a GPU.
 - [ ] Expand the [coverage table](COMPATIBILITY.md) with per-module behavioral fixtures for remaining native integrations.
 
 - [x] Add 2D rotating boxes, disk contacts, angular impulses and an offline collision replay.
@@ -76,7 +79,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
-- [ ] Reliable replication, generalized script bindings, streaming audio devices, remote diagnostics and plugin lifecycle.
+- [ ] Replication acknowledgments and session recovery, generalized script bindings, streaming audio devices, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.

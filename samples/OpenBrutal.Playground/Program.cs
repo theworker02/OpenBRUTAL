@@ -9,6 +9,23 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--route", ..])
+{
+    if (args.Length is not (3 or 4))
+    {
+        Console.Error.WriteLine("Usage: --route file.obr new-route.csv [new-plot.png]");
+        return 2;
+    }
+    try { await RouteDemo.RunAsync(args[1], args[2], args.Length == 4 ? args[3] : null); return 0; }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException
+        or OperationCanceledException or System.Net.Sockets.SocketException or InvalidDataException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--wave-info" or "--play-wave", ..])
 {
     if (args.Length != 2)
