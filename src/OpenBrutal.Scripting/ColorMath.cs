@@ -27,6 +27,34 @@ public sealed partial class BrutalScript
     private static double Luminance(uint color) =>
         .2126 * Linear(color, 24) + .7152 * Linear(color, 16) + .0722 * Linear(color, 8);
 
+    private static uint Hsv(double degrees, double saturation, double value)
+    {
+        if (saturation is < 0 or > 1 || value is < 0 or > 1)
+            throw new ArgumentException("Expected saturation and value in [0,1].");
+        double hue = Wrap(degrees, 360) / 60;
+        double Channel(int offset)
+        {
+            double k = (offset + hue) % 6;
+            double amount = Math.Clamp(Math.Min(k, 4 - k), 0, 1);
+            return Math.Floor(255 * value * (1 - saturation * amount) + .5);
+        }
+        return Pack(Channel(5), Channel(3), Channel(1), 255);
+    }
+
+    private static uint Expose(uint color, double stops)
+    {
+        if (stops is < -32 or > 32) throw new ArgumentOutOfRangeException(nameof(stops));
+        double scale = Math.Pow(2, stops);
+        uint Channel(int shift) => Srgb.Encode(Math.Min(1, Linear(color, shift) * scale));
+        return Channel(24) << 24 | Channel(16) << 16 | Channel(8) << 8 | (color & 255);
+    }
+
+    private static uint AddLight(uint a, uint b)
+    {
+        uint Channel(int shift) => Srgb.Encode(Math.Min(1, Linear(a, shift) + Linear(b, shift)));
+        return Channel(24) << 24 | Channel(16) << 16 | Channel(8) << 8 | 255;
+    }
+
     private static uint Blend(uint a, uint b, double? amount)
     {
         if (amount is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(amount));

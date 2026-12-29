@@ -989,7 +989,8 @@ public sealed partial class BrutalScript
                 "tick" => 0,
                 "every" or "random" => 1,
                 "chance" or "step" or "noise2" or "over" => 2,
-                "rgb" or "mixColor" => 3,
+                "rgb" or "mixColor" or "hsv" => 3,
+                "expose" or "addLight" or "fresnel" or "falloff" => 2,
                 "rgba" => 4,
                 "triangle" or "ease" => 1,
                 "wrap" or "deltaAngle" => 2,
@@ -1035,6 +1036,13 @@ public sealed partial class BrutalScript
                         "blue" => (Color(a) >> 8) & 255,
                         "alpha" => Color(a) & 255,
                         "luminance" => Luminance(Color(a)),
+                        "hsv" => Hsv(a, b, c),
+                        "expose" => Expose(Color(a), b),
+                        "addLight" => AddLight(Color(a), Color(b)),
+                        "fresnel" => a is >= 0 and <= 1 && b is >= 0 and <= 1
+                            ? b + (1-b) * Math.Pow(1-a, 5) : throw new ArgumentException("Expected cosine and reflectance in [0,1]."),
+                        "falloff" => a >= 0 && b > 0 ? 1 / (1 + (a/b)*(a/b))
+                            : throw new ArgumentException("Expected nonnegative distance and positive half-power radius."),
                         "mixColor" => Blend(Color(a), Color(b), c),
                         "over" => Blend(Color(a), Color(b), null),
                         "fract" => Math.Min(a - Math.Floor(a), double.BitDecrement(1)),

@@ -89,6 +89,14 @@ jobs:
           if ($root.SelectSingleNode("*[local-name()='title' and @id='title']").InnerText -ne 'OpenBRUTAL') { throw 'Missing title' }
           if (!$root.SelectSingleNode("*[local-name()='desc' and @id='desc']").InnerText) { throw 'Missing description' }
           if ($root.SelectNodes(".//*[local-name()='path' and @stroke and @d]").Count -ne 32) { throw 'Expected 32 contours' }
+      - name: Verify Lumen lighting across worker counts and windowed UDP runs
+        shell: bash
+        run: |
+          cli=samples/OpenBrutal.Playground/bin/Release/net10.0/OpenBrutal.Playground.dll
+          dotnet "$cli" --lumen samples/scripts/lumen.obr lumen.png 1 > lumen.txt
+          dotnet "$cli" --lumen samples/scripts/lumen.obr lumen-parallel.png 4
+          grep -F '120 frames, 5 windows,' lumen.txt
+          cmp lumen.png lumen-parallel.png
       - name: Confirm scripted motion over UDP loopback
         shell: bash
         run: |
@@ -216,6 +224,7 @@ jobs:
           path: |
             artifacts/release/OpenBRUTAL-Playground-*.zip
             serial.svg
+            lumen.png
   vulkan-software:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

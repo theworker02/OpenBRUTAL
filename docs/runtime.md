@@ -50,9 +50,9 @@ foreach (var hit in world.Impacts)
 
 In the example the predicted fraction is 0.47. The disk hits at 0.047 seconds and spends the remaining 0.053 seconds moving left. Both bodies need positive restitution for a bounce. The smaller coefficient wins. Call `SetContinuous(disk, false)` to restore discrete integration.
 
-Read `Impacts` before the next step clears it. Events are grouped by disk in body order, then by time within each disk. Times are relative to the beginning of the step. `Contacts` describes the separate end-of-step discrete pass. After 16 impacts on one disk, the solver stops any remaining travel for that disk and sets `SweepLimitReached`. Reduce the timestep if this happens.
+Read `Impacts` before the next step clears it. Events are chronological across all continuous disks. The lower body ID is the disk in each dynamic pair. Each impact is reported once. Times are relative to the beginning of the step. `Contacts` describes the separate end-of-step discrete pass. The shared budget is 16 impacts times the number of continuous disks. If exhausted with time remaining, all continuous disks stop advancing for that step and `SweepLimitReached` is set. Reduce the timestep if this happens.
 
-Dynamic boxes, dynamic pairs and displacement from joint corrections still use discrete handling. The sweep uses velocity after gravity for the entire step. Each segment scans the body list, so enable continuous detection selectively.
+Enable `SetContinuous` on both disks for dynamic pair sweeps. Dynamic boxes, disks without that flag and displacement from joint corrections still use discrete handling. The sweep uses velocity after gravity for the entire step. Each segment scans the body list, so enable continuous detection selectively.
 
 ## Distance joints
 
@@ -257,6 +257,28 @@ The caller owns the underlying stream. On a full-duplex connection, one read and
 Bind two `SnapshotChannel` instances to loopback port zero. Connect each to the other’s `LocalEndpoint`. Call `Send(tick, poses)` and await `ReceiveAsync(token)` with a deadline. Each receiver tracks one peer. Start a fresh channel when the tick sequence restarts.
 
 The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, discovery or session management.
+
+## Lumen integration
+
+### Shared collision times
+
+The solver applies gravity once and finds the earliest approaching collision across continuous disk pairs and zero-mass geometry. It advances every continuous disk to that instant, applies a single friction and restitution constraint and searches again using the new velocities. Tangential contacts without an approaching velocity do not count. Simultaneous ties follow stable body traversal order. Dense stacks still need small steps and discrete position correction. Each search scans the obstacle list for each continuous disk and tests every continuous pair. Restrict continuous mode to bodies that need it.
+
+### Selective UDP retries
+
+`SnapshotChannel.SendWindowAsync(updates, retryInterval, maxAttempts, token)` takes 1–64 consecutive snapshots with increasing ticks. It encodes the entire batch before sending. Each round transmits every missing datagram, then accumulates OBA1 receipts until the window completes or the interval expires. The result counts all datagrams including retries. `SendConfirmedAsync` uses a window of one.
+
+Use a dedicated connected sender, one outstanding window and a trusted peer. Pump `ReceiveWindowAsync(token)` continuously on the other channel. It acknowledges valid duplicates and returns each newly observed update within the receipt mask once, in arrival order. It can return a late tick after a newer one. The original `ReceiveEventAsync` retains latest-only delivery. Do not mix these receive modes on one stream.
+
+Store returned frames by tick before appending to a `SnapshotTimeline`. Continue pumping through the final confirmation so a lost receipt can be replaced. A timeout can leave a partially delivered batch. Ticks in an attempted window remain consumed. There is no automatic session restart, congestion control or authentication. See [LumenDemo](../samples/OpenBrutal.Playground/LumenDemo.cs) for the loopback lifecycle.
+
+### CPU lighting
+
+`LightStudio` copies up to 64 spheres and 16 lights at construction. Coordinates are Y-up. Camera FOV is vertical in radians. The floor sits at Y = 0. Sphere color is linear RGB in [0, 1]. Use `LightStudio.LinearRgb` to decode packed script colors. Metal fraction ranges from zero to one, roughness from 0.04 to one. Emission adds radiance to a surface. Add a corresponding `StudioLight` to illuminate nearby geometry.
+
+The direct lighting model combines a diffuse term, GGX distribution, Smith masking and Schlick Fresnel. A positive light radius broadens highlights and estimates partial visibility from projected disk overlap. Overlapping shadow coverage is approximate. Reflections use one secondary ray. This is a sphere-and-plane reference renderer with no mesh support or indirect diffuse bounce.
+
+`Render` accepts at most 4,194,304 pixels and 4,096 per side. Use 1–128 workers and positive exposure up to 64. Bloom ranges from zero to four. Cancellation stops processing at parallel work boundaries. The returned RGBA8 texture carries the sRGB tag. CI compares one-worker and four-worker renders on each host. Cross-platform byte identity is not required.
 
 ## Relay integration
 

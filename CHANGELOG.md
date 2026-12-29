@@ -1,5 +1,7 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Simulate continuous disk pairs at shared collision times and deliver 64-tick UDP windows with selective retries.
+- Render the Lumen sample with CPU lighting, soft shadows, reflections, bloom and five new color and lighting functions.
 - Drive translating obstacles from scripts and sweep continuous disks against their motion.
 - Confirm UDP updates with bounded retries and sample a pose history at fractional ticks.
 - Render the Relay arena using a cylinder mesh, Vulkan trilinear filtering and supersampling.

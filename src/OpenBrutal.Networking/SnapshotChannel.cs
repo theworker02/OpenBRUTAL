@@ -30,42 +30,68 @@ public sealed class SnapshotChannel : IDisposable
     /// <summary>Stop-and-wait delivery on a dedicated outbound channel. Returns attempts used.
     /// The peer must keep pumping ReceiveEventAsync(true, ...) to acknowledge retries.
     /// Use unique increasing ticks and a single caller. This method owns the receive loop.</summary>
-    public async ValueTask<int> SendConfirmedAsync(Snapshot update, TimeSpan retryInterval,
+    public ValueTask<int> SendConfirmedAsync(Snapshot update, TimeSpan retryInterval,
+        int maxAttempts, CancellationToken cancellationToken = default) =>
+        SendWindowAsync([update], retryInterval, maxAttempts, cancellationToken);
+
+    /// <summary>Send up to 64 consecutive snapshots before waiting for receipts.
+    /// Returns total datagrams sent. Only holes in the acknowledged window are retried.</summary>
+    public async ValueTask<int> SendWindowAsync(IReadOnlyList<Snapshot> updates, TimeSpan retryInterval,
         int maxAttempts, CancellationToken cancellationToken = default)
     {
         if (!_socket.Client.Connected) throw new InvalidOperationException("Connect a peer before sending.");
         if (maxAttempts is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
         if (retryInterval < TimeSpan.FromMilliseconds(1) || retryInterval > TimeSpan.FromMinutes(1))
             throw new ArgumentOutOfRangeException(nameof(retryInterval));
-        ArgumentNullException.ThrowIfNull(update.Poses);
-        if (_lastAttemptedTick is ulong previous && update.Tick <= previous)
-            throw new ArgumentException("Confirmed sends require strictly increasing ticks.", nameof(update));
+        ArgumentNullException.ThrowIfNull(updates);
+        if (updates.Count is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(updates));
         cancellationToken.ThrowIfCancellationRequested();
-        var bytes = Encode(update.Tick, update.Poses);
-        _lastAttemptedTick = update.Tick;
+        ulong first = updates[0].Tick;
+        if (_lastAttemptedTick is ulong previous && first <= previous)
+            throw new ArgumentException("Confirmed sends require strictly increasing ticks.", nameof(updates));
+        var packets = new byte[updates.Count][];
+        for (int i = 0; i < packets.Length; i++)
+        {
+            var update = updates[i];
+            if (update.Tick < first || update.Tick - first != (ulong)i)
+                throw new ArgumentException("Expected consecutive ticks.", nameof(updates));
+            ArgumentNullException.ThrowIfNull(update.Poses);
+            packets[i] = Encode(update.Tick, update.Poses);
+        }
+
+        _lastAttemptedTick = first + (ulong)(packets.Length - 1);
+        ulong missing = ulong.MaxValue >> (64 - packets.Length);
+        int sent = 0;
         for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await _socket.SendAsync(bytes.AsMemory(), cancellationToken).ConfigureAwait(false);
+            for (int i = 0; i < packets.Length; i++)
+            {
+                if ((missing & (1UL << i)) == 0) continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                await _socket.SendAsync(packets[i].AsMemory(), cancellationToken).ConfigureAwait(false);
+                sent++;
+            }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(retryInterval);
             try
             {
-                while (true)
+                while (missing != 0)
                 {
                     timeout.Token.ThrowIfCancellationRequested();
                     var packet = await _socket.ReceiveAsync(timeout.Token).ConfigureAwait(false);
-                    if (SnapshotReceipt.TryDecode(packet.Buffer, out var receipt) && receipt.Contains(update.Tick))
-                        return attempt;
+                    if (!SnapshotReceipt.TryDecode(packet.Buffer, out var receipt)) continue;
+                    for (int i = 0; i < packets.Length; i++)
+                        if (receipt.Contains(first + (ulong)i)) missing &= ~(1UL << i);
                 }
+                return sent;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
             {
-                // Only this attempt expired. A delayed receipt can still confirm the same encoded packet.
+                // Late receipts are still useful during the next round.
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        throw new TimeoutException($"No receipt for tick {update.Tick} after {maxAttempts} attempts.");
+        throw new TimeoutException($"Unconfirmed snapshots starting at tick {first} after {maxAttempts} attempts.");
     }
 
     public async ValueTask<Snapshot> ReceiveAsync(CancellationToken cancellationToken)
@@ -78,7 +104,15 @@ public sealed class SnapshotChannel : IDisposable
     }
 
     /// <summary>Read a new snapshot or a peer receipt. Optionally acknowledge every valid snapshot, including duplicates.</summary>
-    public async ValueTask<SnapshotEvent> ReceiveEventAsync(bool acknowledge, CancellationToken cancellationToken)
+    public ValueTask<SnapshotEvent> ReceiveEventAsync(bool acknowledge, CancellationToken cancellationToken) =>
+        ReadEventAsync(acknowledge, false, cancellationToken);
+
+    /// <summary>Deliver each newly observed tick in the 64-bit window once, including late arrivals.
+    /// Acknowledge duplicates too. Consumption order is arrival order.</summary>
+    public ValueTask<SnapshotEvent> ReceiveWindowAsync(CancellationToken cancellationToken) =>
+        ReadEventAsync(true, true, cancellationToken);
+
+    private async ValueTask<SnapshotEvent> ReadEventAsync(bool acknowledge, bool includeLate, CancellationToken cancellationToken)
     {
         if (!_socket.Client.Connected) throw new InvalidOperationException("Connect a peer before receiving.");
         while (true)
@@ -88,6 +122,7 @@ public sealed class SnapshotChannel : IDisposable
             if (!TryDecode(packet.Buffer, out var snapshot)) continue;
             bool fresh = Received.Mask == 0 || snapshot.Tick > Received.Latest;
             var next = Received.Record(snapshot.Tick);
+            if (includeLate) fresh = next.Contains(snapshot.Tick) && !Received.Contains(snapshot.Tick);
             if (acknowledge) _socket.Send(next.Encode());
             Received = next;
             if (fresh) return new(snapshot, null);

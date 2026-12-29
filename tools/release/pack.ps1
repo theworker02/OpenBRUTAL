@@ -28,6 +28,10 @@ try {
     if ($LASTEXITCODE -or !(Test-Path docking.html)) { throw 'Inspector smoke test failed' }
     dotnet OpenBrutal.Playground.dll --horizon samples/scripts/horizon.obr preview.svg 4
     if ($LASTEXITCODE -or !(Test-Path preview.svg)) { throw 'Horizon smoke test failed' }
+    $lumen = dotnet OpenBrutal.Playground.dll --lumen samples/scripts/lumen.obr lumen.png 4
+    if ($LASTEXITCODE -or $lumen -notlike '120 frames, 5 windows,*' -or !(Test-Path lumen.png)) {
+        throw 'Lumen smoke test failed'
+    }
     $relay = dotnet OpenBrutal.Playground.dll --relay samples/scripts/relay.obr
     if ($LASTEXITCODE -or $relay -notlike '240 confirmed frames, 2 paddle hits,*') { throw 'Relay smoke test failed' }
     $route = dotnet OpenBrutal.Playground.dll --passages samples/scripts/passages.obr 3

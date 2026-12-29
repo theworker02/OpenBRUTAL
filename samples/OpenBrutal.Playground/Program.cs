@@ -9,10 +9,17 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--relay", ..])
+if (args is ["--relay" or "--lumen", ..])
 {
     try
     {
+        if (args[0] == "--lumen")
+        {
+            if (args.Length != 4 || !int.TryParse(args[3], out int workers) || workers is < 1 or > 128)
+                throw new ArgumentException("Usage: --lumen file.obr new.png workers");
+            await LumenDemo.Run(args[1], args[2], workers);
+            return 0;
+        }
         if (args.Length is < 2 or > 3) throw new ArgumentException("Usage: --relay file.obr [new.png]");
         await RelayDemo.Run(args[1], args.Length == 3 ? args[2] : null);
         return 0;

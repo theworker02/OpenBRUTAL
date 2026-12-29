@@ -146,12 +146,13 @@ public sealed partial class RigidWorld2D
                 var next = new Motion2D(m.Position + v * seconds, v,
                     MathF.IEEERemainder(m.Angle + m.AngularVelocity * seconds, MathF.Tau), m.AngularVelocity);
                 if (!Valid(next)) throw new ArithmeticException("Motion overflow.");
-                if (body.Continuous) AdvanceDisk(body, v, seconds);
+                if (body.Continuous) body.State = m with { Velocity = v };
                 else body.State = next;
             }
             body.UpdateBounds();
         }
-        // All continuous disks sweep against the same start-of-step obstacle poses.
+        AdvanceContinuous(seconds);
+        // Kinematic poses stay at the step origin during the shared sweep.
         foreach (var body in _bodies)
         {
             if (body.InvMass != 0 || body.State.Velocity == default) continue;

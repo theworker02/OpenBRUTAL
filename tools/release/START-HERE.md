@@ -16,6 +16,10 @@ Expect `70` in the terminal. Open `docking.html` in a browser to explore the rec
 
 Run `dotnet OpenBrutal.Playground.dll --horizon samples/scripts/horizon.obr horizon.svg 4`. Open the SVG in a browser. The included `CITATION.cff` and `CITATION.bib` identify this build for research use.
 
+## Light a scene from received positions
+
+Run `dotnet OpenBrutal.Playground.dll --lumen samples/scripts/lumen.obr lumen.png 4` in the extracted folder. Open the PNG and change the hue of the cyan light in the script. Run again with a new filename to compare the reflections. This example uses the CPU and UDP loopback.
+
 ## Replay a networked arena
 
 Run `dotnet OpenBrutal.Playground.dll --relay samples/scripts/relay.obr` to simulate the paddle and confirm 240 frames over UDP loopback. Append `relay.png` to render the received path with Vulkan. This optional graphics step requires a Vulkan driver.

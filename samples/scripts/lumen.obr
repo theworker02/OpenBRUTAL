@@ -1,0 +1,12 @@
+# Choose a material for each disk or return scene exposure for index 7.
+input index;
+input time;
+if (index == 7) { return 1.15 + 0.2 * triangle(time / 3); }
+let cyan = hsv(181, 0.94, 1);
+let copper = hsv(19, 0.91, 1);
+let violet = hsv(262, 0.82, 1);
+let rim = fresnel(0.25, 0.04);
+let lift = falloff(time, 2);
+let colors = [cyan, copper, violet, expose(copper, -1), 0xBDDDFFFF,
+              addLight(violet, 0x441104FF), mixColor(cyan, 0xFFFFFFFF, rim * lift)];
+return colors[index];

@@ -19,6 +19,145 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("light script functions use degree hue, linear exposure and bounded inputs", Sync(()=>{
+        Eq(0xff0000ffu,(uint)BrutalScript.Parse("return hsv(360,1,1);").Run());
+        Eq(0x00ff00ffu,(uint)BrutalScript.Parse("return hsv(120,1,1);").Run());
+        Eq(0x0000ffffu,(uint)BrutalScript.Parse("return hsv(-120,1,1);").Run());
+        Eq(0x808080ffu,(uint)BrutalScript.Parse("return hsv(42,0,0.5);").Run());
+        Eq(0xbcbcbc80u,(uint)BrutalScript.Parse("return expose(0xffffff80,-1);").Run());
+        Eq(0xffff00ffu,(uint)BrutalScript.Parse("return addLight(0xff0000ff,0x00ff00ff);").Run());
+        Eq(.04d,BrutalScript.Parse("return fresnel(1,0.04);").Run());
+        Eq(1d,BrutalScript.Parse("return fresnel(0,0.04);").Run());
+        Eq(.5d,BrutalScript.Parse("return falloff(3,3);").Run());
+        foreach(string expr in new[]{"hsv(0,-1,0)","expose(0,33)","falloff(-1,1)","falloff(1,0)","fresnel(0,2)"})
+            Throws<ArgumentException>(()=>BrutalScript.Parse("return "+expr+";").Run());
+    })),
+    ("continuous dynamic disks exchange momentum at the common time of impact", Sync(()=>{
+        foreach(bool reverse in new[]{false,true})
+        {
+            var world=new RigidWorld2D();
+            int Light()=>world.AddCircle(new(new(-5,0),new(60,0)),.5f,1,0,1);
+            int a=reverse ? -1 : Light();
+            int b=world.AddCircle(new(new(5,0),new(-30,0)),.5f,2,0,1);
+            if(reverse) a=Light();
+            world.SetContinuous(a);
+            world.SetContinuous(b);
+            world.Step(.2f,default);
+            var hit=world.Impacts.Single();
+            Near(.1f,hit.Time);
+            Near(120,hit.NormalImpulse);
+            Near(-60,world[a].Velocity.X);
+            Near(30,world[b].Velocity.X);
+            Near(-5,world[a].Position.X);
+            Near(5,world[b].Position.X);
+        }
+    })),
+    ("disk chains propagate impacts before wall rebounds in the same step", Sync(()=>{
+        var world=new RigidWorld2D();
+        for(int i=0;i<3;i++)
+            world.SetContinuous(world.AddCircle(new(new(i*3,0),new(i==0?10:0,0)),.5f,1,0,1));
+        world.AddBox(new(new(9,0)),new(1,5),0,0,1);
+        world.Step(.7f,default);
+        Eq(3,world.Impacts.Count);
+        Near(.2f,world.Impacts[0].Time);
+        Near(.4f,world.Impacts[1].Time);
+        Near(.6f,world.Impacts[2].Time);
+        Near(-10,world[2].Velocity.X);
+        Near(7,world[2].Position.X);
+        True(!world.SweepLimitReached);
+    })),
+    ("glancing elastic disk collisions preserve kinetic energy and linear momentum", Sync(()=>{
+        var w=new RigidWorld2D();
+        w.SetContinuous(w.AddCircle(new(new(-2,.6f),new(8,0)),.5f,1,0,1));
+        w.SetContinuous(w.AddCircle(new(new(2,0),new(-2,0)),.5f,1,0,1));
+        w.Step(.5f,default);
+        Eq(1,w.Impacts.Count);
+        var a=w[0].Velocity;
+        var b=w[1].Velocity;
+        Near(68,a.LengthSquared()+b.LengthSquared());
+        Near(6,a.X+b.X);
+        Near(0,a.Y+b.Y);
+        True(a.Y>0 && b.Y<0);
+    })),
+    ("window receiver returns late arrivals once and ignores ticks beyond its mask", async ()=>{
+        using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        a.Connect(b.LocalEndpoint);
+        b.Connect(a.LocalEndpoint);
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        foreach(ulong tick in new ulong[]{64,1,1,0,65}) a.Send(tick,[]);
+        foreach(ulong tick in new ulong[]{64,1,65})
+            Eq(tick,(await b.ReceiveWindowAsync(limit.Token)).Update!.Value.Tick);
+        True(!b.Received.Contains(1));
+    }),
+    ("selective retransmission retains immutable bytes and fills only the missing tick", async ()=>{
+        using var peer=new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,0));
+        using var sender=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        sender.Connect((System.Net.IPEndPoint)peer.Client.LocalEndPoint!);
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Pose[] poses=[new(3,Vector3.One)];
+        var batch=new Snapshot[]{new(6,[]),new(7,poses),new(8,[])};
+        var task=sender.SendWindowAsync(batch,TimeSpan.FromMilliseconds(300),5,limit.Token);
+        poses[0]=new(4,Vector3.Zero);
+        var received=new Dictionary<ulong,byte[]>();
+        for(int i=0;i<3;i++)
+        {
+            var packet=await peer.ReceiveAsync(limit.Token);
+            True(SnapshotChannel.TryDecode(packet.Buffer,out var snapshot));
+            received.Add(snapshot.Tick,packet.Buffer);
+        }
+        var receipt=new SnapshotReceipt().Record(6).Record(8);
+        peer.Send(receipt.Encode(),sender.LocalEndpoint);
+        var retry=await peer.ReceiveAsync(limit.Token);
+        Sequence(received[7],retry.Buffer);
+        True(SnapshotChannel.TryDecode(retry.Buffer,out var recovered));
+        Eq(3,recovered.Poses[0].Id);
+        peer.Send(receipt.Record(7).Encode(),sender.LocalEndpoint);
+        Eq(4,await task);
+    }),
+    ("window validation precedes transmission and supports 64 ticks ending at ulong max", async ()=>{
+        using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        a.Connect(b.LocalEndpoint);
+        b.Connect(a.LocalEndpoint);
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var interval=TimeSpan.FromMilliseconds(300);
+        await ThrowsAsync<ArgumentException>(()=>a.SendWindowAsync([new(3,[]),new(5,[])],interval,1).AsTask());
+        await ThrowsAsync<ArgumentException>(()=>a.SendWindowAsync([new(ulong.MaxValue,[]),new(0,[])],interval,1).AsTask());
+        await ThrowsAsync<ArgumentOutOfRangeException>(()=>a.SendWindowAsync(new Snapshot[65],interval,1).AsTask());
+        var batch=Enumerable.Range(0,64).Select(i=>new Snapshot(ulong.MaxValue-63+(ulong)i,[])).ToArray();
+        var send=a.SendWindowAsync(batch,interval,5,limit.Token);
+        for(int i=0;i<64;i++) await b.ReceiveWindowAsync(limit.Token);
+        True(await send>=64);
+        Eq(ulong.MaxValue,b.Received.Mask);
+    }),
+    ("studio rendering is deterministic across workers with emissive bloom and sRGB output", Sync(()=>{
+        var studio=new LightStudio([new(new(0,1,0),1,new(1,0,0),Emission:new(4,0,0))],
+            [new(new(2,4,3),new(6),.5f)]);
+        TextureData Draw(int workers,float glow)=>studio.Render(64,40,new(0,2,5),new(0,1,0),.8f,workers,1,glow);
+        var a=Draw(1,.5f);
+        True(a.IsSrgb);
+        True(a.Rgba[(20*64+32)*4]>210);
+        Sequence(a.Rgba.ToArray(),Draw(4,.5f).Rgba.ToArray());
+        True(!a.Rgba.SequenceEqual(Draw(1,0).Rgba));
+        Throws<OperationCanceledException>(()=>studio.Render(32,32,new(0,2,3),default,1,token:new(true)));
+    })),
+    ("a blocker between a floor sample and a point light reduces direct illumination", Sync(()=>{
+        var key = new StudioLight(new(4,4,0),new(100),.25f);
+        var clear = new LightStudio([], [key]);
+        var blocked = new LightStudio([new(new(2,2,0),.8f,Vector3.Zero)],[key]);
+        int Center(LightStudio scene) => scene.Render(51,51,new(0,4,4),default,.5f,bloom:0).Rgba[(25*51+25)*4];
+        True(Center(clear) > Center(blocked)+20);
+        Eq(Vector3.UnitX,LightStudio.LinearRgb(0xff0000ff));
+    })),
+    ("studio rejects invalid materials, lighting and degenerate camera frames", Sync(()=>{
+        Throws<ArgumentException>(()=>new LightStudio([new(default,-1,Vector3.One)],[]));
+        Throws<ArgumentException>(()=>new LightStudio([],[new(default,new(float.NaN))]));
+        Throws<ArgumentException>(()=>new LightStudio([new(default,1,Vector3.One,0)],[]));
+        var studio=new LightStudio([],[]);
+        Throws<ArgumentException>(()=>studio.Render(10,10,Vector3.UnitY,default,1));
+        Throws<ArgumentException>(()=>studio.Render(4096,4096,new(0,1,1),default,1));
+    })),
     ("signed distances, pulse edges and reflection use explicit domains", Sync(()=>{
         Eq(-2d,BrutalScript.Parse("return circleSdf(0,0,2);").Run());
         Eq(0d,BrutalScript.Parse("return circleSdf(3,4,5);").Run());

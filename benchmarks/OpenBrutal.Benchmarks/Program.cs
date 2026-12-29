@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using OpenBrutal.Collections;
@@ -16,6 +17,19 @@ const int trials=7;
 long checksum=0;
 var results=new List<object>();
 if(!ecsOnly){
+var studio = new LightStudio(
+    [new(new(0,1,0),1,new(.8f,.25f,.1f)),new(new(2,.5f,0),.5f,Vector3.One,Emission:new(2,0,0))],
+    [new(new(1,4,1),new(20),.5f)]);
+foreach (int workers in new[] { 1, 4 })
+{
+    Measure($"studio-160x96-{workers}", () =>
+    {
+        var image = studio.Render(160,96,new(0,2,6),new(0,1,0),.7f,workers);
+        long sum = 0;
+        foreach (byte channel in image.Rgba) sum += channel;
+        checksum = sum;
+    },160*96);
+}
 using var frontier = new NativePriorityQueue<int>(n);
 Measure("native-priority-roundtrip", () =>
 {

@@ -41,6 +41,8 @@ On the development build, try [Passages](scripts/passages.obr) with `--passages 
 
 ## Images, meshes and type
 
+Run [Lumen](scripts/lumen.obr) with `--lumen samples/scripts/lumen.obr lumen.png 4` from the development build. The [lighting tutorial](../README.md#lumen-lighting-studio) shows how to adjust the scene. This sample needs UDP loopback and runs without a GPU.
+
 The [Horizon](scripts/horizon.obr) development sample uses `--horizon samples/scripts/horizon.obr horizon.svg 4`. Open the result in a browser. See the [banner walkthrough](../README.md#render-the-repository-banner) to adjust the ridges.
 
 | Script | Arguments | Result |

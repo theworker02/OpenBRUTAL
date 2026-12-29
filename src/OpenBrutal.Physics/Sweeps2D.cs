@@ -116,30 +116,59 @@ public sealed partial class RigidWorld2D
         return true;
     }
 
-    private void AdvanceDisk(Body disk, Vector2 velocity, float seconds)
+    // Resolve the earliest event globally so both sides of a disk collision
+    // have advanced to exactly the same simulation time before exchanging momentum.
+    private void AdvanceContinuous(float seconds)
     {
-        disk.State = disk.State with { Velocity = velocity };
+        _moving.Clear();
+        foreach (var body in _bodies)
+            if (body.Continuous) _moving.Add(body);
+        if (_moving.Count == 0) return;
+
         float remaining = seconds;
-        int lastObstacle = -1;
-        for (int pass = 0; pass < 16 && remaining > 0; pass++)
+        int lastA = -1, lastB = -1;
+        for (long pass = 0; pass < 16L * _moving.Count && remaining > 0; pass++)
         {
-            var m = disk.State;
-            var travel = m.Velocity * remaining;
-            // A straight slide or rebound cannot re-enter the same convex obstacle
-            // until another impact turns it. Avoid zero-time repeats from roundoff.
-            var hit = Sweep(m.Position, disk.Radius, travel, lastObstacle, seconds - remaining, remaining);
-            float duration = remaining * (hit?.Fraction ?? 1);
-            disk.State = m with
+            Body? disk = null;
+            CircleHit2D? best = null;
+            for (int i = 0; i < _moving.Count; i++)
             {
-                Position = hit?.Center ?? (m.Position + travel),
-                Angle = MathF.IEEERemainder(m.Angle + m.AngularVelocity * duration, MathF.Tau)
-            };
-            if (hit is not { } impact) return;
+                var a = _moving[i];
+                var hit = Sweep(a.Center, a.Radius, a.State.Velocity * remaining,
+                    a.Id == lastA ? lastB : -1, seconds - remaining, remaining);
+                if (hit is { } wall && (best == null || wall.Fraction < best.Value.Fraction))
+                    (disk, best) = (a, wall);
+
+                for (int j = i + 1; j < _moving.Count; j++)
+                {
+                    var b = _moving[j];
+                    if (a.Id == lastA && b.Id == lastB) continue;
+                    var travel = (a.State.Velocity - b.State.Velocity) * remaining;
+                    if (!RoundHit(a.Center - b.Center, travel, a.Radius + b.Radius, out float t, out var n)
+                        || (best is { } prior && t >= prior.Fraction)) continue;
+                    disk = a;
+                    best = new(b.Id, t, a.Center + a.State.Velocity * (remaining * t), n);
+                }
+            }
+            float duration = remaining * (best?.Fraction ?? 1);
+            foreach (var body in _moving)
+            {
+                var m = body.State;
+                body.State = m with
+                {
+                    Position = m.Position + m.Velocity * duration,
+                    Angle = MathF.IEEERemainder(m.Angle + m.AngularVelocity * duration, MathF.Tau)
+                };
+                body.UpdateBounds();
+            }
+            if (disk == null || best is not { } impact) return;
             remaining -= duration;
-            lastObstacle = impact.Obstacle;
-            var obstacle = _bodies[impact.Obstacle];
+            disk.State = disk.State with { Position = impact.Center };
+            disk.UpdateBounds();
+            lastA = disk.Id;
+            lastB = impact.Obstacle;
+            var obstacle = _bodies[lastB];
             var point = impact.Center - disk.Radius * impact.Normal;
-            // Reuse restitution, spin and Coulomb friction from the discrete contact solver.
             Contact(obstacle, disk, impact.Normal, point, 0);
             var constraint = _constraints[^1];
             _constraints.RemoveAt(_constraints.Count - 1);
@@ -149,4 +178,6 @@ public sealed partial class RigidWorld2D
         }
         if (remaining > 0) SweepLimitReached = true;
     }
+
+    private readonly List<Body> _moving = [];
 }

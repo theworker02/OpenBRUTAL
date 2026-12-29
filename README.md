@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Relay from source](#relay-networked-physics). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Lumen from source](#lumen-lighting-studio). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,51 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Lumen lighting studio
+
+![Seven simulated spheres on a reflective floor with cyan, amber and violet light](docs/gallery/lumen.png)
+
+Build `main` first. Lumen runs on the CPU and uses local UDP sockets. It is available in the development build and requires no Vulkan installation.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --lumen samples/scripts/lumen.obr lumen.png 4
+```
+
+Open `lumen.png`. Three glowing spheres illuminate a copper surface, a polished metal sphere, a violet sphere and a smaller teal sphere. The console reports **120 frames in five windows**. The reference run recorded nine disk collisions. The final argument limits rendering workers to a value between 1 and 128.
+
+1. Open [lumen.obr](samples/scripts/lumen.obr) and change the cyan hue from `181` to `105`.
+2. Change the exposure expression for index `7` to `return 0.65;`.
+3. Run the same command with `green.png` as the output. Compare the reflected light on the floor and silver sphere. Each run creates a new file.
+
+### From simulation to pixels
+
+```mermaid
+flowchart LR
+    A["7 continuous disks"] --> B["120 simulation ticks"]
+    B --> C["5 UDP windows"]
+    C --> D["Reassemble by tick"]
+    D --> E["Interpolate poses"]
+    E --> F["LightStudio"]
+    G["Scripted materials"] --> F
+    F --> H["sRGB PNG"]
+```
+
+The 2D simulation supplies horizontal positions for a 3D scene. Each disk becomes a sphere resting on the floor. The receiver stores out-of-order frames by tick, then samples halfway between the last two updates. The sender retries only the missing packets in each window.
+
+The [CPU renderer](src/OpenBrutal.Graphics/LightStudio.cs) traces four primary rays per pixel and one reflection bounce. It combines colored lights, approximate soft shadows and GGX specular highlights in linear RGB. Bloom runs before tone mapping and sRGB conversion. For Vulkan mesh rendering, see [Relay](#relay-networked-physics).
+
+### Lighting functions
+
+| Expression | Meaning |
+| --- | --- |
+| `hsv(180, 1, 1)` | Opaque cyan. Hue wraps in degrees. Saturation and value range from zero to one. |
+| `expose(0xFFFFFFFF, -1)` | Halve linear intensity and preserve alpha. Accepts −32 through 32 stops. |
+| `addLight(a, b)` | Add linear RGB, clamp to display range and return opaque color. Input alpha is ignored. |
+| `fresnel(0.5, 0.04)` | Estimate reflectance from the view cosine and normal-incidence reflectance. Both inputs must be in [0, 1]. |
+| `falloff(3, 3)` | Return half intensity at a distance of three units. Distance must be nonnegative and the half-power radius positive. |
+
+Read the [lighting and networking contracts](docs/runtime.md#lumen-integration) before adapting the sample to your own simulation.
 
 ## Relay networked physics
 
@@ -1070,7 +1115,7 @@ Download [BibTeX](CITATION.bib) or use the [Citation File Format metadata](CITAT
 
 Run `pwsh -File tools/release/pack.ps1` from the repository root with PowerShell 7 and the .NET 10 SDK. The script reads the version from `Directory.Build.props` and publishes a framework-dependent build. It includes the scripts, sample configuration, license, notices and a [quick-start guide](tools/release/START-HERE.md).
 
-The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo, Relay loopback simulation, Horizon renderer and texture generator. After all checks pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
+The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo, Relay loopback simulation, Lumen render, Horizon renderer and texture generator. After all checks pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
 
 ### Work on the framework
 
