@@ -1,0 +1,124 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Text.Json;
+
+namespace OpenBrutal.Graphics;
+
+/// <summary>Extract a local-space triangle primitive from a glTF 2.0 binary file with one embedded buffer.</summary>
+public static class GlbMesh
+{
+    private readonly record struct Accessor(int Offset, int Stride, int Count, int Width);
+
+    public static MeshData Read(ReadOnlyMemory<byte> file, int meshIndex = 0, int primitiveIndex = 0)
+    {
+        if (file.Length is < 28 or > 128 * 1024 * 1024) throw new FormatException("Invalid GLB size.");
+        try { return Parse(file, meshIndex, primitiveIndex); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException
+            or IndexOutOfRangeException or OverflowException or ArgumentException)
+        {
+            throw new FormatException("Invalid GLB mesh or accessor.", e);
+        }
+    }
+
+    private static int Int(JsonElement node, string key, int fallback = 0) =>
+        node.TryGetProperty(key, out var value) ? value.GetInt32() : fallback;
+
+    private static ReadOnlyMemory<byte> Chunk(ref ReadOnlyMemory<byte> remaining, uint type)
+    {
+        var header = remaining.Span;
+        if (header.Length < 8 || BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != type)
+            throw new FormatException("Unexpected GLB chunk.");
+        int length = BinaryPrimitives.ReadInt32LittleEndian(header);
+        if (length <= 0 || length % 4 != 0 || length > remaining.Length - 8)
+            throw new FormatException("Invalid GLB chunk length.");
+        var chunk = remaining.Slice(8, length);
+        remaining = remaining[(8 + length)..];
+        return chunk;
+    }
+
+    private static MeshData Parse(ReadOnlyMemory<byte> file, int meshIndex, int primitiveIndex)
+    {
+        if (!file.Span.StartsWith("glTF"u8) || BinaryPrimitives.ReadUInt32LittleEndian(file.Span[4..]) != 2 ||
+            BinaryPrimitives.ReadInt32LittleEndian(file.Span[8..]) != file.Length)
+            throw new FormatException("Expected GLB version 2.");
+        var remaining = file[12..];
+        var json = Chunk(ref remaining, 0x4E4F534A);
+        if (json.Length > 8 * 1024 * 1024) throw new FormatException("GLB metadata too large.");
+        var binary = Chunk(ref remaining, 0x004E4942).Span;
+        if (!remaining.IsEmpty) throw new FormatException("Extra GLB chunks are unsupported.");
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var buffers = root.GetProperty("buffers");
+        if (root.GetProperty("asset").GetProperty("version").GetString() != "2.0" ||
+            root.TryGetProperty("extensionsRequired", out _) || buffers.GetArrayLength() != 1 ||
+            buffers[0].TryGetProperty("uri", out _))
+            throw new FormatException("Expected one embedded glTF 2.0 buffer without required extensions.");
+        int size = Int(buffers[0], "byteLength");
+        if (size <= 0 || binary.Length - size is < 0 or > 3) throw new FormatException("Invalid binary length.");
+        var primitive = root.GetProperty("meshes")[meshIndex].GetProperty("primitives")[primitiveIndex];
+        if (Int(primitive, "mode", 4) != 4) throw new FormatException("Expected TRIANGLES.");
+        var attributes = primitive.GetProperty("attributes");
+
+        Accessor Get(JsonElement index, string type, int elements)
+        {
+            var a = root.GetProperty("accessors")[index.GetInt32()];
+            bool scalar = type == "SCALAR";
+            int component = Int(a, "componentType");
+            int width = component switch
+            {
+                5121 when scalar => 1, 5123 when scalar => 2, 5125 when scalar => 4,
+                5126 when !scalar => 4,
+                _ => throw new FormatException("Unsupported component type.")
+            };
+            if (a.GetProperty("type").GetString() != type || a.TryGetProperty("sparse", out _) ||
+                (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()))
+                throw new FormatException("Unsupported accessor format.");
+            var view = root.GetProperty("bufferViews")[a.GetProperty("bufferView").GetInt32()];
+            int start = Int(view, "byteOffset"), bytes = Int(view, "byteLength");
+            int offset = Int(a, "byteOffset"), count = Int(a, "count");
+            int stride = Int(view, "byteStride", width * elements);
+            if (Int(view, "buffer", -1) != 0 || start < 0 || bytes <= 0 || (long)start + bytes > size ||
+                offset < 0 || offset % width != 0 || start % width != 0 ||
+                count <= 0 || count > (scalar ? 12_000_000 : 4_000_000) ||
+                stride < width * elements || stride > 252 || stride % width != 0 ||
+                (scalar && view.TryGetProperty("byteStride", out _)) ||
+                offset + (long)(count - 1) * stride + width * elements > bytes)
+                throw new FormatException("Accessor outside buffer view or unsupported stride.");
+            return new(start + offset, stride, count, width);
+        }
+
+        var positions = Get(attributes.GetProperty("POSITION"), "VEC3", 3);
+        var normals = Get(attributes.GetProperty("NORMAL"), "VEC3", 3);
+        var uv = attributes.TryGetProperty("TEXCOORD_0", out var coord) ? Get(coord, "VEC2", 2) : default;
+        if (positions.Count != normals.Count || (uv.Count != 0 && uv.Count != positions.Count))
+            throw new FormatException("Mismatched vertex counts.");
+        var ids = primitive.TryGetProperty("indices", out var index) ? Get(index, "SCALAR", 1) : default;
+        int count = ids.Count == 0 ? positions.Count : ids.Count;
+        if (count % 3 != 0) throw new FormatException("Incomplete triangle.");
+        var indices = new uint[count];
+        for (int i = 0; i < count; i++)
+        {
+            var data = binary[(ids.Offset + i * ids.Stride)..];
+            indices[i] = ids.Width switch
+            {
+                1 => data[0], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data),
+                4 => BinaryPrimitives.ReadUInt32LittleEndian(data), _ => (uint)i
+            };
+            if (indices[i] >= positions.Count) throw new FormatException("Invalid vertex index.");
+        }
+
+        var vertices = new MeshVertex[positions.Count];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            var p = binary[(positions.Offset + i * positions.Stride)..];
+            var n = binary[(normals.Offset + i * normals.Stride)..];
+            var t = binary[(uv.Offset + i * uv.Stride)..];
+            vertices[i] = new(new Vector3(F(p), F(p[4..]), F(p[8..])),
+                new Vector3(F(n), F(n[4..]), F(n[8..])),
+                uv.Count == 0 ? Vector2.Zero : new Vector2(F(t), F(t[4..])));
+        }
+        return new MeshData(vertices, indices);
+    }
+
+    private static float F(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadSingleLittleEndian(bytes);
+}

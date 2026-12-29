@@ -23,6 +23,7 @@ public sealed unsafe class GlfwWindow : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Poll();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int State(nint window);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int KeyState(nint window, int key);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Cursor(nint window, out double x, out double y);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetSize(nint window, int width, int height);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Size(nint window, out int w, out int h);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint Extensions(out uint count);
@@ -73,6 +74,26 @@ public sealed unsafe class GlfwWindow : IDisposable
     public bool ShouldClose { get { CheckThread(); return module.Invoke<State, int>("glfwWindowShouldClose", f => f(window)) != 0; } }
     /// <summary>GLFW key code (e.g. 256 for Escape); polling reflects current key state.</summary>
     public bool IsKeyDown(int key) { CheckThread(); return module.Invoke<KeyState, int>("glfwGetKey", f => f(window, key)) == 1; }
+    /// <summary>Logical coordinates relative to the upper left of the content area.</summary>
+    public (double X, double Y) CursorPosition
+    {
+        get
+        {
+            CheckThread();
+            return module.Invoke<Cursor, (double, double)>("glfwGetCursorPos", f =>
+            {
+                f(window, out double x, out double y);
+                return (x, y);
+            });
+        }
+    }
+
+    public bool IsMouseButtonDown(int button)
+    {
+        CheckThread();
+        if ((uint)button > 7) throw new ArgumentOutOfRangeException(nameof(button));
+        return module.Invoke<KeyState, int>("glfwGetMouseButton", f => f(window, button)) == 1;
+    }
     /// <summary>Request a logical window size; framebuffer pixels can differ on high-DPI displays.
     /// Poll events, then query FramebufferSize for the actual render extent.</summary>
     public void Resize(int width, int height)

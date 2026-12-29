@@ -10,7 +10,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. This development branch adds scripting and Core utilities. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. This development branch adds a scriptable simulation, audio, UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Get started
 
@@ -32,6 +32,26 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Run a complete simulation
+
+From the repository root after a Release build, run the [impact demo](samples/OpenBrutal.Playground/ImpactDemo.cs).
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --impact samples/scripts/impact.obr impact.wav
+```
+
+The demo simulates one second in 60 fixed steps. A moving circle hits a stationary obstacle. The [damage rule](samples/scripts/impact.obr) reads the collision impulse and updates an ECS health component. The mixer places a short noise burst at the collision frame, and two loopback sockets verify the final position.
+
+```text
+Tick 60 | impacts 1 | health 84 | UDP verified
+```
+
+The second line reports the 95th percentile of simulation step time and the output path. Open `impact.wav` in an audio player. The demo creates a new file and leaves existing files untouched. Choose a fresh filename on subsequent runs. This sample requires local UDP access and runs without Vulkan, speakers or a display.
+
+Try changing the exponent in `pow(force, 2)` to `1` and running again with a different filename. The same impact now removes four health points, leaving **96**. Restore the example before running the test suite.
+
+See the [runtime guide](docs/runtime.md) for the component APIs, file formats, limits and benchmark results.
 
 ## Write a script
 
@@ -72,15 +92,19 @@ At one second the camera is **8** units away. Try elapsed times of `0` and `2` f
 | `+ -` | Unary signs, addition and subtraction |
 | `* / %` | Multiplication, division and remainder, evaluated before addition |
 | `(expression)` | Overrides precedence |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | Compare two arithmetic expressions. True returns 1 and false returns 0. |
+| `test ? yes : no` | Evaluate only the selected expression. Zero is false. |
+| `floor(x)`, `ceil(x)` | Round toward negative or positive infinity |
+| `pow(x,y)`, `atan2(y,x)` | Exponentiation and signed angle in radians |
 | `abs(x)`, `sqrt(x)` | Magnitude and square root |
 | `sin(x)`, `cos(x)` | Trigonometric functions in radians |
 | `min(a,b)`, `max(a,b)` | Smaller or larger value |
 | `clamp(x,lo,hi)` | Inclusive bounds with `lo <= hi` |
 | `lerp(a,b,t)` | Linear interpolation using `a + (b - a) * t`. Allows extrapolation. |
 
-Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. Terminate statements with a semicolon. Operators of equal binary precedence associate left to right. Parameters cannot shadow existing globals. Declare names before use.
+Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. Terminate statements with a semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Conditional expressions have the lowest precedence and associate right to left. Parameters cannot shadow existing globals. Declare names before use.
 
-This first language version supports numeric expressions only. It has no strings, loops, branches, recursion, file operations or native calls. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, runtime depth to 96 and calls to 10,000 per run including built-ins. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+This first language version supports numeric expressions only. It has no strings, loops, recursion, file operations or native calls. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, runtime depth to 96 and calls to 10,000 per run including built-ins. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
 ## Embed a script
 
@@ -90,7 +114,7 @@ From an existing .NET 10 application, add a project reference. Adjust the relati
 dotnet add reference ../OpenBRUTAL/src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj
 ```
 
-Parse once when loading a level. Reuse the program for multiple entities. Each invocation gets fresh variables and allocates managed state, so measure before using it inside a tight simulation loop.
+Parse once when loading a level. Reuse the program for multiple entities. Each invocation gets fresh variables. Reuse the input array to avoid a new argument array per call. See the [benchmark](docs/runtime.md#script-benchmark) before using scripts in a tight loop.
 
 ```csharp
 using OpenBrutal.Scripting;
@@ -140,15 +164,19 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 
 | Module | Implementation |
 |---|---|
-| Core | Checked alignment, bounded fixed-step timekeeping, UTF-8, localization and event logging |
-| Scripting | Numeric programs with host inputs, mutable variables and user-defined functions |
+| Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, localization and event logging |
+| Scripting | Numeric programs with inputs, functions, mutable variables and lazy conditionals |
+| Physics | Planar circles and 3D spheres, static obstacles, gravity, restitution and impulses |
+| Audio | Mono voice playback into stereo buffers, pan, gain, looping and PCM WAV export |
+| Networking | Bounded position snapshots and latest-tick UDP reception |
+| Diagnostics | Rolling frame statistics and terminal plots |
 | Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool, opt-in guarded allocations and live/peak/reserved-byte accounting |
 | Collections | Growable unmanaged vector, fixed-capacity FIFO ring queue, open-addressed hash map |
 | Interop | Dynamic native library loading, symbol resolution and scoped native calls |
 | Mathematics | SRT transforms, quaternion rotation and axis-aligned bounding boxes/ray tests |
 | Concurrency | Validated dependency DAG, dependency-driven ready queue, bounded workers, failure/cancellation propagation; wave baseline |
 | ECS | Generational entities, sparse sets, fixed SoA chunks and generalized archetype migration |
-| Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ and PNG import |
+| Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ, PNG and GLB mesh import, mesh compaction, CPU overlay |
 | Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 
 The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.

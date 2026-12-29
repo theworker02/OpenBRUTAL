@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Core/OpenBrutal.Core.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Memory/OpenBrutal.Memory.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Collections/OpenBrutal.Collections.csproj" />

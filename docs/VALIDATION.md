@@ -80,3 +80,7 @@ The first hosted alpha.4 strict run completed all 78 functional cases but the ru
 .NET SDK 10.0.400 on Windows, AMD Radeon RX 7800 XT. Release build with one MSBuild node and shared compilation disabled produced zero warnings and errors. The runner reported 87/87 with OPENBRUTAL_REQUIRE_VULKAN=1. The run exercised GPU transfer, triangle readback and 17 persistent offscreen frames. Desktop WSI was disabled and no Windows C layout fixture was supplied.
 
 The health and camera CLI samples returned 70 and 8 respectively with the README inputs. All C# examples in the README compiled and ran together in a temporary .NET 10 console project.
+
+## Simulation runtime
+
+Release build, Windows x64, .NET SDK 10.0.400 and Radeon RX 7800 XT. The runner reported 101/101 with OPENBRUTAL_REQUIRE_VULKAN=1. Desktop WSI and the native Windows ABI fixture were unavailable. Mouse polling remains covered by the optional desktop test. Local UDP loopback, software controls, simulated contacts, WAV output, GLB fixtures, compression, conditional scripts and concurrent evaluations ran locally. See [runtime measurements](runtime.md#script-benchmark).

@@ -42,8 +42,11 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Numeric scripting library, command-line runner and examples for health and camera distance.
 - [x] Strict UTF-8 native strings, culture-aware messages and filtered log events.
 - [x] COL-01 collision churn and allocation-failure recovery during compaction and growth.
-- [ ] Add comparisons and lazy conditional expressions. Test that an unused branch cannot trigger arithmetic errors.
-- [ ] Benchmark repeated script evaluation and document allocations per run.
+- [x] Add comparisons and lazy conditional expressions. Test that an unused branch cannot trigger arithmetic errors.
+- [x] Benchmark repeated script evaluation and document allocations per run.
+- [x] Integrate scripted ECS updates, sphere contacts, PCM export, frame timings and UDP loopback.
+- [x] Read selected GLB primitives, compact meshes and add CPU overlay controls.
+- [ ] Expand the [coverage table](COMPATIBILITY.md) with per-module behavioral fixtures for remaining native integrations.
 
 ## Next — hardening and ABI expansion
 - [ ] **MEM-01**: guarded allocation diagnostics, allocation counters, sanitizer/Valgrind experiments and lifetime misuse analysis. Accept: reproducible leak checks and documented overhead.
@@ -54,7 +57,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] **TEST-01**: formal ABI and memory tests for ARM64, CI test output and fuzzing.
 
 ## 0.2.0 — graphics and platform
-- [ ] Expand the GLFW adapter into a reusable platform abstraction (mouse, resize, event queue, multiple windows).
+- [ ] Expand the GLFW adapter into a reusable platform abstraction (queued input, multiple windows and per-display scaling).
 - [ ] Separate graphics/present queue families, present-fence retirement via swapchain maintenance, dynamic render extent and robust surface-loss recovery.
 - [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences, dynamic asset lifetime, staging allocator and dedicated allocation support.
 - [ ] GPU integration tests on physical hardware/Windows WSI. Add mipmaps, sRGB color handling, material system, point lights, shadows and PBR research.
@@ -62,11 +65,11 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 ## 0.3.0 — data-oriented engine services
 - [ ] Expand generalized ECS with query filters, structural change buffers, deterministic iteration option and parallel scheduling.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
-- [ ] Extend asset import beyond bounded OBJ/PNG: glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
+- [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
-- [ ] Networking transport and replication, script integration with ECS, audio, diagnostics, plugin lifecycle.
+- [ ] Reliable replication, script component bindings, audio device output, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.

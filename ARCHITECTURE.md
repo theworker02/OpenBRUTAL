@@ -21,7 +21,16 @@ flowchart TB
   Game --> Vulkan --> Interop --> Core
   Vulkan --> Graphics
   Game --> Collections
+  Game --> Scripting
+  Game --> Physics
+  Game --> Audio
+  Game --> Networking
+  Game --> Diagnostics
 ```
+
+## Runtime composition
+
+The [simulation demo](samples/OpenBrutal.Playground/ImpactDemo.cs) maps contact impulses to script inputs and writes resulting health into an ECS column. Its host mixes audio, samples timings and sends the final position. Each service can run independently. See [runtime contracts](docs/runtime.md) for ownership, numerical limits and transport details.
 
 ## Scripting and host services
 

@@ -8,6 +8,23 @@ using OpenBrutal.Vulkan;
 using OpenBrutal.Scripting;
 using System.Globalization;
 
+if (args is ["--impact", ..])
+{
+    if (args.Length != 3)
+    {
+        Console.Error.WriteLine("Usage: --impact rule.obr output.wav");
+        return 2;
+    }
+    try { return await ImpactDemo.RunAsync(args[1], args[2]); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException
+        or OperationCanceledException or System.Net.Sockets.SocketException or InvalidDataException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--script", ..])
 {
     if (args.Length < 2)

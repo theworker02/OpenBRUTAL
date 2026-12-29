@@ -10,9 +10,177 @@ using OpenBrutal.ECS;
 using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
 using OpenBrutal.Scripting;
+using OpenBrutal.Audio;
+using OpenBrutal.Diagnostics;
+using OpenBrutal.Networking;
+using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("script indexed storage handles interleaved inputs, wide frames and concurrent runs", Sync(()=>{
+        var source = string.Concat(Enumerable.Range(0, 70).Select(i => $"let v{i}={i};"));
+        var script = BrutalScript.Parse(source +
+            "input x; let n=x+v69; input y; fn f(a,b,c,d,e,g,h,i,j)=a+j+n; return f(x,0,0,0,0,0,0,0,y);");
+        Parallel.For(0, 100, i => Eq(69d + 3 * i, script.Run(i,i)));
+        Throws<FormatException>(() => BrutalScript.Parse("let x=x; return x;"));
+    })),
+    ("overlay click capture, slider drag and clipped RGBA fill", Sync(()=>{
+        var ui = new Overlay();
+        byte[] pixels = new byte[32];
+        var button = new UiRect(-1, -1, 3, 2);
+        ui.Begin(Vector2.Zero, true);
+        True(!ui.Button(1, button));
+        Throws<ArgumentException>(() => ui.Button(1, button));
+        ui.Draw(pixels, 4, 2);
+        Eq((byte)255, pixels[3]);
+        Eq((byte)0, pixels[11]);
+        ui.Begin(Vector2.Zero, false);
+        True(ui.Button(1, button));
+        ui.Draw(pixels, 4, 2);
+        var slider = new UiRect(0, 1, 3, 1);
+        ui.Begin(Vector2.One, true);
+        Eq(.5f, ui.Slider(2, slider, 0));
+        ui.Draw(pixels, 4, 2);
+        ui.Begin(new(20, 2), true);
+        Eq(1f, ui.Slider(2, slider, .5f));
+        ui.Draw(pixels, 4, 2);
+    })),
+    ("GLB interleaved triangle, UVs and index bounds", Sync(()=>{
+        var bytes = GlbFixture.Triangle();
+        var mesh = GlbMesh.Read(bytes);
+        Eq(3, mesh.Vertices.Length);
+        Eq(Vector3.UnitX, mesh.Vertices[1].Position);
+        Eq(Vector2.UnitY, mesh.Vertices[2].UV);
+        True(mesh.Indices.SequenceEqual(new uint[]{0,2,1}));
+        bytes[^2] = 3;
+        Throws<FormatException>(() => GlbMesh.Read(bytes));
+        Throws<FormatException>(() => GlbMesh.Read(bytes[..^1]));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(int.MaxValue)));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(2)));
+    })),
+    ("script precedence, lazy branches and built-ins", Sync(()=>{
+        Eq(8d, BrutalScript.Parse("return 1+2*3 >= 7 ? pow(2,3) : 1/0;").Run());
+        Eq(5d, BrutalScript.Parse("return 0 ? sqrt(-1) : 3 != 4 ? ceil(4.1) : 8;").Run());
+        Eq(3d, BrutalScript.Parse("return floor(3.9) + atan2(0,1);").Run());
+        Eq(1d, BrutalScript.Parse("return (1==1)*(2>1)*(3<=4)*(0<1);").Run());
+        Throws<FormatException>(() => BrutalScript.Parse("return 1 ? 3;"));
+        Throws<FormatException>(() => BrutalScript.Parse("return 1 = 2;"));
+        Throws<FormatException>(() => BrutalScript.Parse("return 1 ? 1 : unknown;"));
+        Throws<FormatException>(() => BrutalScript.Parse("return " + string.Concat(Enumerable.Repeat("0?1:", 60)) + "1;"));
+        var rule = BrutalScript.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "impact.obr")));
+        Eq(84d, rule.Run(100, 4));
+        Eq(100d, rule.Run(100, .5));
+    })),
+    ("planar solver exchanges velocities and conserves momentum", Sync(()=>{
+        var world = new ParticleWorld(planar: true);
+        world.Add(new(-Vector3.UnitX, Vector3.UnitX, .5f, 1, 1));
+        world.Add(new(Vector3.UnitX, -Vector3.UnitX, .5f, 1, 1));
+        world.Step(.5f, Vector3.Zero);
+        Eq(-Vector3.UnitX, world[0].Velocity);
+        Eq(Vector3.Zero, world[0].Velocity + world[1].Velocity);
+        Eq(2f, world.Contacts.Single().Impulse);
+        world.Step(.1f, Vector3.Zero);
+        Eq(0, world.Contacts.Count);
+        Throws<ArgumentException>(() => world.Step(1, Vector3.UnitZ));
+        Throws<ArgumentException>(() => world.Add(new(Vector3.Zero, Vector3.Zero, float.NaN)));
+    })),
+    ("3D solver handles static bodies and coincident centers", Sync(()=>{
+        var world = new ParticleWorld();
+        world.Add(new(Vector3.Zero, Vector3.Zero, .5f, 0));
+        world.Add(new(Vector3.UnitZ * 2, Vector3.Zero, .5f));
+        world.Step(1, -Vector3.UnitZ);
+        Eq(Vector3.Zero, world[0].Position);
+        Eq(.5f, world[1].Velocity.Z);
+        world[1] = new(Vector3.Zero, Vector3.Zero, .5f);
+        world.Step(1, Vector3.Zero);
+        Eq(Vector3.UnitX, world[1].Position);
+    })),
+    ("stereo mixer preserves cursors, pan, looping and clipping", Sync(()=>{
+        var mixer = new StereoMixer();
+        mixer.Play([1, .25f], pan: -1);
+        long id = mixer.Play([.75f], loop: true);
+        float[] frame = new float[2];
+        mixer.Mix(frame);
+        Eq(1f, frame[0]); Eq(.75f, frame[1]);
+        True(mixer.Stop(id));
+        mixer.Mix(frame);
+        Eq(.25f, frame[0]); Eq(0f, frame[1]);
+        Eq(0, mixer.ActiveVoices);
+        mixer.Mix(frame);
+        Eq(0f, frame[0]);
+        Throws<ArgumentException>(() => mixer.Play([float.NaN]));
+        Throws<ArgumentException>(() => mixer.Mix(new float[3]));
+    })),
+    ("PCM wave header and sample conversion", Sync(()=>{
+        using var wave = new MemoryStream();
+        StereoMixer.WriteWave(wave, [-1, 1], 48000);
+        var bytes = wave.ToArray();
+        Eq(48, bytes.Length);
+        True(bytes.AsSpan(0,4).SequenceEqual("RIFF"u8));
+        Eq(48000, System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(24)));
+        True(bytes.AsSpan(44).SequenceEqual(new byte[]{0,128,255,127}));
+    })),
+    ("snapshot rejects duplicate IDs, oversized and malformed packets", Sync(()=>{
+        var poses = new Pose[] {new(1, Vector3.UnitX), new(2, Vector3.UnitY)};
+        byte[] data = SnapshotChannel.Encode(12, poses);
+        True(SnapshotChannel.TryDecode(data, out var decoded));
+        True(poses.SequenceEqual(decoded.Poses));
+        True(!SnapshotChannel.TryDecode(data.AsSpan(1), out _));
+        data.AsSpan(12,4).CopyTo(data.AsSpan(28));
+        True(!SnapshotChannel.TryDecode(data, out _));
+        Throws<ArgumentException>(() => SnapshotChannel.Encode(1, [poses[0], poses[0]]));
+        Throws<ArgumentOutOfRangeException>(() => SnapshotChannel.Encode(1, new Pose[75]));
+        Throws<ArgumentException>(() => SnapshotChannel.Encode(1, [new Pose(4, new(float.NaN))]));
+    })),
+    ("UDP loopback ignores stale ticks and supports cancellation", async ()=>{
+        using var a = new SnapshotChannel(new(System.Net.IPAddress.Loopback, 0));
+        using var b = new SnapshotChannel(new(System.Net.IPAddress.Loopback, 0));
+        a.Connect(b.LocalEndpoint);
+        b.Connect(a.LocalEndpoint);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        a.Send(9, []);
+        Eq(9UL, (await b.ReceiveAsync(timeout.Token)).Tick);
+        a.Send(9, []);
+        a.Send(8, []);
+        a.Send(10, []);
+        Eq(10UL, (await b.ReceiveAsync(timeout.Token)).Tick);
+        timeout.Cancel();
+        await ThrowsAsync<OperationCanceledException>(async () => await b.ReceiveAsync(timeout.Token));
+    }),
+    ("frame history evicts oldest and plots in order", Sync(()=>{
+        var history = new FrameHistory(3);
+        foreach (int ms in new[]{90,0,5,10}) history.Record(TimeSpan.FromMilliseconds(ms));
+        Eq(new FrameStats(3,5,10,10), history.Summarize());
+        Eq(" =@", history.Plot(10));
+        Throws<ArgumentOutOfRangeException>(() => history.Plot(0));
+    })),
+    ("UTF-8 builder failure preserves the terminator", Sync(()=>{
+        var text = new Utf8Builder(stackalloc byte[16]);
+        True(text.TryAppend("🚀"));
+        True(text.TryAppend(int.MinValue));
+        True(!text.TryAppend("!"));
+        Eq("🚀-2147483648", Utf8Z.Read(text.Terminated));
+        text.Clear();
+        Eq(0, text.Length);
+        Eq("", Utf8Z.Read(text.Terminated));
+    })),
+    ("bounded compressed blocks round trip and reject truncation", Sync(()=>{
+        byte[] original = new byte[2048];
+        new Random(42).NextBytes(original);
+        byte[] block = CompressedBlock.Pack(original);
+        True(original.SequenceEqual(CompressedBlock.Unpack(block)));
+        Eq(0, CompressedBlock.Unpack(CompressedBlock.Pack([])).Length);
+        Throws<InvalidDataException>(() => CompressedBlock.Unpack(block, 2047));
+        Throws<InvalidDataException>(() => CompressedBlock.Unpack(block[..^1]));
+    })),
+    ("mesh compaction preserves UV seams and index order", Sync(()=>{
+        var v = new MeshVertex(Vector3.Zero, Vector3.UnitZ, Vector2.Zero);
+        var seam = v with { UV = Vector2.One };
+        var mesh = MeshPacking.Compact(new MeshData([v, seam, v, v with { Position = Vector3.One }], [2,1,0]));
+        Eq(2, mesh.Vertices.Length);
+        Eq(seam, mesh.Vertices[1]);
+        True(mesh.Indices.SequenceEqual(new uint[]{0,1,0}));
+    })),
     ("UTF-8 native strings are strict, terminated and bounded", Sync(()=>{
         byte[] buffer = new byte[5];
         Eq(5, Utf8Z.Write("🚀", buffer));
@@ -175,6 +343,11 @@ var tests = new (string Name, Func<Task> Run)[]
         if(Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_WSI")!="1"){Console.WriteLine("  Persistent WSI opt-in.");return;}
         using var window=GlfwWindow.TryCreate(200,160,"Persistent mesh WSI",out string? error);
         if(window is null)throw new Exception(error);
+        window.PollEvents();
+        var cursor = window.CursorPosition;
+        True(double.IsFinite(cursor.X) && double.IsFinite(cursor.Y));
+        _ = window.IsMouseButtonDown(0);
+        Throws<ArgumentOutOfRangeException>(() => window.IsMouseButtonDown(8));
         var status=VulkanRuntime.SceneRenderer.TryCreate(128,96,[MeshData.Cube()],[TextureData.Checker(8,2)],out var renderer,out error,window:window);
         if(status!=VulkanSmokeStatus.Succeeded||renderer is null)throw new Exception($"Scene WSI {status}: {error}");
         using(renderer)

@@ -6,6 +6,7 @@ using OpenBrutal.Memory;
 using OpenBrutal.ECS;
 using OpenBrutal.Concurrency;
 using OpenBrutal.Graphics;
+using OpenBrutal.Scripting;
 
 int n=args.Length==0?100_000:int.Parse(args[0]);
 if(n<1||n>1_000_000)throw new ArgumentOutOfRangeException(nameof(n));
@@ -15,6 +16,30 @@ const int trials=7;
 long checksum=0;
 var results=new List<object>();
 if(!ecsOnly){
+var rule = BrutalScript.Parse("input hp; input force; return force < 1 ? hp : max(0, hp - force * force);");
+Measure("impact-csharp", () =>
+{
+    long sum = 0;
+    for (int i = 0; i < n; i++)
+    {
+        double force = i % 12;
+        sum += (long)(force < 1 ? 100 : Math.Max(0, 100 - force * force));
+    }
+    checksum = sum;
+});
+long expected = checksum;
+Measure("impact-script-parsed", () =>
+{
+    long sum = 0;
+    double[] inputs = [100, 0];
+    for (int i = 0; i < n; i++)
+    {
+        inputs[1] = i % 12;
+        sum += (long)rule.Run(inputs);
+    }
+    if (sum != expected) throw new InvalidOperationException("Script checksum mismatch.");
+    checksum = sum;
+});
 Measure("managed-list-add-sum",()=>{var v=new List<int>(n);for(int i=0;i<n;i++)v.Add(i);long sum=0;foreach(int i in v)sum+=i;checksum=sum;});
 Measure("native-vector-add-sum",()=>{using var v=new NativeVector<int>(n);for(int i=0;i<n;i++)v.Add(i);long sum=0;foreach(int i in v.Span)sum+=i;checksum=sum;});
 Measure("arena-allocate-write",()=>{using var a=new NativeArena(checked(n*64));long sum=0;for(int i=0;i<n;i++){var s=a.Allocate<int>(1);s[0]=i;sum+=s[0];}checksum=sum;});

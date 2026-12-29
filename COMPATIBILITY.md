@@ -20,9 +20,15 @@ This inventory follows the broad areas in the [public BRUTAL overview](https://g
 | Native interop and memory | Dynamic library calls, native buffers, arenas and pools | Broader ABI fixtures and platform testing |
 | Math, collections and scheduling | Transforms, spatial tests, native collections and bounded job dispatch | SIMD comparisons and worker reuse |
 | Text, localization and logging | Bounded UTF-8 strings, message fallback and synchronous events | Resource file loading and durable sinks |
-| Graphics and windows | Selected Vulkan and GLFW operations | Additional bindings, input events and multiple windows |
-| Dear ImGui, FMOD, RakNet, Jolt and Box2D | No bindings shipped | Evaluate each integration and its redistribution terms separately |
-| OpenBRUTAL additions | Numeric scripting, ECS and render planning | Script-driven entity updates and richer control flow |
+| Graphics and windows | Selected Vulkan and GLFW operations | Additional bindings, queued input events and multiple windows |
+| UI and monitoring | Software buttons and sliders, frame statistics and ASCII plots | ImGui, ImPlot, docking, remote monitor and RenderDoc integrations |
+| Physics | 2D circle and 3D sphere solver | General rigid bodies, joints, Jolt and Box2D bindings |
+| Audio | Stereo PCM mixing and WAV export | Hardware output, codecs, FMOD, OpenAL and SDL mixer |
+| Networking | Trusted-peer UDP snapshots | Reliable transport and RakNet integration |
+| Graphics toolchain | Vulkan subset and offline shader assets | OpenGL, VMA, ShaderC and Slang integrations |
+| Assets | OBJ, PNG, a GLB primitive subset, vertex compaction and zlib blocks | Full glTF scenes, KTX, GLI, stb, MeshOptimizer and compressed GPU textures |
+| Platform and text | GLFW mouse, keyboard and window operations, UTF-8 builder | SDL family, font rasterization, native file dialogs, NotCurses and analyzers |
+| OpenBRUTAL additions | Numeric scripting, ECS and render planning | Additional control flow and component bindings beyond the impact demo |
 
 Any future compatibility layer must be separate from original modules. Propose a public API behavior spec, identify independent sources, document provenance and license requirements, and write tests using authorized public inputs before a compatibility claim. Do not paste upstream code or treat its custom license as plain MIT. If third-party material is introduced, retain the applicable notices and review redistribution conditions.
 

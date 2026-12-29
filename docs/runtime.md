@@ -1,0 +1,65 @@
+# Simulation runtime
+
+[Run the demo](../README.md#run-a-complete-simulation) · [Source](../samples/OpenBrutal.Playground/ImpactDemo.cs) · [Coverage](../COMPATIBILITY.md)
+
+Each service is a separate .NET 10 project. The Playground owns the simulation loop and passes data between services. Only the demo needs all four. Callers own the lifetime of streams, sockets and output buffers.
+
+## Physics and rules
+
+Create a `ParticleWorld(planar: true)` for the XY plane or omit the flag for three dimensions. `Add` returns an index stable for the lifetime of that world. An inverse mass of zero makes a stationary obstacle. Use finite, moderately scaled coordinates, positive radii and restitution in [0, 1].
+
+```csharp
+using System.Numerics;
+using OpenBrutal.Physics;
+using OpenBrutal.Scripting;
+
+var world = new ParticleWorld(planar: true);
+world.Add(new Particle(-Vector3.UnitX * 2, Vector3.UnitX * 2, 0.5f, 1, 1));
+world.Add(new Particle(Vector3.Zero, Vector3.Zero, 0.5f, 0, 1));
+var rule = BrutalScript.Parse("input hp; input j; return j < 1 ? hp : max(0, hp - j*j);");
+double hp = 100;
+for (int tick = 0; tick < 60; tick++)
+{
+    world.Step(1f / 60, Vector3.Zero);
+    foreach (var hit in world.Contacts)
+        hp = rule.Run(hp, hit.Impulse);
+}
+Console.WriteLine(hp); // 84
+```
+
+The solver updates velocity before position and visits each pair once in insertion order. It separates overlaps by inverse mass and uses the smaller restitution. The contact list is replaced each step. Read contacts immediately. A separating overlap can generate a zero impulse. Coincident centers use the X axis. The work grows quadratically with body count. Use small steps and modest populations. Fast objects can tunnel. There is no angular motion, friction, continuous collision detection or joint solver. Recreate the world after numerical overflow as a failed step can leave earlier bodies updated.
+
+## Mixing and export
+
+`StereoMixer.Play` copies finite mono samples in [-1, 1] and returns a handle for `Stop`. It accepts gain from zero to one and pan from -1 (left) to 1 (right). Each `Mix` call replaces an even-length span with interleaved stereo samples. Voices carry their cursor across calls. The mixer sums before clipping. Use the same sample rate for every voice. `WriteWave` writes 16-bit stereo PCM at the supplied sample rate and leaves the stream open. The host supplies resampling and device playback.
+
+## Snapshots
+
+Bind two `SnapshotChannel` instances to loopback port zero. Connect each to the other’s `LocalEndpoint`. Call `Send(tick, poses)` and await `ReceiveAsync(token)` with a deadline. Each receiver tracks one peer. Start a fresh channel when the tick sequence restarts.
+
+The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, retransmission, discovery or session management.
+
+## Assets and tools
+
+- `GlbMesh.Read(bytes, meshIndex, primitiveIndex)` extracts one local-space triangle primitive. It follows the [Khronos glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) for the supported subset. Supply a JSON chunk followed by a single embedded binary chunk, float positions and normals, optional float UV0 and optional unsigned 8/16/32-bit indices. Interleaved attributes are supported. Maximum file size is 128 MiB with up to 8 MiB of JSON. Required extensions and sparse accessors are rejected. The loader does not apply scene transforms, materials, skinning or animation.
+- `MeshPacking.Compact` removes unused and duplicate vertices in first-use order. Different normals and texture coordinates preserve seams.
+- `CompressedBlock.Pack` stores OBZ1, two little-endian 32-bit lengths (decoded then encoded) and a zlib payload. Empty blocks consist of a header with zero lengths. `Unpack` limits decoded size to 16 MiB by default. Use for trusted local assets.
+- `Utf8Builder` reserves one terminal zero in caller-owned storage. Append text or integers. Insufficient space returns false and preserves the current text. Consume the span before reusing its storage.
+- `FrameHistory.Record` retains recent durations in a fixed-size ring. `Summarize` computes mean, nearest-rank p95 and maximum. `Plot` returns an ASCII trace in chronological order.
+- `Overlay.Begin` accepts pointer coordinates in target pixels and the primary button state. Submit positive unique IDs to `Button` and `Slider` each frame. `Draw` writes opaque clipped rectangles into an RGBA8 span and ends the frame. Buttons activate on release inside. Sliders retain drag capture outside their bounds. Use [GLFW input](https://www.glfw.org/docs/latest/group__input.html) through `GlfwWindow.CursorPosition` and `IsMouseButtonDown(0)`. Scale logical cursor coordinates to target pixels on high-DPI displays. The overlay is a CPU utility with no font or GPU backend.
+
+## Script benchmark
+
+```sh
+dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000
+```
+
+Windows x64 build 26300, 32 logical processors, SDK 10.0.400, .NET 10.0.11. Seven measured trials after two warmups. Each trial evaluates a quadratic damage rule 1,000 times, varying impulse from 0 through 11. The script is parsed outside the timing loop and the caller creates one two-element array per trial. The benchmark checks the sum against C#.
+
+| Implementation | Median ms per trial | Median managed bytes per trial | Checksum |
+|---|---:|---:|---:|
+| Initial dictionary evaluator | 0.7114 | 248,040 | 59,731 |
+| Indexed evaluator | 0.1730 | 40 | 59,731 |
+| Direct C# in the indexed run | 0.0058 | 0 | 59,731 |
+
+The indexed evaluator assigns slots at parse time. Up to 64 globals and eight parameters per call use stack storage. Larger frames use managed arrays. The 40-byte figure includes the reusable input array. Timings are local observations for this workload. Allocation measurements are process-wide and may include background activity.

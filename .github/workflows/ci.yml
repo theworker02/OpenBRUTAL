@@ -53,6 +53,12 @@ jobs:
         run: |
           result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25)
           test "${result%$'\r'}" = 70
+      - name: Verify simulation, script, PCM export and loopback replication
+        shell: bash
+        run: |
+          result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --impact samples/scripts/impact.obr impact.wav)
+          grep -F 'Tick 60 | impacts 1 | health 84 | UDP verified' <<< "$result"
+          test "$(wc -c < impact.wav)" -eq 192044
       - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
       - run: dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000
   vulkan-software:

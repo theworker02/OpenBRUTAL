@@ -16,6 +16,10 @@
     <None Include="../../tools/vulkan/layout-linux-x64.txt" Link="layout-linux-x64.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Physics/OpenBrutal.Physics.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Audio/OpenBrutal.Audio.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Networking/OpenBrutal.Networking.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Diagnostics/OpenBrutal.Diagnostics.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj" />
   </ItemGroup>
 </Project>
