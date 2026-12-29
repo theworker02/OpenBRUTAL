@@ -77,6 +77,16 @@ jobs:
           grep -F '60,1,6,5,0' route.csv
       - name: Check the lettering host signature without a native library
         run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
+      - name: Check trace streams and scripted distance joint
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --trace samples/scripts/pendulum.obr 0 > result.txt 2> kick.jsonl
+          test "$(tr -d '\r\n' < result.txt)" = "2.5"
+          grep -F '"Label":"kick","Value":2.5' kick.jsonl
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --pendulum samples/scripts/pendulum.obr pendulum.csv pendulum.png
+          test -s pendulum.png
+          test "$(wc -l < pendulum.csv)" -eq 721
+          grep -F '180,-1,' pendulum.csv
       - name: Verify persistent steering and headless preview
         shell: bash
         run: |

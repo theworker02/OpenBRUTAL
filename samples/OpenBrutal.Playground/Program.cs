@@ -9,6 +9,22 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--pendulum", ..])
+{
+    if (args.Length != 4)
+    {
+        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png");
+        return 2;
+    }
+    try { PendulumDemo.Run(args[1], args[2], args[3]); return 0; }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--steer" or "--steer-preview", ..])
 {
     bool preview = args[0] == "--steer-preview";
@@ -149,11 +165,11 @@ if (args is ["--impact", ..])
     }
 }
 
-if (args is ["--script" or "--check" or "--steps", ..])
+if (args is ["--script" or "--trace" or "--check" or "--steps", ..])
 {
     if (args.Length < 2 || (args[0] == "--steps" && args.Length < 3))
     {
-        Console.Error.WriteLine("Usage: --script file.obr [number ...], --steps file.obr count [number ...] or --check file.obr [name/arity ...]");
+        Console.Error.WriteLine("Usage: --script or --trace file.obr [number ...], --steps file.obr count [number ...] or --check file.obr [name/arity ...]");
         return 2;
     }
     try
@@ -182,6 +198,12 @@ if (args is ["--script" or "--check" or "--steps", ..])
             var instance = script.CreateSession();
             for (int i = 0; i < count; i++)
                 Console.WriteLine(instance.Step(inputs).ToString("R", CultureInfo.InvariantCulture));
+        }
+        else if (args[0] == "--trace")
+        {
+            double result = script.RunTraced(inputs, entry =>
+                Console.Error.WriteLine(System.Text.Json.JsonSerializer.Serialize(entry)));
+            Console.WriteLine(result.ToString("R", CultureInfo.InvariantCulture));
         }
         else Console.WriteLine(script.Run(inputs).ToString("R", CultureInfo.InvariantCulture));
         return 0;

@@ -34,6 +34,10 @@ flowchart TB
 
 The [simulation demo](samples/OpenBrutal.Playground/ImpactDemo.cs) maps contact impulses to script inputs and writes resulting health into an ECS column. Its host mixes audio, samples timings and sends the final position. Each service can run independently. See [runtime contracts](docs/runtime.md) for ownership, numerical limits and transport details.
 
+## Distance constraints
+
+Each 2D world owns its joints. The solver rotates local anchors into world space once for the velocity passes and reuses the contact solver's effective mass calculation. Equal and opposite impulses cancel relative velocity along the rod. After contact correction, each position pass recomputes the anchor geometry because neighboring links can move a shared body. The solver caps each angular correction at 0.2 radians.
+
 ## Scripting and host services
 
 OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts can call only built-ins, declared script functions and host callbacks explicitly supplied at parse time. The host owns callback lifetime and thread safety. The Playground handles file loading and diagnostics.

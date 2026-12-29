@@ -231,7 +231,9 @@ return total;
 | `speed = speed + 1;` | Updates a declared variable |
 | `const cap = 100;` | Binds a read-only numeric value when execution reaches the declaration |
 | `state p = [0, 0];` | Persists a scalar or fixed-size array across successful steps |
-| `assert(condition);` | Stops the step with a line number if the condition is zero |
+| `assert(condition, "message");` | Stops the step with a line number and optional message if the condition is zero |
+| `match(x) { 1: a, _: b }` | Evaluates one branch using exact numeric equality and a required final fallback |
+| `trace("label", value);` | Evaluates a value and emits a labeled diagnostic when a listener is attached |
 | `approach(x, target, step)` | Moves toward the target without overshoot. Step must be nonnegative. |
 | `hypot(x, y)` | Length of a two-dimensional vector |
 | `sign(x)`, `round(x)` | Sign and nearest integer, with ties rounded to even |
@@ -270,6 +272,29 @@ Declare names before use. Inputs and functions belong at the top level. Block va
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+
+## Run a scripted pendulum
+
+The [pendulum rule](samples/scripts/pendulum.obr) returns a horizontal impulse for each simulation tick. After the Release build, run these commands from the repository root. Choose fresh output filenames each time.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --trace samples/scripts/pendulum.obr 0
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --pendulum samples/scripts/pendulum.obr pendulum.csv pendulum.png
+```
+
+The first command prints `2.5` on stdout and a JSON record on stderr with the line number, label and value. Try tick `1` for a quiet frame or `180` for the second kick. Use `--trace` with any numeric script that accepts positional inputs.
+
+```text
+input tick;
+assert(tick >= 0, "tick must be nonnegative");
+let kick = match(tick) { 0: 2.5, 180: -1, 360: 1.5, _: 0 };
+if (kick != 0) { trace("kick", kick); }
+return kick;
+```
+
+The second command runs a 1 kg bob on a 2 m rod for 720 ticks at 120 Hz. The PNG plots horizontal position in meters against tick number. Each CSV row records the tick, impulse in N·s, post-step coordinates and signed length error in meters. Change `180: -1` to `180: 0` and rerun with new filenames to see how the second kick changes the swing.
+
+See [distance joints and script diagnostics](docs/runtime.md#distance-joints) for the embedding API and solver limits.
 
 ## Embed a script
 

@@ -4,6 +4,7 @@ namespace OpenBrutal.Scripting;
 
 /// <summary>The argument span is borrowed for this call only.</summary>
 public delegate double ScriptCallback(ReadOnlySpan<double> arguments);
+public readonly record struct ScriptTrace(int Line, string Label, double Value);
 public sealed record HostFunction(string Name, int Arity, ScriptCallback Callback);
 
 /// <summary>A parsed numeric program. Runs use isolated variables and may execute concurrently.</summary>
@@ -14,10 +15,11 @@ public sealed partial class BrutalScript
     private delegate Outcome Statement(Frame frame);
     private delegate double Expression(Frame frame);
     private sealed record Function(int Arity, Expression Body);
-    private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth)
+    private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth, Action<ScriptTrace>? trace)
     {
         public readonly Span<double> Globals = globals;
         public readonly ReadOnlySpan<double> Locals = locals;
+        public readonly Action<ScriptTrace>? Trace = trace;
         public readonly Span<int> Calls = calls;
         public readonly int Depth = depth;
     }
@@ -69,14 +71,17 @@ public sealed partial class BrutalScript
         return session is null ? Evaluate(ordered) : session.Step(ordered);
     }
 
-    private double Evaluate(ReadOnlySpan<double> inputs)
+    public double RunTraced(ReadOnlySpan<double> inputs, Action<ScriptTrace> trace) =>
+        Evaluate(inputs, trace ?? throw new ArgumentNullException(nameof(trace)));
+
+    private double Evaluate(ReadOnlySpan<double> inputs, Action<ScriptTrace>? trace = null)
     {
         // Names resolve at parse time. Every slot is assigned before any expression can read it.
         Span<double> globals = _slotCount <= 64 ? stackalloc double[_slotCount] : new double[_slotCount];
-        return Evaluate(inputs, globals, false);
+        return Evaluate(inputs, globals, false, trace);
     }
 
-    private double Evaluate(ReadOnlySpan<double> inputs, Span<double> globals, bool resume)
+    private double Evaluate(ReadOnlySpan<double> inputs, Span<double> globals, bool resume, Action<ScriptTrace>? trace)
     {
         if (inputs.Length != _inputs.Count)
             throw new ArgumentException($"Expected {_inputs.Count} finite input values.", nameof(inputs));
@@ -85,9 +90,9 @@ public sealed partial class BrutalScript
             if (!double.IsFinite(inputs[i])) throw new ArgumentException("Expected finite input.", nameof(inputs));
             globals[_inputs[i]] = inputs[i];
         }
-        // Function calls and loop iterations have independent per-run budgets.
-        Span<int> calls = stackalloc int[] { 10000, 10000 };
-        var frame = new Frame(globals, [], calls, 0);
+        // Function calls, loop iterations and trace statements have independent per-run budgets.
+        Span<int> calls = stackalloc int[] { 10000, 10000, 10000 };
+        var frame = new Frame(globals, [], calls, 0, trace);
         foreach (var (execute, once) in _statements)
         {
             if (resume && once) continue;
@@ -286,15 +291,32 @@ public sealed partial class BrutalScript
 
         private Statement ParseStatement(string keyword, List<string>? declared)
         {
-            if (keyword == "assert" && Take('('))
+            if (keyword == "trace" && Take('('))
             {
                 int line = source.AsSpan(0, _pos).Count('\n') + 1;
-                var check = Conditional();
+                string label = Message();
+                Require(',');
+                var expression = Conditional();
                 Require(')');
                 Require(';');
                 return frame =>
                 {
-                    if (check(frame) == 0) throw new InvalidOperationException($"Assertion failed at line {line}.");
+                    if (--frame.Calls[2] < 0) throw new InvalidOperationException("Trace limit exceeded.");
+                    double value = expression(frame);
+                    frame.Trace?.Invoke(new(line, label, value));
+                    return default;
+                };
+            }
+            if (keyword == "assert" && Take('('))
+            {
+                int line = source.AsSpan(0, _pos).Count('\n') + 1;
+                var check = Conditional();
+                string suffix = Take(',') ? ": " + Message() : ".";
+                Require(')');
+                Require(';');
+                return frame =>
+                {
+                    if (check(frame) == 0) throw new InvalidOperationException($"Assertion failed at line {line}{suffix}");
                     return default;
                 };
             }
@@ -490,7 +512,7 @@ public sealed partial class BrutalScript
             return frame =>
             {
                 if (frame.Depth >= 96) throw new InvalidOperationException("Evaluation depth exceeded.");
-                return result(new Frame(frame.Globals, frame.Locals, frame.Calls, frame.Depth + 1));
+                return result(new Frame(frame.Globals, frame.Locals, frame.Calls, frame.Depth + 1, frame.Trace));
             };
         }
 
@@ -574,6 +596,65 @@ public sealed partial class BrutalScript
             };
         }
 
+        private string Message()
+        {
+            Require('"');
+            var text = new System.Text.StringBuilder();
+            while (_pos < source.Length)
+            {
+                char c = source[_pos++];
+                if (c == '"') return text.ToString();
+                if (c == '\\')
+                {
+                    if (_pos == source.Length || source[_pos] is not ('\\' or '"'))
+                        throw Error("Only quotes and backslashes can be escaped.");
+                    c = source[_pos++];
+                }
+                if (char.IsControl(c) || text.Length >= 256) throw Error("Invalid diagnostic text.");
+                text.Append(c);
+            }
+            throw Error("Unterminated diagnostic text.");
+        }
+
+        private Expression Match()
+        {
+            Require('(');
+            var selector = Conditional();
+            Require(')');
+            Require('{');
+            var arms = new Dictionary<double, Expression>();
+            while (!Take('_'))
+            {
+                bool negative = Take('-');
+                if (!negative) Take('+');
+                Peek();
+                double key = Number();
+                Require(':');
+                if (!arms.TryAdd(negative ? -key : key, Conditional())) throw Error("Duplicate match key.");
+                Require(',');
+            }
+            Require(':');
+            var fallback = Conditional();
+            Require('}');
+            return frame => arms.TryGetValue(selector(frame), out var arm) ? arm(frame) : fallback(frame);
+        }
+
+        private double Number()
+        {
+            int start = _pos;
+            while (_pos < source.Length && (char.IsAsciiDigit(source[_pos]) || source[_pos] == '.')) _pos++;
+            if (_pos < source.Length && source[_pos] is 'e' or 'E')
+            {
+                _pos++;
+                if (_pos < source.Length && source[_pos] is '+' or '-') _pos++;
+                while (_pos < source.Length && char.IsAsciiDigit(source[_pos])) _pos++;
+            }
+            if (!double.TryParse(source.AsSpan(start, _pos - start), NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+                CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number))
+                throw Error("Invalid number.");
+            return number;
+        }
+
         private Expression Primary()
         {
             if (Take('('))
@@ -584,20 +665,11 @@ public sealed partial class BrutalScript
             }
             if (char.IsAsciiDigit(Peek()) || Peek() == '.')
             {
-                int start = _pos;
-                while (_pos < source.Length && (char.IsAsciiDigit(source[_pos]) || source[_pos] == '.')) _pos++;
-                if (_pos < source.Length && source[_pos] is 'e' or 'E')
-                {
-                    _pos++;
-                    if (_pos < source.Length && source[_pos] is '+' or '-') _pos++;
-                    while (_pos < source.Length && char.IsAsciiDigit(source[_pos])) _pos++;
-                }
-                if (!double.TryParse(source.AsSpan(start, _pos - start), NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
-                    CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number))
-                    throw Error("Invalid number.");
+                double number = Number();
                 return _ => number;
             }
             string name = Name();
+            if (name == "match" && Peek() == '(' && !_functions.ContainsKey(name)) return Match();
             if (name == "len" && Peek() == '(' && !_functions.ContainsKey(name))
             {
                 Require('(');
@@ -655,7 +727,7 @@ public sealed partial class BrutalScript
                 }
                 Span<double> locals = count <= 8 ? stackalloc double[count] : new double[count];
                 for (int i = 0; i < count; i++) locals[i] = args[i](frame);
-                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1));
+                return function.Body(new Frame(frame.Globals, locals, frame.Calls, frame.Depth + 1, frame.Trace));
             };
         }
 

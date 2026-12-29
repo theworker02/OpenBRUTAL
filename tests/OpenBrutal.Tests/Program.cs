@@ -19,6 +19,77 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("match selects once and evaluates only the chosen expression", Sync(()=>{
+        int calls=0;
+        var p=BrutalScript.Parse("""
+            input x;
+            return match(read(x)) { -1e1: 4, +.5: match(x) { .5: 9, _: 1/0 }, _: 1/x };
+            """,new HostFunction("read",1,a=>{calls++;return a[0];}));
+        Eq(4d,p.Run(-10)); Eq(9d,p.Run(.5)); Eq(.25,p.Run(4)); Eq(3,calls);
+        Throws<ArithmeticException>(()=>p.Run(0));
+        Eq(2d,BrutalScript.Parse("fn match(x)=x+1; return match(1);").Run());
+    })),
+    ("match rejects duplicate numeric keys and incomplete arms", Sync(()=>{
+        foreach(string arms in new[]{"0:2,-0:3,_:0","1:2","x:2,_:0","_:0,1:2","1e999:2,_:0"})
+            Throws<FormatException>(()=>BrutalScript.Parse("return match(0){"+arms+"};"));
+    })),
+    ("traces preserve source lines and rollback on callback failure", Sync(()=>{
+        var s=BrutalScript.Parse("""
+            state n=0;
+            n+=1;
+            trace("tick \"A\" #1",n);
+            return n;
+            """).CreateSession();
+        var log=new List<ScriptTrace>();
+        Eq(1d,s.Step([],log.Add)); Eq(new ScriptTrace(3,"tick \"A\" #1",1),log.Single());
+        Throws<IOException>(()=>s.Step([],_=>throw new IOException()));
+        Eq(1d,s.GetState("n")); Eq(2d,s.Step([]));
+    })),
+    ("diagnostics validate strings, values and per-run trace budget", Sync(()=>{
+        foreach(string label in new[]{"bad\\t","unclosed\"","two\nlines",new string('x',257)})
+            Throws<FormatException>(()=>BrutalScript.Parse("trace(\""+label+"\",1); return 0;"));
+        Throws<ArithmeticException>(()=>BrutalScript.Parse("trace(\"x\",1/0); return 0;").Run());
+        var p=BrutalScript.Parse("repeat(5001){trace(\"a\",1);trace(\"b\",2);} return 0;");
+        int count=0;
+        Throws<InvalidOperationException>(()=>p.RunTraced([],_=>count++));
+        Eq(10000,count);
+        try { BrutalScript.Parse("\nassert(0,\"bad tick\"); return 0;").Run(); }
+        catch(InvalidOperationException e){ Eq("Assertion failed at line 2: bad tick",e.Message); return; }
+        throw new Exception("Expected assertion failure.");
+    })),
+    ("fixed distance stays bounded under gravity and releases", Sync(()=>{
+        var w=new RigidWorld2D();
+        int a=w.AddCircle(default,.1f,0), b=w.AddCircle(new(new(0,-2),new(3,0)),.1f);
+        int id=w.AddDistanceJoint(a,b,2);
+        for(int i=0;i<720;i++){w.Step(1f/120,new(0,-9.81f)); Near(0,w.GetDistanceJoint(id).Error);}
+        Eq(Vector2.Zero,w[a].Position);
+        True(w.RemoveDistanceJoint(id)); True(!w.RemoveDistanceJoint(id));
+        Throws<KeyNotFoundException>(()=>w.GetDistanceJoint(id));
+        w.ApplyImpulse(b,new(10,0)); w.Step(1,default);
+        True(w[b].Position.Length()>3);
+    })),
+    ("distance constraints conserve linear momentum and separate coincident anchors", Sync(()=>{
+        var w=new RigidWorld2D();
+        int a=w.AddCircle(default,.1f), b=w.AddCircle(new(new(2,0),new(4,0)),.1f,3);
+        int id=w.AddDistanceJoint(a,b,2);
+        w.Step(.1f,default);
+        Near(3,w[a].Velocity.X); Near(3,w[b].Velocity.X); Near(0,w.GetDistanceJoint(id).Error);
+        w.RemoveDistanceJoint(id);
+        int next=w.AddDistanceJoint(a,b,1,new(2,0));
+        True(next!=id); w.Step(.1f,default); Near(0,w.GetDistanceJoint(next).Error);
+    })),
+    ("rotated anchors drive angular velocity and reject invalid joints", Sync(()=>{
+        var w=new RigidWorld2D();
+        int a=w.AddCircle(default,.1f,0), b=w.AddBox(new(new(2,-1),new(1,0),MathF.PI/2),new(1));
+        int id=w.AddDistanceJoint(a,b,2,default,Vector2.UnitX);
+        Near(0,w.GetDistanceJoint(id).Error);
+        w.Step(.01f,default);
+        True(w[b].AngularVelocity>0); Near(0,w.GetDistanceJoint(id).Error);
+        Throws<ArgumentException>(()=>w.AddDistanceJoint(b,b,1));
+        Throws<ArgumentException>(()=>w.AddDistanceJoint(a,w.AddCircle(default,.1f,0),1));
+        Throws<ArgumentOutOfRangeException>(()=>w.AddDistanceJoint(a,b,float.NaN));
+        Throws<ArgumentException>(()=>w.AddDistanceJoint(a,b,2,new(float.PositiveInfinity,0)));
+    })),
     ("stateful inputs and arrays persist per session only", Sync(()=>{
         var program=BrutalScript.Parse("""
             input x;

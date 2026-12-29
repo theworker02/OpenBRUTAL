@@ -33,6 +33,38 @@ for (int i = 0; i < 240; i++)
 - Box contacts use four separating axes and clipped incident edges. Read `Contacts` before the next step. Each pair can produce two points. Their positions describe the contact before penetration correction. The normal points from the lower ID to the higher one. Impulses accumulate over the solver passes for this step.
 - This is a single-threaded, discrete solver with translational penetration correction. Fast objects can cross thin obstacles between steps. Reduce the timestep and test representative scenes. There is no continuous detection, joint solver, sleeping or cross-platform bitwise determinism guarantee. Rebuild the world after numerical overflow.
 
+## Distance joints
+
+```csharp
+var world = new RigidWorld2D();
+int peg = world.AddCircle(default, .05f, mass: 0);
+int bob = world.AddCircle(new Motion2D(new(0, -2)), .15f);
+int rod = world.AddDistanceJoint(peg, bob, 2);
+world.ApplyImpulse(bob, new Vector2(2.5f, 0));
+world.Step(1f / 120, new(0, -9.81f));
+DistanceJoint2D snapshot = world.GetDistanceJoint(rod);
+Console.WriteLine(snapshot.Error);
+world.RemoveDistanceJoint(rod);
+```
+
+Optional `localA` and `localB` offsets rotate with each body and default to the center. The snapshot reports world-space anchors and the requested length. Positive error means stretch. Length must be between 0.0001 and 1,000,000 inclusive. Use distinct bodies with at least one movable endpoint. Removing an already absent joint returns false. Reading a removed ID throws `KeyNotFoundException`.
+
+Linked bodies still collide. Choose a length compatible with their geometry. Coincident anchors use the positive X axis for the first correction. Chains and competing contacts can retain residual error. Use small fixed time steps and increase `iterations` for long chains. Discrete integration can damp the swing over time.
+
+## Script diagnostics and selection
+
+`match(value) { -1: left, 1: right, _: idle }` evaluates its selector once. Each key is a unique finite numeric literal, optionally signed. Equality uses double precision, so use integer ticks for schedules. All branches are parsed and only the selected branch runs. A previously declared function named `match` keeps its call syntax.
+
+```csharp
+var rule = BrutalScript.Parse(File.ReadAllText("samples/scripts/pendulum.obr"));
+var entries = new List<ScriptTrace>();
+double impulse = rule.RunTraced([0], entries.Add);
+var session = rule.CreateSession();
+double next = session.Step([180], entries.Add);
+```
+
+Trace labels and optional assertion messages accept up to 256 UTF-16 code units without control characters. Escape a quote with `"` and a backslash with `\`. These literals are confined to diagnostics. Trace statements always evaluate their argument and consume a separate budget of 10,000 per run or step. A listener receives the one-based line, label and numeric value synchronously. Exceptions abort the step before state commits. Previously delivered events and other external effects remain visible.
+
 ## Physics and rules
 
 Create a `ParticleWorld(planar: true)` for the XY plane or omit the flag for three dimensions. `Add` returns an index stable for the lifetime of that world. An inverse mass of zero makes a stationary obstacle. Use finite, moderately scaled coordinates, positive radii and restitution in [0, 1].

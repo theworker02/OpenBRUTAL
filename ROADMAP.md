@@ -80,7 +80,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Expand generalized ECS with deterministic iteration and parallel scheduling.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
 - [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
-- [ ] Add continuous collision detection, distance joints and sleeping to the 2D solver.
+- [x] Constrain rotating local anchors with 2D distance joints and measure drift in a scripted pendulum.
+- [x] Select numeric cases with match expressions and report labeled values and assertion messages.
+- [ ] Add continuous collision detection and sleeping to the 2D solver.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility

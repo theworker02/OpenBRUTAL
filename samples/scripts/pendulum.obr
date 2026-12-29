@@ -1,0 +1,11 @@
+# Horizontal impulse in newton-seconds at the start of each tick.
+input tick;
+assert(tick >= 0, "tick must be nonnegative");
+let kick = match(tick) {
+    0: 2.5,
+    180: -1,
+    360: 1.5,
+    _: 0
+};
+if (kick != 0) { trace("kick", kick); }
+return kick;

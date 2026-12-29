@@ -112,3 +112,7 @@ The lettering syntax check accepted advance/1 and rejected advance/2. Linux CI i
 The Windows x64 Release runner reported 150/150 with the SDL2 dummy video driver, FreeType fixture and offscreen Vulkan enabled. C11 static assertions against the installed SDL2 headers checked the event union, flags, pixel format and offsets. The software renderer returned the expected 3,072 opaque RGBA pixels. Two hidden windows received synthetic input in order. The test disposed them and opened another window after reinitializing the video subsystem.
 
 The CPU preview simulated 240 ticks. Tests covered braking, wall reflection, state arrays, isolated sessions, reset, reentry, failed assertions and rollback. No human keyboard input or visible desktop window was exercised. Linux execution, Windows Vulkan presentation and its C layout fixture remain unverified locally.
+
+## Distance joints and script diagnostics
+
+The Windows x64 Release run passed 157/157 tests with SDL2 dummy video, FreeType and offscreen Vulkan enabled. Tests exercise unequal masses, rotated and coincident anchors, a fixed pivot, removal, lazy numeric selection, trace budgets and callback rollback. The 720-step pendulum checks absolute rod error below 0.0001 m after every step. This tolerance covers the included single rod. Joint chains and conflicting contacts can accumulate larger errors.

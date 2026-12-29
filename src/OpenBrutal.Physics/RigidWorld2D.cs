@@ -149,10 +149,20 @@ public sealed partial class RigidWorld2D
             }
         }
         var constraints = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_constraints);
+        foreach (var joint in _joints.Values) joint.Prepare();
         for (int pass = 0; pass < iterations; pass++)
+        {
             foreach (ref var c in constraints) Solve(ref c);
+            foreach (var joint in _joints.Values) joint.SolveVelocity();
+        }
 
         CorrectPositions(constraints);
+        for (int pass = 0; pass < iterations && _joints.Count > 0; pass++)
+        {
+            bool changed = false;
+            foreach (var joint in _joints.Values) changed |= joint.Correct();
+            if (!changed) break;
+        }
         foreach (ref readonly var c in constraints)
             _contacts.Add(new(c.A.Id, c.B.Id, c.Point, c.Normal, c.Depth, c.NormalImpulse, c.TangentImpulse));
         foreach (var body in _bodies)

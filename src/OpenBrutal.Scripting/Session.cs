@@ -21,7 +21,9 @@ public sealed partial class BrutalScript
 
         public double StepNamed(IReadOnlyDictionary<string, double> inputs) => _program.EvaluateNamed(inputs, this);
 
-        public double Step(ReadOnlySpan<double> inputs)
+        public double Step(ReadOnlySpan<double> inputs) => Step(inputs, null);
+
+        public double Step(ReadOnlySpan<double> inputs, Action<ScriptTrace>? trace)
         {
             Enter();
             try
@@ -29,7 +31,7 @@ public sealed partial class BrutalScript
                 if (IsInitialized)
                     foreach (var (start, count) in _program._state.Values)
                         _current.AsSpan(start, count).CopyTo(_working.AsSpan(start, count));
-                double result = _program.Evaluate(inputs, _working, IsInitialized);
+                double result = _program.Evaluate(inputs, _working, IsInitialized, trace);
                 (_working, _current) = (_current, _working);
                 IsInitialized = true;
                 return result;
