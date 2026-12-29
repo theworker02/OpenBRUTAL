@@ -9,6 +9,30 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--steer" or "--steer-preview", ..])
+{
+    bool preview = args[0] == "--steer-preview";
+    if (args.Length != (preview ? 3 : 2))
+    {
+        Console.Error.WriteLine("Usage: --steer steering.obr or --steer-preview steering.obr new-image.png");
+        return 2;
+    }
+    try
+    {
+        var demo = new SteeringDemo(args[1]);
+        if (preview) demo.Preview(args[2]);
+        else demo.Run();
+        return 0;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException
+        or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or KeyNotFoundException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--type", ..])
 {
     if (args.Length != 4)
@@ -125,11 +149,11 @@ if (args is ["--impact", ..])
     }
 }
 
-if (args is ["--script" or "--check", ..])
+if (args is ["--script" or "--check" or "--steps", ..])
 {
-    if (args.Length < 2)
+    if (args.Length < 2 || (args[0] == "--steps" && args.Length < 3))
     {
-        Console.Error.WriteLine("Usage: --script file.obr [number ...] or --check file.obr [name/arity ...]");
+        Console.Error.WriteLine("Usage: --script file.obr [number ...], --steps file.obr count [number ...] or --check file.obr [name/arity ...]");
         return 2;
     }
     try
@@ -149,8 +173,17 @@ if (args is ["--script" or "--check", ..])
             return 0;
         }
         var script = BrutalScript.Parse(source);
-        var inputs = args.Skip(2).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture));
-        Console.WriteLine(script.Run(inputs.ToArray()).ToString("R", CultureInfo.InvariantCulture));
+        bool step = args[0] == "--steps";
+        var inputs = args.Skip(step ? 3 : 2).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
+        if (step)
+        {
+            if (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count is < 1 or > 10000)
+                throw new ArgumentException("Step count must be between 1 and 10000.");
+            var instance = script.CreateSession();
+            for (int i = 0; i < count; i++)
+                Console.WriteLine(instance.Step(inputs).ToString("R", CultureInfo.InvariantCulture));
+        }
+        else Console.WriteLine(script.Run(inputs).ToString("R", CultureInfo.InvariantCulture));
         return 0;
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException

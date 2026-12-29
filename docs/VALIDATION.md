@@ -106,3 +106,9 @@ The route command sent 121 OBS1 snapshots through a TCP loopback connection. Its
 Windows x64 Release, .NET SDK 10.0.400. The runner reported 142/142 with offscreen Vulkan and the FreeType fixture enabled. The C program compiled against MSYS2 UCRT64 FreeType headers matched all 11 checked field offsets. Rendering used local Arial Bold at two test sizes, with additional 164 px and 38 px specimens. No typeface or native binary is shipped. An invalid font produced a managed error. The standard run also passed without the optional font fixture.
 
 The lettering syntax check accepted advance/1 and rejected advance/2. Linux CI is configured to compile the fixture and run with DejaVu Sans Bold. Linux execution, Windows desktop WSI and the Windows Vulkan ABI fixture were not validated in this local run.
+
+## Persistent scripts and SDL2
+
+The Windows x64 Release runner reported 150/150 with the SDL2 dummy video driver, FreeType fixture and offscreen Vulkan enabled. C11 static assertions against the installed SDL2 headers checked the event union, flags, pixel format and offsets. The software renderer returned the expected 3,072 opaque RGBA pixels. Two hidden windows received synthetic input in order. The test disposed them and opened another window after reinitializing the video subsystem.
+
+The CPU preview simulated 240 ticks. Tests covered braking, wall reflection, state arrays, isolated sessions, reset, reentry, failed assertions and rollback. No human keyboard input or visible desktop window was exercised. Linux execution, Windows Vulkan presentation and its C layout fixture remain unverified locally.

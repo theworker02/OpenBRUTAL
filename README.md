@@ -33,6 +33,35 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
 
+## Run the steering demo
+
+The [steering script](samples/scripts/steering.obr) owns position, velocity and distance. The host supplies horizontal input, vertical input and braking at 60 ticks per second. Both commands work without SDL2, a window or a GPU.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --steps samples/scripts/steering.obr 3 1 0 0
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --steer-preview samples/scripts/steering.obr steering.png
+```
+
+The first command simulates holding the right arrow for three ticks. It prints **12**, **24** and **36** on separate lines as speed builds. The preview runs a different four-second input sequence and writes a new PNG. Choose an unused output path.
+
+![Steering preview with a motion trail, speed, position and distance](docs/steering.png)
+
+### Control the simulation
+
+Install SDL2 on Windows or Linux x64 to use the interactive window. On Windows, point the process to a trusted SDL2 DLL. This PowerShell example uses an existing MSYS2 UCRT64 installation.
+
+```powershell
+$env:OPENBRUTAL_SDL2 = 'C:\msys64\ucrt64\bin\SDL2.dll'
+```
+
+Linux uses `libSDL2-2.0.so.0` by default. From a desktop session, run the following command.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --steer samples/scripts/steering.obr
+```
+
+Use the **arrow keys** to steer, **Space** to brake, **R** to reset and **Esc** to quit. Change `thrust` or `maximum` and restart the demo to try a different response. See [SDL2 setup and tests](tools/sdl2/README.md).
+
 ## Inspect a 2D collision
 
 Generate a standalone replay of a disk hitting a stack of 12 boxes. Run this command after building the solution.
@@ -179,6 +208,20 @@ return sum;
 
 Use `range(5, 0, -2)` to visit 5, 3 and 1. The counter is read-only inside the loop and goes out of scope at the closing brace. Bounds and step must be signed 32-bit integers. The default step is 1. Zero is invalid. A step pointing away from the stop produces zero iterations.
 
+### Remember values between ticks
+
+Declare persistent values with `state` at the top level before the first control block. Use `let` for temporary calculations. Save the following as `counter.obr` and run `dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --steps counter.obr 3 4`. The program prints 4, 8 and 12.
+
+```text
+input amount;
+state total = 0;
+assert(amount >= 0);
+total += amount;
+return total;
+```
+
+`--steps` accepts 1 to 10,000 steps and reuses the same inputs each time. `--script` starts fresh on every invocation. Failed steps preserve committed state. Host callback side effects cannot be rolled back.
+
 ### Language reference
 
 | Syntax | Behavior |
@@ -187,6 +230,11 @@ Use `range(5, 0, -2)` to visit 5, 3 and 1. The counter is read-only inside the l
 | `let speed = 2.5;` | Declares a mutable double-precision number |
 | `speed = speed + 1;` | Updates a declared variable |
 | `const cap = 100;` | Binds a read-only numeric value when execution reaches the declaration |
+| `state p = [0, 0];` | Persists a scalar or fixed-size array across successful steps |
+| `assert(condition);` | Stops the step with a line number if the condition is zero |
+| `approach(x, target, step)` | Moves toward the target without overshoot. Step must be nonnegative. |
+| `hypot(x, y)` | Length of a two-dimensional vector |
+| `sign(x)`, `round(x)` | Sign and nearest integer, with ties rounded to even |
 | `x += 1;` | Updates a variable with `+=`, `-=`, `*=`, `/=` or `%=` |
 | `if (condition) { … } else { … }` | Runs one block. The else block is optional. |
 | `repeat (count) { … }` | Evaluates the count once. Requires a nonnegative integer. |
@@ -217,7 +265,7 @@ Use `range(5, 0, -2)` to visit 5, 3 and 1. The counter is read-only inside the l
 
 Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. End declarations, assignments and returns with semicolons. Control blocks use braces without a trailing semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Logical AND binds more tightly than OR. Both follow comparisons. Conditional expressions have the lowest precedence and associate right to left. Zero is false. Logical operators return 0 or 1.
 
-Declare names before use. Inputs and functions belong at the top level. Block variables are local to their braces and initialize on every entry. Active names cannot be shadowed. Keep a final top-level return even when a block returns early. Older scripts that used `const`, `true`, `false`, `if`, `else`, `repeat`, `while`, `for`, `break` or `continue` as names must rename them.
+Declare names before use. Inputs and functions belong at the top level. Block variables are local to their braces and initialize on every entry. Active names cannot be shadowed. Keep a final top-level return even when a block returns early. Older scripts that used `const`, `true`, `false`, `if`, `else`, `repeat`, `while`, `for`, `break`, `continue`, `sign`, `round`, `hypot` or `approach` as names must rename them.
 
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
@@ -231,7 +279,7 @@ From an existing .NET 10 application, add a project reference. Adjust the relati
 dotnet add reference ../OpenBRUTAL/src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj
 ```
 
-Parse once when loading a level. Reuse the program for multiple entities. Each invocation gets fresh variables. Reuse the input array to avoid a new argument array per call. See the [benchmark](docs/runtime.md#script-benchmark) before using scripts in a tight loop.
+Parse once when loading a level. Reuse the program for multiple entities. Ordinary Run and RunNamed calls get fresh variables. Reuse the input array to avoid a new argument array per call. See the [benchmark](docs/runtime.md#script-benchmark) before using scripts in a tight loop.
 
 ```csharp
 using OpenBrutal.Scripting;
@@ -262,6 +310,27 @@ double height = route.RunNamed(new Dictionary<string, double>
 });
 Console.WriteLine(height); // 5
 ```
+
+### Step a script from C#
+
+Create one session per moving entity. Pass new inputs on each tick. `GetState` reads a committed scalar or one element of an array.
+
+```csharp
+using OpenBrutal.Scripting;
+
+var movement = BrutalScript.Parse(File.ReadAllText("samples/scripts/steering.obr"));
+var vehicle = movement.CreateSession();
+vehicle.Step([1, 0, 0]);
+double speed = vehicle.StepNamed(new Dictionary<string, double>
+{
+    ["horizontal"] = 1, ["vertical"] = 0, ["brake"] = 0
+});
+Console.WriteLine(speed); // 24
+Console.WriteLine(vehicle.GetState("position", 0));
+vehicle.Reset();
+```
+
+See [session semantics](docs/runtime.md#script-sessions) for thread safety and initialization.
 
 ### Register a C# function
 
@@ -347,7 +416,8 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Module | Implementation |
 |---|---|
 | Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, JSON translations and JSON Lines logging |
-| Scripting | Arrays, block functions, named inputs, host callbacks, constants, range loops, short-circuit logic and early returns |
+| Platform | Optional SDL2 software windows, queued keyboard and pointer events, RGBA frame presentation |
+| Scripting | Persistent state, arrays, assertions, block functions, named inputs, callbacks, range loops and motion math |
 | Text | Optional FreeType 2 glyph rasterization, measurement and clipped RGBA compositing |
 | Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
 | Audio | PCM WAV decoding, mixing, pan, gain, looping, WAV export and optional Windows playback |

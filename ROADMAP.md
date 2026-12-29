@@ -56,6 +56,8 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Add range loops, break and continue, scientific literals and explicit host callbacks.
 - [x] Rasterize scalable glyphs through optional FreeType 2 bindings and validate the ABI against native headers.
 - [ ] Add kerning, text shaping, fallback faces and multiline layout.
+- [x] Add persistent script state, assertions and motion math with step rollback.
+- [x] Integrate SDL2 multi-window software presentation and queued keyboard and mouse input.
 - [ ] Expand the [coverage table](COMPATIBILITY.md) with per-module behavioral fixtures for remaining native integrations.
 
 - [x] Add 2D rotating boxes, disk contacts, angular impulses and an offline collision replay.
@@ -69,7 +71,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] **TEST-01**: formal ABI and memory tests for ARM64, CI test output and fuzzing.
 
 ## 0.2.0 — graphics and platform
-- [ ] Expand the GLFW adapter into a reusable platform abstraction (queued input, multiple windows and per-display scaling).
+- [ ] Extend SDL2 and GLFW support with per-display scaling, controller events and text input.
 - [ ] Separate graphics/present queue families, present-fence retirement via swapchain maintenance, dynamic render extent and robust surface-loss recovery.
 - [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences, dynamic asset lifetime, staging allocator and dedicated allocation support.
 - [ ] GPU integration tests on physical hardware/Windows WSI. Add mipmaps, sRGB color handling, material system, point lights, shadows and PBR research.

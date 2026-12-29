@@ -77,6 +77,13 @@ jobs:
           grep -F '60,1,6,5,0' route.csv
       - name: Check the lettering host signature without a native library
         run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
+      - name: Verify persistent steering and headless preview
+        shell: bash
+        run: |
+          steps=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --steps samples/scripts/steering.obr 3 1 0 0 | tr -d '\r')
+          test "$steps" = $'12\n24\n36'
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --steer-preview samples/scripts/steering.obr steering.png
+          test -s steering.png
       - name: Verify rigid-body collision replay
         shell: bash
         run: |
@@ -100,7 +107,12 @@ jobs:
       - name: Install Mesa, validation layers, GLFW and a virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libglfw3 xvfb xauth gcc spirv-tools libfreetype-dev fonts-dejavu-core
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libglfw3 xvfb xauth gcc spirv-tools libfreetype-dev fonts-dejavu-core libsdl2-dev
+      - name: Check SDL2 event ABI and enable native window tests
+        run: |
+          gcc -std=c11 $(sdl2-config --cflags) -fsyntax-only tools/sdl2/abi-layout.c
+          echo "OPENBRUTAL_SDL2_TEST=libSDL2-2.0.so.0" >> "$GITHUB_ENV"
+          echo "SDL_VIDEODRIVER=dummy" >> "$GITHUB_ENV"
       - name: Compile FreeType layout checks and select a system font
         run: |
           gcc -I/usr/include/freetype2 tools/freetype/abi-layout.c -o "$RUNNER_TEMP/ft-layout"

@@ -23,6 +23,7 @@ flowchart TB
   Game --> Collections
   Game --> Scripting
   Game --> Text --> Interop
+  Game --> Platform --> Interop
   Game --> Physics
   Game --> Audio
   Game --> Networking
@@ -38,6 +39,10 @@ The [simulation demo](samples/OpenBrutal.Playground/ImpactDemo.cs) maps contact 
 OpenBrutal.Scripting depends only on .NET. Parsing resolves declarations in source order and produces reusable expression delegates. Each run owns its variables, function frames and call budget. Arrays occupy contiguous slots and block functions can mutate only their local slots. The host supplies positional or named numeric inputs and receives a single number. Scripts can call only built-ins, declared script functions and host callbacks explicitly supplied at parse time. The host owns callback lifetime and thread safety. The Playground handles file loading and diagnostics.
 
 Core provides immutable message catalogs, synchronous event sinks and strict conversion of caller-owned UTF-8 buffers. Hosts choose the culture, logging destination and synchronization policy.
+
+## Simulation and window ownership
+
+A script session retains explicitly declared state between steps and commits only after a successful return. OpenBrutal.Platform provides optional SDL2 video, software rendering and event polling. A single main-thread owner routes the global event queue to multiple windows by ID. The steering host combines the two libraries while the preview uses the same simulation without native window creation.
 
 ## Scalable text
 

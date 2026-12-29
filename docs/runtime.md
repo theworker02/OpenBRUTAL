@@ -86,6 +86,16 @@ Array lengths are fixed by nonempty literal initializers. Array elements occupy 
 
 Functions bind only to earlier declarations, so there are no call cycles. Each block function owns a separate range of slots per run. The same function can appear in its own call arguments because the arguments finish before the outer call starts. Local declarations reinitialize on entry. Both function styles share the run's loop and call budgets.
 
+## Script sessions
+
+`CreateSession()` creates an independent instance of a parsed program. `Step` takes a span of positional inputs. `StepNamed` accepts the same names as `RunNamed`. Each step has a fresh loop and call budget. Ordinary `Run` and `RunNamed` calls are still stateless.
+
+Declare a scalar or nonempty array using `state` before the first top-level control block. Initializers can refer to inputs and earlier declarations. A successful first step stores those values with any subsequent mutations. Later steps skip state initializers and rerun ordinary declarations. `GetState(name, index)` reads the last successful value, defaulting to index zero. `Reset` discards all stored values. Reading before a successful step is an error.
+
+The session keeps two slot arrays. It copies committed state into the working array, executes, then swaps the arrays only on success. Early returns commit. Assertions, exceptions and budget exhaustion leave the last committed values unchanged. This does not undo external work by host callbacks. The first step after an initialization failure retries the initializers. Overlapping or reentrant operations on a session are rejected. Give concurrent entities separate sessions and ensure shared callbacks are thread-safe.
+
+`assert(expression);` reports its script line when the expression evaluates to zero. `approach(value, target, maximumChange)` clamps the change without overshooting. `hypot(x, y)` computes a vector length. `round` rounds midpoint ties to the nearest even number, and `sign` returns −1, 0 or 1. The [steering example](../samples/scripts/steering.obr) uses all but sign. See [SDL2 integration](../tools/sdl2/README.md) for the interactive host.
+
 ## Host functions
 
 `BrutalScript.Parse(source, bindings)` fixes the available callbacks when parsing. Each `HostFunction` names one function with 0–64 numeric arguments. Names use the same identifier rules as scripts. Duplicate names, keywords, built-ins and `len` are rejected. Arguments are evaluated in order. A short-circuited expression never invokes the callback. The callback sees a borrowed `ReadOnlySpan<double>` valid only for its synchronous invocation. The parser retains the callback delegate for the program lifetime.

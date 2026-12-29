@@ -11,6 +11,7 @@ using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
 using OpenBrutal.Scripting;
 using OpenBrutal.Text;
+using OpenBrutal.Platform;
 using OpenBrutal.Audio;
 using OpenBrutal.Diagnostics;
 using OpenBrutal.Networking;
@@ -18,6 +19,137 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("stateful inputs and arrays persist per session only", Sync(()=>{
+        var program=BrutalScript.Parse("""
+            input x;
+            state seed=x;
+            state sums=[seed,0];
+            let increment=1;
+            sums[0]+=x;
+            sums[1]+=increment;
+            increment+=10;
+            return sums[0]+sums[1];
+            """);
+        var a=program.CreateSession();
+        var b=program.CreateSession();
+        Throws<InvalidOperationException>(()=>a.GetState("seed"));
+        Eq(7d,a.Step([3]));
+        Eq(10d,a.StepNamed(new Dictionary<string,double>{{"x",2}}));
+        Eq(3d,a.GetState("seed"));
+        Eq(2d,a.GetState("sums",1));
+        Eq(5d,b.Step([2]));
+        Eq(5d,program.Run(2));
+        Eq(5d,program.Run(2));
+        Throws<KeyNotFoundException>(()=>a.GetState("x"));
+        Throws<ArgumentOutOfRangeException>(()=>a.GetState("sums",2));
+        a.Reset();
+        True(!a.IsInitialized);
+        Eq(5d,a.Step([2]));
+    })),
+    ("state commits only after successful completion or early return", Sync(()=>{
+        int calls=0;
+        var s=BrutalScript.Parse("""
+            input n;
+            state values=[init(),0];
+            values[0]+=n;
+            values[1]+=1;
+            assert(n>=0);
+            if(n==2){return values[0];}
+            return values[0]/n;
+            """,new HostFunction("init",0,_=>++calls)).CreateSession();
+        Throws<InvalidOperationException>(()=>s.Step([-1]));
+        True(!s.IsInitialized);
+        Eq(4d,s.Step([2]));
+        Eq(2,calls);
+        Throws<ArithmeticException>(()=>s.Step([0]));
+        Throws<InvalidOperationException>(()=>s.Step([-2]));
+        Eq(1d,s.GetState("values",1));
+        Eq(5d,s.Step([1]));
+        Eq(2,calls);
+    })),
+    ("independent sessions reject reentry and isolate parallel work", Sync(()=>{
+        BrutalScript.Session? s=null;
+        s=BrutalScript.Parse("state n=0;n+=1;return again();",
+            new HostFunction("again",0,_=>s!.Step([]))).CreateSession();
+        Throws<InvalidOperationException>(()=>s.Step([]));
+        True(!s.IsInitialized);
+        var program=BrutalScript.Parse("state n=0;n+=1;return n;");
+        Parallel.For(0,32,_=>{
+            var instance=program.CreateSession();
+            for(int i=1;i<=120;i++)Eq((double)i,instance.Step([]));
+        });
+    })),
+    ("state declarations reject conditional initialization and keep existing variable names", Sync(()=>{
+        Eq(3d,BrutalScript.Parse("let state=2;state+=1;return state;").Run());
+        foreach(string bad in new[]{"if(1){state y=1;}return 0;", "repeat(0){}state x=0;return x;",
+            "fn f(){state x=1;return x;}return f();","state x=x;return x;","state x=1;state x=2;return x;"})
+            Throws<FormatException>(()=>BrutalScript.Parse(bad));
+    })),
+    ("motion builtins clamp without overshoot and validate step", Sync(()=>{
+        Eq(5d,BrutalScript.Parse("return hypot(3,4);").Run());
+        Eq(2d,BrutalScript.Parse("return round(2.5);").Run());
+        Eq(0d,BrutalScript.Parse("return sign(-7)+sign(3);").Run());
+        Eq(2d,BrutalScript.Parse("return approach(1,2,4);").Run());
+        Eq(3d,BrutalScript.Parse("return approach(5,1,2);").Run());
+        Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("return approach(0,1,-1);").Run());
+    })),
+    ("steering rule accelerates, brakes and bounces within bounds", Sync(()=>{
+        var script=BrutalScript.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"steering.obr")));
+        var s=script.CreateSession();
+        Eq(12d,s.Step([1,0,0]));
+        Eq(0d,s.Step([0,0,1]));
+        bool bounced=false;
+        for(int i=0;i<240;i++)
+        {
+            s.Step([1,-1,0]);
+            True(s.GetState("position",0) is >=58 and <=902);
+            True(s.GetState("position",1) is >=136 and <=478);
+            if(s.GetState("velocity",0)<0)bounced=true;
+        }
+        True(bounced);
+        double previous=s.GetState("distance");
+        Throws<InvalidOperationException>(()=>s.Step([2,0,0]));
+        Eq(previous,s.GetState("distance"));
+    })),
+    ("SDL2 event translation preserves coordinates and scancodes", Sync(()=>{
+        Eq(56,Marshal.SizeOf<SdlVideo.RawEvent>());
+        Eq(new InputEvent(InputKind.KeyDown,2,79,Repeat:true),SdlVideo.Translate(new(){Type=0x300,Window=2,Code=79,Repeat=1})!.Value);
+        Eq(new InputEvent(InputKind.PointerMove,3,X:-2,Y:400),SdlVideo.Translate(new(){Type=0x400,Window=3,X=-2,Y=400})!.Value);
+        Eq(new InputEvent(InputKind.Size,4,X:90,Y:60),SdlVideo.Translate(new(){Type=0x200,Window=4,Detail=6,Code=90,X=60})!.Value);
+        True(SdlVideo.Translate(new(){Type=0xff}) is null);
+    })),
+    ("SDL2 dual windows, queued input, readback and video teardown", Sync(()=>{
+        var library=Environment.GetEnvironmentVariable("OPENBRUTAL_SDL2_TEST");
+        if(library is null){Console.WriteLine("  SDL2 integration opt-in.");return;}
+        using(var video=new SdlVideo(library))
+        {
+            Throws<InvalidOperationException>(()=>new SdlVideo(library));
+            using var first=video.CreateWindow("First",64,48,true);
+            using var second=video.CreateWindow("Second",64,48,true);
+            True(first.Id!=second.Id);
+            byte[] pixels=new byte[64*48*4], readback=new byte[pixels.Length];
+            new Random(72).NextBytes(pixels);
+            for(int i=3;i<pixels.Length;i+=4)pixels[i]=255;
+            first.Draw(pixels,readback);
+            True(pixels.SequenceEqual(readback));
+            Throws<ArgumentException>(()=>first.Present([1]));
+            while(video.TryPoll(out _)){}
+            video.EnqueueForTest(new(){Type=0x300,Window=second.Id,Code=80});
+            video.EnqueueForTest(new(){Type=0x301,Window=first.Id,Code=80});
+            var keys=new List<InputEvent>();
+            while(video.TryPoll(out var e))if(e.Kind is InputKind.KeyDown or InputKind.KeyUp)keys.Add(e);
+            Eq(2,keys.Count);Eq(second.Id,keys[0].Window);Eq(first.Id,keys[1].Window);
+            Eq(InputKind.KeyUp,keys[1].Kind);
+            first.Dispose();
+            Throws<ObjectDisposedException>(()=>first.Present(pixels));
+            second.Present(pixels);
+            video.Dispose();
+            Throws<ObjectDisposedException>(()=>second.Present(pixels));
+        }
+        using var reopened=new SdlVideo(library);
+        using var third=reopened.CreateWindow("Reopened",32,32,true);
+        Console.WriteLine("  SDL2 verified two windows, 3072 RGBA pixels, input order and teardown.");
+    })),
     ("range loops support positive and negative strides and exclusive ends", Sync(()=>{
         Eq(9d, BrutalScript.Parse("let n=0;for(i in range(1,7,2)){n+=i;}return n;").Run());
         Eq(12d, BrutalScript.Parse("let n=0;for(i in range(6,0,-2)){n+=i;}return n;").Run());

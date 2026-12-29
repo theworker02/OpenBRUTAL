@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../OpenBrutal.Interop/OpenBrutal.Interop.csproj" />
+    <InternalsVisibleTo Include="OpenBrutal.Tests" />
+  </ItemGroup>
+</Project>

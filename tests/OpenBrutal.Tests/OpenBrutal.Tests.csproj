@@ -20,6 +20,7 @@
     <ProjectReference Include="../../src/OpenBrutal.Audio/OpenBrutal.Audio.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Networking/OpenBrutal.Networking.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Diagnostics/OpenBrutal.Diagnostics.csproj" />
+    <ProjectReference Include="../../src/OpenBrutal.Platform/OpenBrutal.Platform.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Text/OpenBrutal.Text.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj" />
   </ItemGroup>

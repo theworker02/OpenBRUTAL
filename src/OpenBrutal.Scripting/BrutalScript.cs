@@ -7,7 +7,7 @@ public delegate double ScriptCallback(ReadOnlySpan<double> arguments);
 public sealed record HostFunction(string Name, int Arity, ScriptCallback Callback);
 
 /// <summary>A parsed numeric program. Runs use isolated variables and may execute concurrently.</summary>
-public sealed class BrutalScript
+public sealed partial class BrutalScript
 {
     private enum Flow { Next, Return, Break, Continue }
     private readonly record struct Outcome(Flow Flow, double Value = 0);
@@ -21,7 +21,8 @@ public sealed class BrutalScript
         public readonly Span<int> Calls = calls;
         public readonly int Depth = depth;
     }
-    private readonly List<Statement> _statements = [];
+    private readonly List<(Statement Execute, bool InitializeOnce)> _statements = [];
+    private readonly Dictionary<string, (int Start, int Count)> _state = new(StringComparer.Ordinal);
     private readonly List<string> _names = [];
     private readonly Dictionary<string, int> _inputOrder = new(StringComparer.Ordinal);
     public IReadOnlyList<string> InputNames { get; }
@@ -51,7 +52,9 @@ public sealed class BrutalScript
     }
 
     /// <summary>Bind every declared input once using exact, case-sensitive names.</summary>
-    public double RunNamed(IReadOnlyDictionary<string, double> inputs)
+    public double RunNamed(IReadOnlyDictionary<string, double> inputs) => EvaluateNamed(inputs, null);
+
+    private double EvaluateNamed(IReadOnlyDictionary<string, double> inputs, Session? session)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         if (inputs.Count != _names.Count) throw new ArgumentException("Expected exactly the declared inputs.", nameof(inputs));
@@ -63,15 +66,20 @@ public sealed class BrutalScript
                 throw new ArgumentException($"Unknown input '{name}'.", nameof(inputs));
             ordered[index] = value;
         }
-        return Evaluate(ordered);
+        return session is null ? Evaluate(ordered) : session.Step(ordered);
     }
 
     private double Evaluate(ReadOnlySpan<double> inputs)
     {
-        if (inputs.Length != _inputs.Count)
-            throw new ArgumentException($"Expected {_inputs.Count} finite input values.", nameof(inputs));
         // Names resolve at parse time. Every slot is assigned before any expression can read it.
         Span<double> globals = _slotCount <= 64 ? stackalloc double[_slotCount] : new double[_slotCount];
+        return Evaluate(inputs, globals, false);
+    }
+
+    private double Evaluate(ReadOnlySpan<double> inputs, Span<double> globals, bool resume)
+    {
+        if (inputs.Length != _inputs.Count)
+            throw new ArgumentException($"Expected {_inputs.Count} finite input values.", nameof(inputs));
         for (int i = 0; i < inputs.Length; i++)
         {
             if (!double.IsFinite(inputs[i])) throw new ArgumentException("Expected finite input.", nameof(inputs));
@@ -80,8 +88,11 @@ public sealed class BrutalScript
         // Function calls and loop iterations have independent per-run budgets.
         Span<int> calls = stackalloc int[] { 10000, 10000 };
         var frame = new Frame(globals, [], calls, 0);
-        foreach (var statement in _statements)
-            if (statement(frame) is { Flow: Flow.Return } result) return result.Value;
+        foreach (var (execute, once) in _statements)
+        {
+            if (resume && once) continue;
+            if (execute(frame) is { Flow: Flow.Return } result) return result.Value;
+        }
         return _result(frame);
     }
 
@@ -139,9 +150,9 @@ public sealed class BrutalScript
 
         private static int Arity(string name) => name switch
         {
-            "abs" or "sqrt" or "sin" or "cos" or "floor" or "ceil" => 1,
-            "min" or "max" or "pow" or "atan2" => 2,
-            "clamp" or "lerp" => 3,
+            "abs" or "sqrt" or "sin" or "cos" or "floor" or "ceil" or "sign" or "round" => 1,
+            "min" or "max" or "pow" or "atan2" or "hypot" => 2,
+            "clamp" or "lerp" or "approach" => 3,
             _ => -1
         };
 
@@ -174,6 +185,7 @@ public sealed class BrutalScript
         public BrutalScript Parse()
         {
             var program = new BrutalScript();
+            bool controlStarted = false;
             while (true)
             {
                 string keyword = Name();
@@ -185,6 +197,15 @@ public sealed class BrutalScript
                     Peek();
                     if (_pos != source.Length) throw Error("Unexpected text after return.");
                     return program;
+                }
+                if (keyword == "state" && (char.IsAsciiLetter(Peek()) || Peek() == '_'))
+                {
+                    if (controlStarted) throw Error("Declare state before top-level control flow.");
+                    var names = new List<string>();
+                    int start = _nextSlot;
+                    program._statements.Add((ParseStatement("let", names), true));
+                    program._state.Add(names.Single(), (start, _nextSlot - start));
+                    continue;
                 }
                 if (keyword == "input")
                 {
@@ -226,7 +247,8 @@ public sealed class BrutalScript
                 }
                 else
                 {
-                    program._statements.Add(ParseStatement(keyword, null));
+                    if (keyword is "if" or "for" or "while" or "repeat") controlStarted = true;
+                    program._statements.Add((ParseStatement(keyword, null), false));
                     continue;
                 }
                 Require(';');
@@ -264,6 +286,18 @@ public sealed class BrutalScript
 
         private Statement ParseStatement(string keyword, List<string>? declared)
         {
+            if (keyword == "assert" && Take('('))
+            {
+                int line = source.AsSpan(0, _pos).Count('\n') + 1;
+                var check = Conditional();
+                Require(')');
+                Require(';');
+                return frame =>
+                {
+                    if (check(frame) == 0) throw new InvalidOperationException($"Assertion failed at line {line}.");
+                    return default;
+                };
+            }
             if (keyword == "return")
             {
                 var result = Conditional();
@@ -610,6 +644,10 @@ public sealed class BrutalScript
                         "sin" => Math.Sin(a), "cos" => Math.Cos(a),
                         "min" => Math.Min(a, b), "max" => Math.Max(a, b),
                         "floor" => Math.Floor(a), "ceil" => Math.Ceiling(a),
+                        "sign" => Math.Sign(a), "round" => Math.Round(a),
+                        "hypot" => double.Hypot(a, b),
+                        "approach" => c < 0 ? throw new ArgumentOutOfRangeException("step") :
+                            Math.Abs(b - a) <= c ? b : a + Math.CopySign(c, b - a),
                         "pow" => Math.Pow(a, b), "atan2" => Math.Atan2(a, b),
                         "clamp" => Math.Clamp(a, b, c), "lerp" => a + (b - a) * c,
                         _ => throw new InvalidOperationException()
