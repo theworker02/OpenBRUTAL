@@ -140,3 +140,7 @@ The Windows x64 Release suite passed 183/183 tests. Cases cover slot reuse, migr
 ## Script calls and OBM meshes
 
 The Windows x64 Release suite passed 189/189 tests. Cases cover default literals, mixed call syntax, source-order evaluation, invalid arguments, grid normals, consecutive archives, truncation, corruption and invalid geometry with a recomputed digest. The Summit sample produced 37,249 vertices and 73,728 triangles. The offscreen renderer loaded the archive on a Radeon RX 7800 XT. Linux and Windows presentation were not exercised locally.
+
+## Texture archives and generated arrays
+
+Windows x64 Release passed 194/194 tests. New cases cover generated state arrays, scoped bindings, shared loop budgets, clamped and periodic sampling, transparent color stops, odd texture sizes, stream boundaries and damaged archives. A second Prism build reused the verified archive. Its extracted 512 × 512 PNG matched direct rendering byte for byte. Linux execution and Windows presentation were not exercised locally.

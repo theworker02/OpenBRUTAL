@@ -19,6 +19,74 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("array comprehensions map values, bind locally and preserve state boundaries", Sync(()=>{
+        var s=BrutalScript.Parse("""
+            input x;
+            state first=[for i in range(4): x+i];
+            let copy=[for item in first: item*2];
+            let i=0;
+            for(k in range(len(copy))){i+=copy[k];}
+            return i;
+            """).CreateSession();
+        Eq(20d,s.Step([1])); Eq(20d,s.Step([99])); Eq(4d,s.GetState("first",3));
+        Throws<ArgumentOutOfRangeException>(()=>s.GetState("first",4));
+        s.Reset(); Eq(28d,s.Step([2]));
+        Eq(14d,BrutalScript.Parse("fn f(x){const a=[for i in range(3): (i+x)*(i+x)];return sum(a);}return f(1);").Run());
+        Eq(3d,BrutalScript.Parse("let a=[floor(3.5)];return a[0];").Run());
+    })),
+    ("comprehensions enforce lengths, binding rules and shared loop budget", Sync(()=>{
+        foreach(string bad in new[]{"range(0)","range(1.5)","range(10001)","range(n)","missing"})
+            Throws<FormatException>(()=>BrutalScript.Parse("let a=[for i in "+bad+": i];return 0;"));
+        Throws<FormatException>(()=>BrutalScript.Parse("let a=[for i in range(2): i];return i;"));
+        Throws<FormatException>(()=>BrutalScript.Parse("const a=[for i in range(2): i];a[0]=3;return 0;"));
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse("repeat(2){let a=[for i in range(5000): i];}return 0;").Run());
+    })),
+    ("normalized sampling clamps, wraps and interpolates in linear light", Sync(()=>{
+        var sample=BrutalScript.Parse("input t;let a=[0,10,30];return sample(a,t);");
+        Eq(0d,sample.Run(-1)); Eq(5d,sample.Run(.25)); Eq(20d,sample.Run(.75)); Eq(30d,sample.Run(2));
+        var loop=BrutalScript.Parse("input t;let a=[0,10,20,30];return sampleLoop(a,t);");
+        Eq(15d,loop.Run(-.125)); Eq(15d,loop.Run(.875)); Eq(0d,loop.Run(1));
+        Eq(7d,BrutalScript.Parse("let a=[7];return sampleLoop(a,-.34);").Run());
+        Eq((double)0xBCBCBCFFu,BrutalScript.Parse("let a=[0xFF,0xFFFFFFFF];return gradient(a,.5);").Run());
+        Eq((double)0xFF000080u,BrutalScript.Parse("let a=[0xFF0000FF,0x0000FF00];return gradient(a,.5);").Run());
+        Eq(8d,BrutalScript.Parse("fn sample(x)=x;return sample(8);").Run());
+    })),
+    ("OBT preserves every mip, encoding, build key and stream position", Sync(()=>{
+        byte[] pixels=new byte[7*5*4];new Random(93).NextBytes(pixels);
+        byte[] key=new byte[32];key[0]=5;
+        foreach(var image in new[]{new TextureData(7,5,pixels,true).WithMipmaps(),new TextureData(7,5,pixels),TextureData.Solid(1,2,3)})
+        {
+            using var data=new MemoryStream();
+            string digest=TextureArchive.Write(data,image,key);
+            Eq(image.ByteLength+80L,data.Length);
+            TextureArchive.Write(data,image); data.Position=0;
+            var restored=TextureArchive.Read(data,key);
+            Eq(image.MipCount,restored.MipCount); Eq(image.ByteLength+80L,data.Position);
+            for(int i=0;i<image.MipCount;i++)
+            {
+                var a=image.GetMipLevel(i);var b=restored.GetMipLevel(i);
+                Eq(a.Width,b.Width);Eq(a.Height,b.Height);Eq(a.IsSrgb,b.IsSrgb);
+                Sequence(a.Rgba.ToArray(),b.Rgba.ToArray());
+            }
+            Eq(image.Width,TextureArchive.Read(data).Width);
+            using var second=new MemoryStream();
+            Eq(digest,TextureArchive.Write(second,restored,key));
+        }
+    })),
+    ("OBT rejects malformed headers, stale keys and damaged payloads", Sync(()=>{
+        using var stream=new MemoryStream();
+        TextureArchive.Write(stream,TextureData.Checker(8,1).WithMipmaps());
+        byte[] encoded=stream.ToArray();
+        foreach(int index in new[]{0,4,9,12,13,14,15,32,48,encoded.Length-1})
+        {
+            byte[] bad=encoded.ToArray();bad[index]^=128;
+            Throws<InvalidDataException>(()=>TextureArchive.Read(new MemoryStream(bad)));
+        }
+        byte[] key=new byte[32];key[0]=1;
+        Throws<InvalidDataException>(()=>TextureArchive.Read(new MemoryStream(encoded),key));
+        Throws<ArgumentException>(()=>TextureArchive.Read(new MemoryStream(encoded),new byte[4]));
+        Throws<EndOfStreamException>(()=>TextureArchive.Read(new MemoryStream(encoded[..^1])));
+    })),
     ("script defaults and named arguments work in both function forms", Sync(()=>{
         var p=BrutalScript.Parse("""
             fn blend(a,b=2,c=-1e1) = a+b+c;

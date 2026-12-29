@@ -286,6 +286,41 @@ Use `const` to make array elements read-only. Functions can read earlier globals
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
+## Generate arrays and sample a color palette
+
+Build a fixed-size array from a sequence of indices or transform an existing array. The [Prism example](samples/scripts/prism.obr) uses both forms to build a wave, then samples the wave to draw ribbons.
+
+```text
+let positions = [for i in range(5): i / 4];
+let squares = [for x in positions: x * x];
+assert(sample(squares, 0.5) == 0.25);
+return sample(squares, 0.75);
+```
+
+The result is `0.5625`. The comprehension index stays local to its expression. Use a positive literal count up to 10,000 for `range(n)` in a comprehension. An ordinary `for (i in range(n))` loop also accepts a computed upper bound. Each generated element costs one iteration from the shared loop budget.
+
+| Function | How coordinates work |
+|---|---|
+| `sample(values, t)` | Interpolates between numbers. Zero selects the first value and one selects the last. Values outside this interval clamp to an endpoint |
+| `sampleLoop(values, t)` | Wraps every unit, including negative positions, with a final segment from the last value back to the first |
+| `gradient(colors, t)` | Samples packed RGBA stops using the same clamped coordinates as `sample` and blends in linear light |
+
+### Cache a generated texture
+
+After building Release, run the following commands in PowerShell from the repository root. The first invocation writes an OpenBRUTAL texture archive. The second verifies and reuses it.
+
+```powershell
+$project = 'samples/OpenBrutal.Playground'
+$rule = 'samples/scripts/prism.obr'
+dotnet run --project $project -c Release --no-build -- --bake-texture $rule artifacts/textures
+$result = dotnet run --project $project -c Release --no-build -- --bake-texture $rule artifacts/textures
+$archive = $result -replace '^(Built|Reused) ', ''
+dotnet run --project $project -c Release --no-build -- --extract-texture $archive prism.png
+dotnet run --project $project -c Release --no-build -- --extract-texture $archive small.png 2
+```
+
+Choose unused PNG filenames. Level zero is 512 × 512. Level two is 128 × 128. The archive holds all ten levels, so extracting another size needs no script or GPU. Change one palette entry and bake again to get a different cache entry. See the [texture archive specification](docs/specifications/texture-archive.md) for the file layout and cache rules.
+
 ## Named arguments and default values
 
 Use names when several numbers have different meanings. This rule calculates the height of a peak. The first call uses the default radius, and the second supplies both arguments by name.

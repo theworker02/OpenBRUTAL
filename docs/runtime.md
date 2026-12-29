@@ -72,6 +72,14 @@ Optional `localA` and `localB` offsets rotate with each body and default to the 
 
 Linked bodies still collide. Choose a length compatible with their geometry. Coincident anchors use the positive X axis for the first correction. Chains and competing contacts can retain residual error. Use small fixed time steps and increase `iterations` for long chains. Discrete integration can damp the swing over time.
 
+## Array comprehensions and interpolation
+
+`let values = [for i in range(8): i * i];` allocates eight numeric slots and evaluates the body for indices 0 through 7. `const shifted = [for x in values: x + 1];` creates an independent array of the same length. Each comprehension has one local binding and may refer to earlier declarations. The destination is unavailable until the initializer ends. A `state` array initializes once per session, and reset makes the next step rebuild it.
+
+The count in a comprehension is a literal integer from 1 through 10,000. The parser rejects a comprehension that would take total slot usage above 65,536, including its temporary binding. Nested loops and comprehensions share the iteration limit. Ordinary `range(n)` is shorthand for `range(0, n)` and may be empty.
+
+For N elements, `sample(a,t)` maps the clamped coordinate to `t * (N - 1)`. `gradient(a,t)` uses the same mapping for packed colors. `sampleLoop(a,t)` maps the fractional part to `fract(t) * N` with wraparound. With four elements, the last value sits at 0.75 in a loop and 1 in a clamped sequence. A one-element sequence is constant. Each call evaluates the coordinate once.
+
 ## Array calculations
 
 Pass a declared array name to `sum`, `mean`, `minOf`, `maxOf`, `argmin` or `argmax`. Each call scans the current values once, using one call from the same budget as a numeric function. Arrays are nonempty. An index result is zero-based and ties select the first occurrence. Accumulation uses double precision in element order. A nonfinite intermediate total raises an arithmetic error, including when computing a mean. Existing host bindings or declared functions of the same name take precedence.

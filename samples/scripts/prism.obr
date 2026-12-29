@@ -1,0 +1,14 @@
+# Undulating glass ribbons. The horizontal axis wraps through a sampled wave.
+input u;
+input v;
+const palette = [0x090E28FF, 0x243499FF, 0x06BFD0FF, 0xFFFFCEFF, 0xFF8243FF, 0xA31462FF, 0x130F38FF];
+let phase = [for i in range(64): radians(i * 5.625)];
+let wave = [for a in phase: sin(a) + 0.24 * sin(3 * a)];
+let bend = sampleLoop(wave, u * 0.84 + 0.22 * v);
+let y = v + 0.17 * bend + 0.027 * sampleLoop(wave, u * 2.1 - v);
+let bands = [0.0, 0.16, 0.26, 0.54, 1.0, 0.36, 0.04];
+let t = fract(y * 4 + u * 0.6);
+let shine = sample(bands, t);
+let glow = 0.25 + 0.75 * smoothstep(0, 0.65, v + 0.25 * u);
+let shade = gradient(palette, saturate(shine * glow + 0.08 * bend));
+return mixColor(shade, 0xFFFFFFFF, 0.58 * pow(shine, 18));

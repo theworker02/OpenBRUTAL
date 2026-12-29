@@ -210,7 +210,8 @@ public sealed partial class BrutalScript
                     var names = new List<string>();
                     int start = _nextSlot;
                     program._statements.Add((ParseStatement("let", names), true));
-                    program._state.Add(names.Single(), (start, _nextSlot - start));
+                    string stateName = names.Single();
+                    program._state.Add(stateName, (start, _lengths.GetValueOrDefault(stateName, 1)));
                     continue;
                 }
                 if (keyword == "input")
@@ -387,6 +388,10 @@ public sealed partial class BrutalScript
             Require('=');
             if (declaration && Take('['))
             {
+                int mark = _pos;
+                if (Peek() == 'f' && Name() == "for")
+                    return Comprehension(name, keyword == "const", declared);
+                _pos = mark;
                 var elements = new List<Expression>();
                 if (Peek() == ']') throw Error("Expected a nonempty numeric array.");
                 do { elements.Add(Conditional()); } while (Take(','));
@@ -420,6 +425,53 @@ public sealed partial class BrutalScript
                 double right = value(frame);
                 ref double left = ref frame.Globals[destination];
                 left = op == '=' ? right : Arithmetic(left, op, right);
+                return default;
+            };
+        }
+
+        private Statement Comprehension(string name, bool immutable, List<string>? declared)
+        {
+            string counter = NewName();
+            if (counter == name || Name() != "in") throw Error("Expected a distinct index followed by 'in'.");
+            string sourceName = Name();
+            int length, sourceSlot = -1;
+            if (sourceName == "range" && Take('('))
+            {
+                Peek();
+                double count = Number();
+                if (count < 1 || count > 10000 || count != Math.Truncate(count))
+                    throw Error("Comprehension length must be an integer from 1 to 10000.");
+                length = (int)count;
+                Require(')');
+            }
+            else
+            {
+                if (_parameters.ContainsKey(sourceName) || !_lengths.TryGetValue(sourceName, out length))
+                    throw Error("Expected an array or range(length).");
+                sourceSlot = _globals[sourceName];
+            }
+            Require(':');
+            if (_nextSlot + length + 1 > 65536) throw Error("Comprehension exceeds the slot budget.");
+            int start = _nextSlot;
+            _nextSlot += length;
+            int binding = _nextSlot++;
+            _globals.Add(counter, binding);
+            var element = Conditional();
+            _globals.Remove(counter);
+            Require(']');
+            Require(';');
+            _globals.Add(name, start);
+            _lengths.Add(name, length);
+            if (immutable) _constants.Add(name);
+            declared?.Add(name);
+            return frame =>
+            {
+                for (int i = 0; i < length; i++)
+                {
+                    if (--frame.Calls[1] < 0) throw new InvalidOperationException("Loop iteration limit exceeded.");
+                    frame.Globals[binding] = sourceSlot < 0 ? i : frame.Globals[sourceSlot + i];
+                    frame.Globals[start + i] = element(frame);
+                }
                 return default;
             };
         }
@@ -482,9 +534,10 @@ public sealed partial class BrutalScript
                 return ArrayLoop(counter, item, sourceName);
             if (item != null) throw Error("Range loops require one counter.");
             Require('(');
-            var start = Conditional();
-            Require(',');
-            var end = Conditional();
+            var first = Conditional();
+            bool explicitStart = Take(',');
+            Expression start = explicitStart ? first : _ => 0;
+            var end = explicitStart ? Conditional() : first;
             Expression? step = Take(',') ? Conditional() : null;
             Require(')');
             Require(')');
@@ -773,6 +826,23 @@ public sealed partial class BrutalScript
             return number;
         }
 
+        private static double Sample(ReadOnlySpan<double> values, double t, string operation)
+        {
+            bool loop = operation == "sampleLoop";
+            double position = loop ? (t - Math.Floor(t)) * values.Length
+                : Math.Clamp(t, 0, 1) * (values.Length - 1);
+            int left = (int)position;
+            if (left >= values.Length) return values[0];
+            int right = left + 1 < values.Length ? left + 1 : loop ? 0 : left;
+            double fraction = position - left;
+            if (operation == "gradient")
+            {
+                uint a = Color(values[left]);
+                return fraction == 0 ? a : Blend(a, Color(values[right]), fraction);
+            }
+            return Finite(double.Lerp(values[left], values[right], fraction));
+        }
+
         private static double Reduce(string operation, ReadOnlySpan<double> values)
         {
             if (operation is "sum" or "mean")
@@ -804,7 +874,7 @@ public sealed partial class BrutalScript
             string name = Name();
             if (name == "match" && Peek() == '(' && !_functions.ContainsKey(name)) return Match();
             if ((name is "len" or "sum" or "mean" or "minOf" or "maxOf" or "argmin" or "argmax"
-                or "contains" or "indexOf" or "countOf")
+                or "contains" or "indexOf" or "countOf" or "sample" or "sampleLoop" or "gradient")
                 && Peek() == '(' && !_functions.ContainsKey(name))
             {
                 Require('(');
@@ -812,7 +882,7 @@ public sealed partial class BrutalScript
                 if (_parameters.ContainsKey(array) || !_lengths.TryGetValue(array, out int length))
                     throw Error($"Expected array '{array}'.");
                 Expression? needle = null;
-                if (name is "contains" or "indexOf" or "countOf")
+                if (name is "contains" or "indexOf" or "countOf" or "sample" or "sampleLoop" or "gradient")
                 {
                     Require(',');
                     needle = Conditional();
@@ -830,7 +900,8 @@ public sealed partial class BrutalScript
                     {
                         "contains" => values.Contains(target) ? 1 : 0,
                         "indexOf" => values.IndexOf(target),
-                        _ => values.Count(target)
+                        "countOf" => values.Count(target),
+                        _ => Sample(values, target, name)
                     };
                 };
             }

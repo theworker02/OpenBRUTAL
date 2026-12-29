@@ -9,16 +9,20 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--bake-mesh" or "--render-mesh", ..])
+if (args is ["--bake-texture" or "--extract-texture" or "--bake-mesh" or "--render-mesh", ..])
 {
-    if (args.Length != 3)
+    if (args.Length != 3 && !(args[0] == "--extract-texture" && args.Length == 4))
     {
+        Console.Error.WriteLine("Usage: --bake-texture rule.obr directory or --extract-texture file.obt new.png [level]");
         Console.Error.WriteLine("Usage: --bake-mesh rule.obr new.obm or --render-mesh scene.obm new.png");
         return 2;
     }
     try
     {
-        if (args[0] == "--bake-mesh") SummitDemo.Bake(args[1], args[2]);
+        if (args[0] == "--bake-texture") TerrainDemo.Bake(args[1], args[2]);
+        else if (args[0] == "--extract-texture")
+            TerrainDemo.Extract(args[1], args[2], args.Length == 4 ? int.Parse(args[3], CultureInfo.InvariantCulture) : 0);
+        else if (args[0] == "--bake-mesh") SummitDemo.Bake(args[1], args[2]);
         else SummitDemo.Render(args[1], args[2]);
         return 0;
     }
