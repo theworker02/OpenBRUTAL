@@ -9,14 +9,20 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--pendulum", ..])
+if (args is ["--pendulum" or "--ricochet", ..])
 {
-    if (args.Length != 4)
+    bool ricochet = args[0] == "--ricochet";
+    if (args.Length != (ricochet ? 3 : 4))
     {
-        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png");
+        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png or --ricochet file.obr new-plot.png");
         return 2;
     }
-    try { PendulumDemo.Run(args[1], args[2], args[3]); return 0; }
+    try
+    {
+        if (ricochet) RicochetDemo.Run(args[1], args[2]);
+        else PendulumDemo.Run(args[1], args[2], args[3]);
+        return 0;
+    }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
         or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException)
     {

@@ -22,13 +22,13 @@ This inventory follows the broad areas in the [public BRUTAL overview](https://g
 | Text, localization and logging | Bounded UTF-8 strings, JSON catalogs, culture fallback and JSON Lines logs | Pluralization and rotating file sinks |
 | Graphics and windows | Selected Vulkan and GLFW operations, SDL2 multi-window presentation and input events | High-DPI scaling, controller events and broader bindings |
 | UI and monitoring | Software controls, bitmap labels, frame statistics, RGBA and ASCII plots | ImGui, ImPlot, docking, remote monitor and RenderDoc integrations |
-| Physics | 2D rigid boxes and disks with friction and distance joints, 3D particles and spheres | 3D rigid bodies, hinge joints, Jolt and Box2D bindings |
+| Physics | 2D rigid boxes and disks with friction, distance joints and disk sweeps against fixed shapes, 3D particles and spheres | 3D rigid bodies, hinge joints, Jolt and Box2D bindings |
 | Audio | PCM WAV import/export, stereo mixing and synchronous Windows output | Streaming devices, compressed codecs, FMOD, OpenAL and SDL mixer |
 | Networking | Trusted-peer UDP snapshots and ordered TCP streams | Session recovery, replication policies and RakNet integration |
 | Graphics toolchain | Vulkan subset and offline shader assets | OpenGL, VMA, ShaderC and Slang integrations |
 | Assets | OBJ, PNG decoding and encoding, a GLB primitive subset, vertex compaction and zlib blocks | Full glTF scenes, KTX, GLI, stb, MeshOptimizer and compressed GPU textures |
 | Platform and text | GLFW mouse, keyboard and window operations, UTF-8 builder, fixed bitmap font and optional FreeType 2 grayscale rendering | SDL image, mixer and TTF add-ons, text shaping, native file dialogs, NotCurses and analyzers |
-| OpenBRUTAL additions | Numeric match expressions, labeled traces, persistent script sessions, numeric arrays, block functions, named inputs, registered callbacks, range loops, filtered ECS updates, command buffers and render planning | Script debugging and tooling |
+| OpenBRUTAL additions | Vector math, numeric match expressions, labeled traces, persistent script sessions, numeric arrays, block functions, named inputs, registered callbacks, range loops, filtered ECS updates, command buffers and render planning | Script debugging and tooling |
 
 Any future compatibility layer must be separate from original modules. Propose a public API behavior spec, identify independent sources, document provenance and license requirements, and write tests using authorized public inputs before a compatibility claim. Do not paste upstream code or treat its custom license as plain MIT. If third-party material is introduced, retain the applicable notices and review redistribution conditions.
 

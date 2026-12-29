@@ -34,6 +34,10 @@ flowchart TB
 
 The [simulation demo](samples/OpenBrutal.Playground/ImpactDemo.cs) maps contact impulses to script inputs and writes resulting health into an ECS column. Its host mixes audio, samples timings and sends the final position. Each service can run independently. See [runtime contracts](docs/runtime.md) for ownership, numerical limits and transport details.
 
+## Continuous disk motion
+
+The optional 2D sweep stage runs before discrete broad-phase sorting. A swept bounding rectangle rejects distant obstacles. For a fixed box, the query transforms the disk path into local coordinates and checks bounded face strips and circular corner arcs. The nearest hit feeds the existing impulse solver. The next straight segment skips the convex obstacle just resolved to prevent duplicate zero-time impacts during sliding. A different impact makes that obstacle eligible again. See [runtime limits](docs/runtime.md#continuous-disk-motion).
+
 ## Distance constraints
 
 Each 2D world owns its joints. The solver rotates local anchors into world space once for the velocity passes and reuses the contact solver's effective mass calculation. Equal and opposite impulses cancel relative velocity along the rod. After contact correction, each position pass recomputes the anchor geometry because neighboring links can move a shared body. The solver caps each angular correction at 0.2 radians.

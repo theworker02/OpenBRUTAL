@@ -77,6 +77,13 @@ jobs:
           grep -F '60,1,6,5,0' route.csv
       - name: Check the lettering host signature without a native library
         run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
+      - name: Verify scripted continuous collisions
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --ricochet samples/scripts/ricochet.obr ricochet.png > hits.txt
+          test -s ricochet.png
+          test "$(grep -c ' bumper ' hits.txt)" -eq 1
+          test "$(grep -c ' wall ' hits.txt)" -eq 6
       - name: Check trace streams and scripted distance joint
         shell: bash
         run: |

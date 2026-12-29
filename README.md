@@ -236,6 +236,11 @@ return total;
 | `trace("label", value);` | Evaluates a value and emits a labeled diagnostic when a listener is attached |
 | `approach(x, target, step)` | Moves toward the target without overshoot. Step must be nonnegative. |
 | `hypot(x, y)` | Length of a two-dimensional vector |
+| `radians(deg)`, `degrees(rad)` | Convert angles between degrees and radians |
+| `rotateX(x, y, angle)`, `rotateY(x, y, angle)` | Components after a counterclockwise rotation in radians |
+| `dot2(ax, ay, bx, by)` | Dot product of two vectors |
+| `cross2(ax, ay, bx, by)` | Signed 2D cross product. Positive when B is left of A |
+| `distance2(ax, ay, bx, by)` | Euclidean distance between two points |
 | `sign(x)`, `round(x)` | Sign and nearest integer, with ties rounded to even |
 | `x += 1;` | Updates a variable with `+=`, `-=`, `*=`, `/=` or `%=` |
 | `if (condition) { … } else { … }` | Runs one block. The else block is optional. |
@@ -272,6 +277,30 @@ Declare names before use. Inputs and functions belong at the top level. Block va
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+
+## Launch a disk through a ricochet arena
+
+Run the [ricochet script](samples/scripts/ricochet.obr) from the repository root after building Release. Use a fresh PNG filename.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --ricochet samples/scripts/ricochet.obr ricochet.png
+```
+
+The disk travels 6 meters per step. Each wall is only 5 centimeters thick. The [host](samples/OpenBrutal.Playground/RicochetDemo.cs) enables continuous detection, records each impact time and normal impulse, then draws the path between impacts. The open ring marks the launch, orange dots mark impacts and the solid mint disk marks the final position.
+
+The script computes launch velocity with a rotation. The host requests the horizontal component first and the vertical component second.
+
+```text
+input component;
+let angle = radians(25);
+let vx = rotateX(120, 0, angle);
+let vy = rotateY(120, 0, angle);
+return component == 0 ? vx : vy;
+```
+
+Change `radians(25)` to `radians(26)` in the sample and rerun with another filename. One degree is enough to miss the round bumper. Use `--trace samples/scripts/ricochet.obr 0` to inspect the horizontal velocity and squared speed. Existing script functions and host bindings take precedence over the seven geometry helpers.
+
+See [continuous disk motion](docs/runtime.md#continuous-disk-motion) for queries, impact history and limits.
 
 ## Run a scripted pendulum
 

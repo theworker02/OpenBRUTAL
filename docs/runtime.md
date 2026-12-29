@@ -31,7 +31,28 @@ for (int i = 0; i < 240; i++)
 - Friction and restitution range from zero to one. Contacts use the geometric mean friction and lower restitution. Closing speeds at or below 0.25 units per second suppress bounce. Each step performs 1–64 velocity iterations, default 10.
 - The sweep sorts bounding boxes by minimum X, then checks Y before detailed shape tests. `CandidatePairs` counts pairs passing these checks, excluding fixed pairs. Dense scenes can still require quadratic work.
 - Box contacts use four separating axes and clipped incident edges. Read `Contacts` before the next step. Each pair can produce two points. Their positions describe the contact before penetration correction. The normal points from the lower ID to the higher one. Impulses accumulate over the solver passes for this step.
-- This is a single-threaded, discrete solver with translational penetration correction. Fast objects can cross thin obstacles between steps. Reduce the timestep and test representative scenes. There is no continuous detection, joint solver, sleeping or cross-platform bitwise determinism guarantee. Rebuild the world after numerical overflow.
+- The single-threaded solver uses discrete contacts by default. Fast objects can cross thin obstacles between steps. Reduce the timestep and test representative scenes. Sleeping is unsupported and bitwise results can vary across platforms. Rebuild the world after numerical overflow.
+
+## Continuous disk motion
+
+```csharp
+var world = new RigidWorld2D();
+int disk = world.AddCircle(new Motion2D(Vector2.Zero, new(100, 0)), .25f, restitution: 1);
+world.AddBox(new Motion2D(new(5, 0)), new(.1f, 6), mass: 0, restitution: 1);
+var prediction = world.CastCircle(Vector2.Zero, .25f, new(10, 0));
+world.SetContinuous(disk);
+world.Step(.1f, Vector2.Zero);
+foreach (var hit in world.Impacts)
+    Console.WriteLine($"{hit.Time:F3} s, obstacle {hit.Obstacle}, impulse {hit.NormalImpulse}");
+```
+
+`CastCircle(start, radius, travel)` takes a displacement. It returns the first approaching hit on a fixed box or circle, or null. At a hit, `Center` is the moving disk center, `Normal` points out of the obstacle and `Fraction` lies in [0, 1]. Equal fractions favor the earlier body ID. Zero travel and separating contacts miss. Start outside obstacles for reliable results. This query leaves the world unchanged.
+
+In the example the predicted fraction is 0.47. The disk hits at 0.047 seconds and spends the remaining 0.053 seconds moving left. Both bodies need positive restitution for a bounce. The smaller coefficient wins. Call `SetContinuous(disk, false)` to restore discrete integration.
+
+Read `Impacts` before the next step clears it. Events are grouped by disk in body order, then by time within each disk. Times are relative to the beginning of the step. `Contacts` describes the separate end-of-step discrete pass. After 16 impacts on one disk, the solver stops any remaining travel for that disk and sets `SweepLimitReached`. Reduce the timestep if this happens.
+
+Moving boxes, dynamic pairs and displacement from joint corrections still use discrete handling. The sweep uses velocity after gravity for the entire step. Each segment scans the body list, so enable continuous detection selectively.
 
 ## Distance joints
 

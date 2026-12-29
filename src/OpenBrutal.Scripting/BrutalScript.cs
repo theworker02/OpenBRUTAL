@@ -698,7 +698,14 @@ public sealed partial class BrutalScript
                 Require(')');
             }
             _functions.TryGetValue(name, out var function);
-            int count = function?.Arity ?? Arity(name);
+            // Existing scripts and host bindings can override the geometry helpers.
+            int count = function?.Arity ?? (name switch
+            {
+                "radians" or "degrees" => 1,
+                "rotateX" or "rotateY" => 3,
+                "dot2" or "cross2" or "distance2" => 4,
+                _ => Arity(name)
+            });
             if (count < 0) throw Error($"Unknown function '{name}'.");
             if (count != args.Count) throw Error($"Expected {count} arguments for '{name}'.");
             return frame =>
@@ -709,7 +716,8 @@ public sealed partial class BrutalScript
                 {
                     double a = args[0](frame);
                     double b = count >= 2 ? args[1](frame) : 0;
-                    double c = count == 3 ? args[2](frame) : 0;
+                    double c = count >= 3 ? args[2](frame) : 0;
+                    double d = count >= 4 ? args[3](frame) : 0;
                     return Finite(name switch
                     {
                         "abs" => Math.Abs(a), "sqrt" => Math.Sqrt(a),
@@ -718,6 +726,13 @@ public sealed partial class BrutalScript
                         "floor" => Math.Floor(a), "ceil" => Math.Ceiling(a),
                         "sign" => Math.Sign(a), "round" => Math.Round(a),
                         "hypot" => double.Hypot(a, b),
+                        "radians" => double.DegreesToRadians(a),
+                        "degrees" => double.RadiansToDegrees(a),
+                        "rotateX" => a * Math.Cos(c) - b * Math.Sin(c),
+                        "rotateY" => a * Math.Sin(c) + b * Math.Cos(c),
+                        "dot2" => a * c + b * d,
+                        "cross2" => a * d - b * c,
+                        "distance2" => double.Hypot(c - a, d - b),
                         "approach" => c < 0 ? throw new ArgumentOutOfRangeException("step") :
                             Math.Abs(b - a) <= c ? b : a + Math.CopySign(c, b - a),
                         "pow" => Math.Pow(a, b), "atan2" => Math.Atan2(a, b),

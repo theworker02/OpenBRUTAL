@@ -10,7 +10,7 @@ public readonly record struct Motion2D(Vector2 Position, Vector2 Velocity = defa
 public readonly record struct Contact2D(int First, int Second, Vector2 Point, Vector2 Normal,
     float Penetration, float NormalImpulse, float TangentImpulse);
 
-/// <summary>Single-threaded discrete rigid bodies. Zero mass denotes a fixed obstacle.</summary>
+/// <summary>Single-threaded rigid bodies. Zero mass denotes a fixed obstacle.</summary>
 public sealed partial class RigidWorld2D
 {
     private sealed class Body(int id, Motion2D motion, Vector2 half, float radius,
@@ -18,6 +18,7 @@ public sealed partial class RigidWorld2D
     {
         public readonly int Id = id;
         public Motion2D State = motion;
+        public bool Continuous;
         public readonly Vector2 Half = half;
         public readonly float Radius = radius, InvMass = invMass, InvInertia = invInertia;
         public readonly float Friction = friction, Bounce = bounce;
@@ -63,7 +64,11 @@ public sealed partial class RigidWorld2D
     public int CandidatePairs { get; private set; }
     public Motion2D this[int id] => _bodies[id].State;
 
-    public RigidWorld2D() => Contacts = _contacts.AsReadOnly();
+    public RigidWorld2D()
+    {
+        Contacts = _contacts.AsReadOnly();
+        Impacts = _impacts.AsReadOnly();
+    }
 
     public int AddCircle(Motion2D motion, float radius, float mass = 1, float friction = .5f, float restitution = 0)
     {
@@ -92,6 +97,7 @@ public sealed partial class RigidWorld2D
             throw new ArgumentException("Invalid body motion.", nameof(motion));
         var body = new Body(Count, motion, half, radius, mass == 0 ? 0 : 1 / mass,
             mass == 0 ? 0 : 1 / inertia, friction, restitution);
+        body.UpdateBounds();
         _bodies.Add(body);
         _order.Add(body);
         return body.Id;
@@ -118,6 +124,8 @@ public sealed partial class RigidWorld2D
         if (!Finite(gravity)) throw new ArgumentOutOfRangeException(nameof(gravity));
         if (iterations is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(iterations));
         _contacts.Clear();
+        _impacts.Clear();
+        SweepLimitReached = false;
         _constraints.Clear();
         CandidatePairs = 0;
         foreach (var body in _bodies)
@@ -129,7 +137,8 @@ public sealed partial class RigidWorld2D
                 var next = new Motion2D(m.Position + v * seconds, v,
                     MathF.IEEERemainder(m.Angle + m.AngularVelocity * seconds, MathF.Tau), m.AngularVelocity);
                 if (!Valid(next)) throw new ArithmeticException("Motion overflow.");
-                body.State = next;
+                if (body.Continuous) AdvanceDisk(body, v, seconds);
+                else body.State = next;
             }
             body.UpdateBounds();
         }

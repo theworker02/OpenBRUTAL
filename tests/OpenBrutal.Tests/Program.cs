@@ -19,6 +19,92 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("geometry helpers rotate vectors and preserve signed orientation", Sync(()=>{
+        Eq(11d,BrutalScript.Parse("return dot2(1,2,3,4);").Run());
+        Eq(-2d,BrutalScript.Parse("return cross2(1,2,3,4);").Run());
+        Eq(5d,BrutalScript.Parse("return distance2(2,-1,5,3);").Run());
+        Near(-3,(float)BrutalScript.Parse("return rotateX(2,3,radians(90));").Run());
+        Near(2,(float)BrutalScript.Parse("return rotateY(2,3,radians(90));").Run());
+        Near(45,(float)BrutalScript.Parse("return degrees(atan2(1,1));").Run());
+    })),
+    ("geometry arguments run once in order and allow legacy overrides", Sync(()=>{
+        int count=0;
+        var p=BrutalScript.Parse("return dot2(next(),next(),next(),next());",new HostFunction("next",0,_=>++count));
+        Eq(11d,p.Run()); Eq(4,count);
+        Eq(7d,BrutalScript.Parse("fn dot2(x)=x; return dot2(7);").Run());
+        Eq(8d,BrutalScript.Parse("return radians();",new HostFunction("radians",0,_=>8)).Run());
+        Throws<FormatException>(()=>BrutalScript.Parse("return dot2(1,2,3);"));
+        Throws<ArithmeticException>(()=>BrutalScript.Parse("return cross2(1e308,0,0,2);").Run());
+    })),
+    ("circle casts choose closest static obstacle and ignore separating contacts", Sync(()=>{
+        var w=new RigidWorld2D();
+        w.AddCircle(new(new(1,0)),.1f);
+        w.AddBox(new(new(6,0)),new(.1f,3),0);
+        int near=w.AddCircle(new(new(4,0)),1,0);
+        var hit=w.CastCircle(default,.5f,new(10,0))!.Value;
+        Eq(near,hit.Obstacle); Near(.25f,hit.Fraction); Near(-1,hit.Normal.X);
+        True(w.CastCircle(hit.Center,.5f,new(-1,0)) is null);
+        True(w.CastCircle(default,.5f,default) is null);
+        Near(0,w.CastCircle(hit.Center,.5f,new(1,0))!.Value.Fraction);
+        Near(1,w.CastCircle(default,.5f,new(2.5f,0))!.Value.Fraction);
+    })),
+    ("circle casts resolve rounded corners and rotated faces", Sync(()=>{
+        var w=new RigidWorld2D();
+        w.AddBox(default,new(2),0);
+        True(w.CastCircle(new(-3,1.4f),.5f,new(1.6f,0)) is null);
+        var hit=w.CastCircle(new(-3,1.4f),.5f,new(4,0))!.Value;
+        Near(-1.3f,hit.Center.X); Near(-.6f,hit.Normal.X); Near(.8f,hit.Normal.Y);
+        var tilted=new RigidWorld2D();
+        tilted.AddBox(new(default,default,MathF.PI/4),new(.2f,6),0);
+        var n=Vector2.Normalize(Vector2.One);
+        var face=tilted.CastCircle(-3*n,.4f,5*n)!.Value;
+        Near(.5f,face.Fraction); Near(-1,Vector2.Dot(face.Normal,n));
+    })),
+    ("continuous disk crosses a full wall width between samples and rebounds", Sync(()=>{
+        var w=new RigidWorld2D();
+        int disk=w.AddCircle(new(default,new(100,0)),.25f,1,0,1);
+        int wall=w.AddBox(new(new(5,0)),new(.1f,6),0,0,1);
+        w.SetContinuous(disk);
+        w.Step(.1f,default);
+        var hit=w.Impacts.Single();
+        Eq(wall,hit.Obstacle); Near(.047f,hit.Time); Near(4.95f,hit.Point.X);
+        Near(-100,w[disk].Velocity.X); Near(-.6f,w[disk].Position.X); Near(200,hit.NormalImpulse);
+        w.Step(.1f,default); Eq(0,w.Impacts.Count);
+    })),
+    ("continuous contacts handle repeated hits and bound extreme traversal", Sync(()=>{
+        var w=new RigidWorld2D();
+        w.AddBox(new(new(-1.5f,0)),new(1,4),0,0,1);
+        w.AddBox(new(new(1.5f,0)),new(1,4),0,0,1);
+        int disk=w.AddCircle(new(default,new(10,0)),.25f,1,0,1);
+        w.SetContinuous(disk); w.Step(.3f,default);
+        Eq(2,w.Impacts.Count); Near(0,w[disk].Position.X); True(!w.SweepLimitReached);
+        w.Step(5,default); True(w.SweepLimitReached); Eq(16,w.Impacts.Count);
+        True(Math.Abs(w[disk].Position.X)<=.751f);
+        w.SetContinuous(disk,false); w.Step(.5f,default);
+        True(!w.SweepLimitReached); Eq(0,w.Impacts.Count);
+    })),
+    ("inelastic swept contacts slide along tilted walls without stalling", Sync(()=>{
+        for(int i=1;i<45;i++)
+        {
+            float angle=i*.03f;
+            var n=new Vector2(MathF.Cos(angle),MathF.Sin(angle));
+            var tangent=new Vector2(-n.Y,n.X);
+            var w=new RigidWorld2D();
+            w.AddBox(new(default,default,angle),new(.1f,20),0,0);
+            int disk=w.AddCircle(new(-2*n,30*n+5*tangent),.2f,1,0);
+            w.SetContinuous(disk); w.Step(.2f,default);
+            True(!w.SweepLimitReached); Eq(1,w.Impacts.Count);
+            Near(1,Vector2.Dot(w[disk].Position,tangent));
+            Near(0,Vector2.Dot(w[disk].Velocity,n));
+        }
+    })),
+    ("sweep validation rejects unsupported bodies and invalid vectors", Sync(()=>{
+        var w=new RigidWorld2D();
+        Throws<ArgumentException>(()=>w.SetContinuous(w.AddBox(default,new(1))));
+        Throws<ArgumentException>(()=>w.SetContinuous(w.AddCircle(default,1,0)));
+        Throws<ArgumentOutOfRangeException>(()=>w.CastCircle(default,0,new(1)));
+        Throws<ArgumentException>(()=>w.CastCircle(default,1,new(float.NaN,0)));
+    })),
     ("match selects once and evaluates only the chosen expression", Sync(()=>{
         int calls=0;
         var p=BrutalScript.Parse("""

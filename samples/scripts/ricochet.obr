@@ -1,0 +1,10 @@
+# Request component 0 for horizontal speed or 1 for vertical speed.
+input component;
+assert(component == 0 || component == 1, "component must be 0 or 1");
+const speed = 120;
+let angle = radians(25);
+let vx = rotateX(speed, 0, angle);
+let vy = rotateY(speed, 0, angle);
+assert(abs(distance2(0, 0, vx, vy) - speed) < 1e-8, "rotation changed speed");
+trace("speed squared", dot2(vx, vy, vx, vy));
+return component == 0 ? vx : vy;

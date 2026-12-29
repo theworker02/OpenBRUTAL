@@ -116,3 +116,7 @@ The CPU preview simulated 240 ticks. Tests covered braking, wall reflection, sta
 ## Distance joints and script diagnostics
 
 The Windows x64 Release run passed 157/157 tests with SDL2 dummy video, FreeType and offscreen Vulkan enabled. Tests exercise unequal masses, rotated and coincident anchors, a fixed pivot, removal, lazy numeric selection, trace budgets and callback rollback. The 720-step pendulum checks absolute rod error below 0.0001 m after every step. This tolerance covers the included single rod. Joint chains and conflicting contacts can accumulate larger errors.
+
+## Continuous disks and vector math
+
+The Windows x64 Release suite passed 165/165 with offscreen Vulkan, FreeType and SDL2 dummy video. Coverage includes 44 tilted sliding surfaces, finite face strips, corner hits and misses, repeated impacts, the traversal limit and legacy script overrides. The supplied 25-degree launch produced one bumper impact and six wall impacts in 400 ms. Linux and Windows presentation were not exercised in this run.

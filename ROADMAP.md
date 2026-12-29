@@ -82,7 +82,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
 - [x] Constrain rotating local anchors with 2D distance joints and measure drift in a scripted pendulum.
 - [x] Select numeric cases with match expressions and report labeled values and assertion messages.
-- [ ] Add continuous collision detection and sleeping to the 2D solver.
+- [x] Sweep dynamic disks against fixed boxes and circles with impact history and a ricochet sample.
+- [x] Add script helpers for angle conversion, rotation, vector products and point distance.
+- [ ] Extend continuous detection to moving obstacles and boxes. Add sleeping to the 2D solver.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
