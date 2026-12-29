@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenBRUTAL · Collision replay</title>
+<style>
+*{box-sizing:border-box}body{background:#080d16;color:#f8f6ef;font:16px system-ui;margin:0}
+main{width:min(1080px,94%);margin:4vh auto}header,footer,.controls,.stats{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,footer{justify-content:space-between}header{border-bottom:1px solid #344054;padding-bottom:18px}
+.brand{display:flex;align-items:center;gap:10px;font-size:21px;letter-spacing:-.8px}
+small,output,footer{font:13px ui-monospace,monospace;color:#a9b7c9}h1{letter-spacing:-.045em;font-size:clamp(25px,4vw,44px);margin:22px 0 4px}
+.stats{margin:12px 0 18px;gap:24px}output{color:#ffb18c}
+canvas{width:100%;display:block;background:#111a28;border:1px solid #334054;border-radius:8px}
+.controls{padding:18px 0}button,select{border:1px solid #45536a;padding:10px 14px;border-radius:6px;color:inherit;background:#192435;font-weight:600;cursor:pointer}
+button:hover{border-color:#ff6327}#play{color:#120d08;background:#ff6327;border-color:#ff6327;width:84px}
+input{flex:1;min-width:130px;accent-color:#ff6327;cursor:pointer}footer{border-top:1px solid #344054;padding-top:16px;line-height:1.6}
+</style>
+<main>
+<header><b class="brand"><svg width="34" height="34" viewBox="0 0 400 400" aria-hidden="true"><path fill="#ff5316" d="M122 47H297L330 103H153L96 200L153 297H330L297 353H122L31 200Z M207 134H369V189H207Z M207 211H369V266H207Z"/></svg>OpenBRUTAL</b><small>PHYSICS / 2D</small></header>
+<h1>Collision replay</h1>
+<div class="stats"><output id="time"></output><output id="speed"></output><output id="pairs"></output></div>
+<canvas width="1800" height="800" aria-label="An orange disk strikes twelve boxes. Yellow rings show impacts."></canvas>
+<div class="controls">
+<button id="play">Play</button><button id="back" aria-label="Previous tick">−1</button><button id="next" aria-label="Next tick">+1</button>
+<input type="range" id="timeline" min="0" value="0" aria-label="Simulation tick">
+<button id="impact">First impact</button>
+<select id="rate" aria-label="Playback speed"><option value=".125">⅛ speed</option><option value=".5">½ speed</option><option value="1" selected>1× speed</option></select>
+</div>
+<footer><span>Yellow rings mark contact impulses above 0.35 N·s.</span><span>120 Hz · 24 solver passes</span></footer>
+</main>
+<script>
+const sim=__REPLAY__;
+const el=id=>document.getElementById(id), ctx=document.querySelector("canvas").getContext("2d");
+const last=sim.frames.length-1, slider=el("timeline");
+slider.max=last;
+let tick=0,playing=false,previous=0,position=0,animation=0;
+function draw(index){
+  tick=index;slider.value=tick;
+  const frame=sim.frames[tick];
+  el("time").textContent="Tick "+tick+" / "+last+"   "+(tick/sim.rate).toFixed(3)+" s";
+  el("speed").textContent="Disk "+frame.speed.toFixed(2)+" m/s";
+  el("pairs").textContent=frame.pairs+" candidate pairs";
+  ctx.clearRect(0,0,1800,800);
+  ctx.save();ctx.translate(900,740);ctx.scale(100,-100);
+  ctx.lineWidth=.012;ctx.strokeStyle="#243349";ctx.beginPath();
+  for(let x=-9;x<=9;x++){ctx.moveTo(x,0);ctx.lineTo(x,8)}
+  for(let y=0;y<=8;y++){ctx.moveTo(-9,y);ctx.lineTo(9,y)}
+  ctx.stroke();ctx.fillStyle="#2b394c";ctx.fillRect(-9,-.6,18,.6);
+  ctx.fillStyle="#73839b";ctx.fillRect(-9,-.035,18,.035);
+  ctx.beginPath();ctx.strokeStyle="#fa713d";ctx.lineWidth=.022;
+  for(let n=Math.max(0,tick-36);n<=tick;n++)ctx.lineTo(...sim.frames[n].poses[0].slice(0,2));
+  ctx.stroke();
+  frame.poses.forEach(([x,y,a],i)=>{
+    ctx.save();ctx.translate(x,y);ctx.rotate(a);
+    if(i===0){
+      ctx.fillStyle="#ff5316";ctx.beginPath();ctx.arc(0,0,.56,0,2*Math.PI);ctx.fill();
+      ctx.fillStyle="#ffe3cd";ctx.fillRect(.1,-.035,.38,.07);
+    }else{
+      ctx.fillStyle=["#77b8c1","#9ed9d1","#e8eee2"][i%3];ctx.fillRect(-.49,-.49,.98,.98);
+      ctx.scale(1,-1);ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="#132338";
+      ctx.font="bold 0.27px monospace";ctx.fillText(String(i).padStart(2,"0"),0,0);
+    }
+    ctx.restore();
+  });
+  for(let n=Math.max(0,tick-8);n<=tick;n++){
+    ctx.globalAlpha=1-(tick-n)/9;
+    for(const [x,y,j] of sim.frames[n].points){
+      ctx.beginPath();ctx.arc(x,y,.09+Math.min(.35,j*.04)+(tick-n)*.025,0,2*Math.PI);
+      ctx.strokeStyle="#ffcf45";ctx.lineWidth=.05;ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function pause(){cancelAnimationFrame(animation);playing=false;el("play").textContent=tick===last?"Replay":"Play"}
+function seek(value){position=Math.max(0,Math.min(last,value));draw(position);pause()}
+function step(now){
+  if(!playing)return;
+  position=Math.min(last,position+(now-previous)*sim.rate*Number(el("rate").value)/1000);
+  previous=now;draw(Math.floor(position));
+  if(position>=last)pause();else animation=requestAnimationFrame(step);
+}
+el("play").onclick=()=>{
+  if(playing){pause();return}
+  if(tick===last)seek(0);
+  playing=true;el("play").textContent="Pause";previous=performance.now();animation=requestAnimationFrame(step);
+};
+slider.oninput=()=>seek(Number(slider.value));
+el("back").onclick=()=>seek(tick-1);el("next").onclick=()=>seek(tick+1);
+el("impact").onclick=()=>seek(sim.firstHit);
+seek(0);
+</script>
+</html>

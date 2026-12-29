@@ -75,7 +75,7 @@ The software driver and native C fixtures do not establish performance or compat
 
 The first hosted alpha.4 strict run completed all 78 functional cases but the runner's validation layer reported a write-after-read hazard when a frame slot reused its color image after a presentation blit. The incoming external subpass dependency now explicitly orders previous transfer reads and attachment writes before the next attachment layout transitions. The outgoing dependency still orders rendering before blit/readback. The full strict local suite passed again (78/78, no validation errors, screenshot and benchmark smoke); hosted confirmation is tracked in the follow-up CI run.
 
-## Windows development branch checks
+## Windows scripting checks
 
 .NET SDK 10.0.400 on Windows, AMD Radeon RX 7800 XT. Release build with one MSBuild node and shared compilation disabled produced zero warnings and errors. The runner reported 87/87 with OPENBRUTAL_REQUIRE_VULKAN=1. The run exercised GPU transfer, triangle readback and 17 persistent offscreen frames. Desktop WSI was disabled and no Windows C layout fixture was supplied.
 
@@ -84,3 +84,7 @@ The health and camera CLI samples returned 70 and 8 respectively with the README
 ## Simulation runtime
 
 Release build, Windows x64, .NET SDK 10.0.400 and Radeon RX 7800 XT. The runner reported 101/101 with OPENBRUTAL_REQUIRE_VULKAN=1. Desktop WSI and the native Windows ABI fixture were unavailable. Mouse polling remains covered by the optional desktop test. Local UDP loopback, software controls, simulated contacts, WAV output, GLB fixtures, compression, conditional scripts and concurrent evaluations ran locally. See [runtime measurements](runtime.md#script-benchmark).
+
+## Rigid bodies and replay
+
+The Windows x64 Release run with OPENBRUTAL_REQUIRE_VULKAN=1 reported 109/109. The eight rigid-body checks include momentum, off-center torque, collision order, friction, a two-box stack over 600 steps, rotated separation, containment, sweep pruning and input validation. The Playground exported 481 frames with the first disk-to-box contact at tick 65. Desktop WSI and the native Windows ABI layout fixture were unavailable.

@@ -38,7 +38,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Generalized SoA archetype storage, component migration and scoped typed queries, randomized model test.
 - [x] Strict 3D screenshot artifact and validation-layer CI configuration.
 
-## Development branch
+## Integrated features
 - [x] Numeric scripting library, command-line runner and examples for health and camera distance.
 - [x] Strict UTF-8 native strings, culture-aware messages and filtered log events.
 - [x] COL-01 collision churn and allocation-failure recovery during compaction and growth.
@@ -47,6 +47,8 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Integrate scripted ECS updates, sphere contacts, PCM export, frame timings and UDP loopback.
 - [x] Read selected GLB primitives, compact meshes and add CPU overlay controls.
 - [ ] Expand the [coverage table](COMPATIBILITY.md) with per-module behavioral fixtures for remaining native integrations.
+
+- [x] Add 2D rotating boxes, disk contacts, angular impulses and an offline collision replay.
 
 ## Next — hardening and ABI expansion
 - [ ] **MEM-01**: guarded allocation diagnostics, allocation counters, sanitizer/Valgrind experiments and lifetime misuse analysis. Accept: reproducible leak checks and documented overhead.
@@ -66,6 +68,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Expand generalized ECS with query filters, structural change buffers, deterministic iteration option and parallel scheduling.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
 - [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
+- [ ] Add continuous collision detection, distance joints and sleeping to the 2D solver.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility

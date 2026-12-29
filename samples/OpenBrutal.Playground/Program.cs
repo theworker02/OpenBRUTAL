@@ -8,6 +8,22 @@ using OpenBrutal.Vulkan;
 using OpenBrutal.Scripting;
 using System.Globalization;
 
+if (args is ["--rigid", ..])
+{
+    if (args.Length != 2)
+    {
+        Console.Error.WriteLine("Usage: --rigid replay.html");
+        return 2;
+    }
+    try { RigidDemo.Export(args[1]); return 0; }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+        or InvalidOperationException or ArithmeticException or NotSupportedException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--impact", ..])
 {
     if (args.Length != 3)

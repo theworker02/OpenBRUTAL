@@ -10,7 +10,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. This development branch adds a scriptable simulation, audio, UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. The framework includes a scriptable simulation, audio, UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Get started
 
@@ -32,6 +32,18 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Inspect a 2D collision
+
+Generate a standalone replay of a disk hitting a stack of 12 boxes. Run this command after building the solution.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --rigid replay.html
+```
+
+Open `replay.html` in a browser. Select **First impact**, step through the collision one tick at a time, or play the full four seconds at reduced speed. Yellow rings show impulses above 0.35 N·s. The C# solver records each pose at 120 Hz. Playback works offline. Choose a new output filename to preserve an earlier run.
+
+See [rigid-body parameters and limits](docs/runtime.md#rigid-bodies-in-2d) and the [sample setup](samples/OpenBrutal.Playground/RigidDemo.cs).
 
 ## Run a complete simulation
 
@@ -166,7 +178,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 |---|---|
 | Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, localization and event logging |
 | Scripting | Numeric programs with inputs, functions, mutable variables and lazy conditionals |
-| Physics | Planar circles and 3D spheres, static obstacles, gravity, restitution and impulses |
+| Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
 | Audio | Mono voice playback into stereo buffers, pan, gain, looping and PCM WAV export |
 | Networking | Bounded position snapshots and latest-tick UDP reception |
 | Diagnostics | Rolling frame statistics and terminal plots |

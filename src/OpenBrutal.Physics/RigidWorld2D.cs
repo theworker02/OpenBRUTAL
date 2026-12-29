@@ -1,0 +1,207 @@
+using System.Numerics;
+
+namespace OpenBrutal.Physics;
+
+/// <summary>Position and linear velocity at the center of mass. Angles are in radians.</summary>
+public readonly record struct Motion2D(Vector2 Position, Vector2 Velocity = default,
+    float Angle = 0, float AngularVelocity = 0);
+
+/// <summary>Normal points from First to Second. Impulses are totals for this step.</summary>
+public readonly record struct Contact2D(int First, int Second, Vector2 Point, Vector2 Normal,
+    float Penetration, float NormalImpulse, float TangentImpulse);
+
+/// <summary>Single-threaded discrete rigid bodies. Zero mass denotes a fixed obstacle.</summary>
+public sealed partial class RigidWorld2D
+{
+    private sealed class Body(int id, Motion2D motion, Vector2 half, float radius,
+        float invMass, float invInertia, float friction, float bounce)
+    {
+        public readonly int Id = id;
+        public Motion2D State = motion;
+        public readonly Vector2 Half = half;
+        public readonly float Radius = radius, InvMass = invMass, InvInertia = invInertia;
+        public readonly float Friction = friction, Bounce = bounce;
+        public Vector2 X, Y, Min, Max;
+        public Vector2 Center => State.Position;
+
+        public void UpdateBounds()
+        {
+            var (sin, cos) = MathF.SinCos(State.Angle);
+            X = new(cos, sin);
+            Y = new(-sin, cos);
+            var extent = Radius > 0 ? new Vector2(Radius) : Vector2.Abs(X) * Half.X + Vector2.Abs(Y) * Half.Y;
+            Min = Center - extent;
+            Max = Center + extent;
+        }
+
+        public Vector2 VelocityAt(Vector2 arm) => State.Velocity + Perp(arm) * State.AngularVelocity;
+
+        public void Push(Vector2 impulse, Vector2 arm)
+        {
+            if (InvMass == 0) return;
+            State = State with
+            {
+                Velocity = State.Velocity + impulse * InvMass,
+                AngularVelocity = State.AngularVelocity + Cross(arm, impulse) * InvInertia
+            };
+        }
+    }
+
+    private struct Constraint
+    {
+        public Body A, B;
+        public Vector2 Point, Normal, RA, RB;
+        public float Depth, NormalMass, TangentMass, Friction, Target, NormalImpulse, TangentImpulse;
+    }
+
+    private readonly List<Body> _bodies = [];
+    private readonly List<Body> _order = [];
+    private readonly List<Constraint> _constraints = [];
+    private readonly List<Contact2D> _contacts = [];
+    public IReadOnlyList<Contact2D> Contacts { get; }
+    public int Count => _bodies.Count;
+    public int CandidatePairs { get; private set; }
+    public Motion2D this[int id] => _bodies[id].State;
+
+    public RigidWorld2D() => Contacts = _contacts.AsReadOnly();
+
+    public int AddCircle(Motion2D motion, float radius, float mass = 1, float friction = .5f, float restitution = 0)
+    {
+        if (!Dimension(radius)) throw new ArgumentOutOfRangeException(nameof(radius));
+        return Add(motion, default, radius, mass, mass * radius * radius * .5f, friction, restitution);
+    }
+
+    /// <summary>Size is the full width and height in local axes.</summary>
+    public int AddBox(Motion2D motion, Vector2 size, float mass = 1, float friction = .5f, float restitution = 0)
+    {
+        if (!Dimension(size.X) || !Dimension(size.Y)) throw new ArgumentOutOfRangeException(nameof(size));
+        return Add(motion, size * .5f, 0, mass, mass * size.LengthSquared() / 12, friction, restitution);
+    }
+
+    private static bool Dimension(float x) => x is >= .0001f and <= 1_000_000;
+    private static bool Finite(Vector2 v) => float.IsFinite(v.LengthSquared());
+    private static bool Valid(Motion2D m) => Finite(m.Position) && Finite(m.Velocity) &&
+        float.IsFinite(m.Angle) && float.IsFinite(m.AngularVelocity);
+
+    private int Add(Motion2D motion, Vector2 half, float radius, float mass, float inertia, float friction, float restitution)
+    {
+        if (mass != 0 && !Dimension(mass)) throw new ArgumentOutOfRangeException(nameof(mass));
+        if (!(friction >= 0 && friction <= 1)) throw new ArgumentOutOfRangeException(nameof(friction));
+        if (!(restitution >= 0 && restitution <= 1)) throw new ArgumentOutOfRangeException(nameof(restitution));
+        if (!Valid(motion) || (mass == 0 && (motion.Velocity != Vector2.Zero || motion.AngularVelocity != 0)))
+            throw new ArgumentException("Invalid body motion.", nameof(motion));
+        var body = new Body(Count, motion, half, radius, mass == 0 ? 0 : 1 / mass,
+            mass == 0 ? 0 : 1 / inertia, friction, restitution);
+        _bodies.Add(body);
+        _order.Add(body);
+        return body.Id;
+    }
+
+    /// <summary>Apply a world-space impulse. Omitting the point applies it at the center.</summary>
+    public void ApplyImpulse(int id, Vector2 impulse, Vector2? point = null)
+    {
+        var body = _bodies[id];
+        var arm = (point ?? body.Center) - body.Center;
+        if (!Finite(impulse) || !Finite(arm)) throw new ArgumentException("Invalid impulse or application point.");
+        var before = body.State;
+        body.Push(impulse, arm);
+        if (!Valid(body.State))
+        {
+            body.State = before;
+            throw new ArithmeticException("Impulse overflow.");
+        }
+    }
+
+    public void Step(float seconds, Vector2 gravity, int iterations = 10)
+    {
+        if (!float.IsFinite(seconds) || seconds <= 0) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (!Finite(gravity)) throw new ArgumentOutOfRangeException(nameof(gravity));
+        if (iterations is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(iterations));
+        _contacts.Clear();
+        _constraints.Clear();
+        CandidatePairs = 0;
+        foreach (var body in _bodies)
+        {
+            if (body.InvMass != 0)
+            {
+                var m = body.State;
+                var v = m.Velocity + gravity * seconds;
+                var next = new Motion2D(m.Position + v * seconds, v,
+                    MathF.IEEERemainder(m.Angle + m.AngularVelocity * seconds, MathF.Tau), m.AngularVelocity);
+                if (!Valid(next)) throw new ArithmeticException("Motion overflow.");
+                body.State = next;
+            }
+            body.UpdateBounds();
+        }
+        // Sweep on X, breaking ties by stable body ID.
+        _order.Sort(static (a, b) => a.Min.X == b.Min.X ? a.Id.CompareTo(b.Id) : a.Min.X.CompareTo(b.Min.X));
+        for (int i = 0; i < Count; i++)
+        {
+            var a = _order[i];
+            for (int j = i + 1; j < Count; j++)
+            {
+                var b = _order[j];
+                if (b.Min.X > a.Max.X) break;
+                if (b.Min.Y > a.Max.Y || a.Min.Y > b.Max.Y || a.InvMass + b.InvMass == 0) continue;
+                CandidatePairs++;
+                if (a.Id < b.Id) Detect(a, b);
+                else Detect(b, a);
+            }
+        }
+        var constraints = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_constraints);
+        for (int pass = 0; pass < iterations; pass++)
+            foreach (ref var c in constraints) Solve(ref c);
+
+        CorrectPositions(constraints);
+        foreach (ref readonly var c in constraints)
+            _contacts.Add(new(c.A.Id, c.B.Id, c.Point, c.Normal, c.Depth, c.NormalImpulse, c.TangentImpulse));
+        foreach (var body in _bodies)
+            if (!Valid(body.State)) throw new ArithmeticException("Solver overflow.");
+    }
+
+    private static Vector2 Perp(Vector2 v) => new(-v.Y, v.X);
+    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+
+    private static float EffectiveMass(Body a, Body b, Vector2 ra, Vector2 rb, Vector2 axis)
+    {
+        float x = Cross(ra, axis), y = Cross(rb, axis);
+        return 1 / (a.InvMass + b.InvMass + x * x * a.InvInertia + y * y * b.InvInertia);
+    }
+
+    private void Contact(Body a, Body b, Vector2 normal, Vector2 point, float depth)
+    {
+        var ra = point - a.Center;
+        var rb = point - b.Center;
+        float speed = Vector2.Dot(b.VelocityAt(rb) - a.VelocityAt(ra), normal);
+        _constraints.Add(new Constraint
+        {
+            A = a, B = b, Point = point, Normal = normal, Depth = depth, RA = ra, RB = rb,
+            NormalMass = EffectiveMass(a, b, ra, rb, normal),
+            TangentMass = EffectiveMass(a, b, ra, rb, Perp(normal)),
+            Friction = MathF.Sqrt(a.Friction * b.Friction),
+            Target = speed < -.25f ? -MathF.Min(a.Bounce, b.Bounce) * speed : 0
+        });
+    }
+
+    private static void Solve(ref Constraint c)
+    {
+        var a = c.A;
+        var b = c.B;
+        var velocity = b.VelocityAt(c.RB) - a.VelocityAt(c.RA);
+        float delta = (c.Target - Vector2.Dot(velocity, c.Normal)) * c.NormalMass;
+        float next = MathF.Max(0, c.NormalImpulse + delta);
+        var impulse = (next - c.NormalImpulse) * c.Normal;
+        c.NormalImpulse = next;
+        a.Push(-impulse, c.RA);
+        b.Push(impulse, c.RB);
+
+        var tangent = Perp(c.Normal);
+        velocity = b.VelocityAt(c.RB) - a.VelocityAt(c.RA);
+        float limit = c.Friction * next;
+        next = Math.Clamp(c.TangentImpulse - Vector2.Dot(velocity, tangent) * c.TangentMass, -limit, limit);
+        impulse = (next - c.TangentImpulse) * tangent;
+        c.TangentImpulse = next;
+        a.Push(-impulse, c.RA);
+        b.Push(impulse, c.RB);
+    }
+}

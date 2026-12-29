@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="rigid.html" LogicalName="rigid.html" />
     <ProjectReference Include="../../src/OpenBrutal.Core/OpenBrutal.Core.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Memory/OpenBrutal.Memory.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Collections/OpenBrutal.Collections.csproj" />

@@ -22,7 +22,7 @@ This inventory follows the broad areas in the [public BRUTAL overview](https://g
 | Text, localization and logging | Bounded UTF-8 strings, message fallback and synchronous events | Resource file loading and durable sinks |
 | Graphics and windows | Selected Vulkan and GLFW operations | Additional bindings, queued input events and multiple windows |
 | UI and monitoring | Software buttons and sliders, frame statistics and ASCII plots | ImGui, ImPlot, docking, remote monitor and RenderDoc integrations |
-| Physics | 2D circle and 3D sphere solver | General rigid bodies, joints, Jolt and Box2D bindings |
+| Physics | 2D rigid boxes and disks with friction, 3D particles and spheres | 3D rigid bodies, joints, Jolt and Box2D bindings |
 | Audio | Stereo PCM mixing and WAV export | Hardware output, codecs, FMOD, OpenAL and SDL mixer |
 | Networking | Trusted-peer UDP snapshots | Reliable transport and RakNet integration |
 | Graphics toolchain | Vulkan subset and offline shader assets | OpenGL, VMA, ShaderC and Slang integrations |

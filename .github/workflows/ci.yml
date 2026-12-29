@@ -59,6 +59,11 @@ jobs:
           result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --impact samples/scripts/impact.obr impact.wav)
           grep -F 'Tick 60 | impacts 1 | health 84 | UDP verified' <<< "$result"
           test "$(wc -c < impact.wav)" -eq 192044
+      - name: Verify rigid-body collision replay
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --rigid replay.html
+          grep -q '"firstHit":' replay.html
       - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
       - run: dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000
   vulkan-software:

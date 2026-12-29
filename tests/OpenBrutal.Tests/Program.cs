@@ -17,6 +17,94 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("rigid disk elasticity and unequal mass momentum", Sync(()=>{
+        var w = new RigidWorld2D();
+        w.AddCircle(new(new(-1,0), new(2,0)), .5f, mass: 1, restitution: 1);
+        w.AddCircle(new(new(.5f,0)), .5f, mass: 3, restitution: 1);
+        w.Step(.25f, Vector2.Zero);
+        Eq(-1f, w[0].Velocity.X);
+        Eq(1f, w[1].Velocity.X);
+        Eq(3f, w.Contacts.Single().NormalImpulse);
+        Eq(2f, w[0].Velocity.X + 3 * w[1].Velocity.X);
+    })),
+    ("rigid impulse uses moment of inertia and world application point", Sync(()=>{
+        var w = new RigidWorld2D();
+        int box = w.AddBox(new(new(3,4)), new(2,2), mass: 3);
+        w.ApplyImpulse(box, new(6,0), new(3,5));
+        Eq(2f, w[box].Velocity.X);
+        Eq(-3f, w[box].AngularVelocity);
+        w.Step(.25f, Vector2.Zero);
+        Eq(-.75f, w[box].Angle);
+    })),
+    ("rigid glancing disk hit rotates a box in either insertion order", Sync(()=>{
+        foreach (bool reverse in new[]{true, false})
+        {
+            var w = new RigidWorld2D();
+            if (reverse) w.AddBox(new(Vector2.Zero), new(1,2));
+            int disk = w.AddCircle(new(new(-1.1f,.75f), new(2,0)), .5f, friction: 0);
+            if (!reverse) w.AddBox(new(Vector2.Zero), new(1,2));
+            w.Step(.06f, Vector2.Zero);
+            True(w[1-disk].AngularVelocity < -.1f);
+            True(MathF.Abs(w[disk].Velocity.X + w[1-disk].Velocity.X - 2) < .00001f);
+            Eq(0, w.Contacts.Single().First);
+        }
+    })),
+    ("rigid disk rolls with friction and slides without it", Sync(()=>{
+        foreach (float friction in new[]{0f,1f})
+        {
+            var w = new RigidWorld2D();
+            w.AddBox(new(new(0,-.5f)), new(30,1), mass: 0, friction: friction);
+            w.AddCircle(new(new(0,.5f), new(2,0)), .5f, friction: friction);
+            for (int i=0;i<120;i++) w.Step(1f/120, new(0,-10));
+            if (friction == 0) Eq(2f, w[1].Velocity.X);
+            else
+            {
+                True(w[1].Velocity.X is > 1.2f and < 1.5f);
+                True(w[1].AngularVelocity < -2);
+            }
+            Eq(new Vector2(0,-.5f), w[0].Position);
+        }
+    })),
+    ("rigid boxes settle on a flat surface with two point contacts", Sync(()=>{
+        var w = new RigidWorld2D();
+        w.AddBox(new(new(0,-.5f)), new(20,1), mass: 0);
+        w.AddBox(new(new(0,1)), Vector2.One);
+        w.AddBox(new(new(0,2.1f)), Vector2.One);
+        for (int i=0;i<600;i++) w.Step(1f/120, new(0,-9.81f), 20);
+        True(MathF.Abs(w[1].Position.Y - .5f) < .02f);
+        True(MathF.Abs(w[2].Position.Y - 1.5f) < .02f);
+        True(w[2].Velocity.Length() < .01f);
+        True(w.Contacts.Count >= 3);
+    })),
+    ("rigid rotated narrow phase rejects overlapping bounds", Sync(()=>{
+        var w = new RigidWorld2D();
+        w.AddBox(new(Vector2.Zero, Angle: MathF.PI/4), new(4,.2f));
+        w.AddBox(new(Vector2.UnitY, Angle: MathF.PI/4), new(4,.2f));
+        w.Step(.01f, Vector2.Zero);
+        Eq(1, w.CandidatePairs);
+        Eq(0, w.Contacts.Count);
+    })),
+    ("rigid slope contact, contained disk and separated sweep", Sync(()=>{
+        var w = new RigidWorld2D();
+        w.AddBox(new(Vector2.Zero, Angle: MathF.PI/4), new(4,.2f), mass: 0);
+        w.AddCircle(new(Vector2.Zero), .1f);
+        for (int i = 0; i < 200; i++) w.AddCircle(new(new(10 + i*2,0)), .1f);
+        w.Step(.01f, Vector2.Zero);
+        Eq(1, w.CandidatePairs);
+        True(w[1].Position.Length() > .1f);
+        True(MathF.Abs(w.Contacts.Single().Normal.Y - .7071f) < .001f);
+    })),
+    ("rigid input validation and static obstacles", Sync(()=>{
+        var w = new RigidWorld2D();
+        Throws<ArgumentOutOfRangeException>(() => w.AddBox(default, Vector2.Zero));
+        Throws<ArgumentOutOfRangeException>(() => w.AddCircle(default, float.NaN));
+        Throws<ArgumentOutOfRangeException>(() => w.AddCircle(default, 1, friction: -1));
+        Throws<ArgumentException>(() => w.AddCircle(new(Vector2.Zero, Vector2.One), 1, mass:0));
+        Throws<ArgumentOutOfRangeException>(() => w.Step(1, Vector2.Zero, 0));
+        int obstacle = w.AddBox(default, Vector2.One, mass:0);
+        w.ApplyImpulse(obstacle, Vector2.One);
+        Eq(default(Motion2D), w[obstacle]);
+    })),
     ("script indexed storage handles interleaved inputs, wide frames and concurrent runs", Sync(()=>{
         var source = string.Concat(Enumerable.Range(0, 70).Select(i => $"let v{i}={i};"));
         var script = BrutalScript.Parse(source +

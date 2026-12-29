@@ -4,6 +4,35 @@
 
 Each service is a separate .NET 10 project. The Playground owns the simulation loop and passes data between services. Only the demo needs all four. Callers own the lifetime of streams, sockets and output buffers.
 
+## Rigid bodies in 2D
+
+Use `RigidWorld2D` for rotating boxes and solid disks. Use `ParticleWorld` below for spheres or for simpler planar motion. World coordinates are measured at each center of mass. Choose consistent units such as meters, kilograms and seconds. Positive angles are counterclockwise in radians.
+
+```csharp
+using System.Numerics;
+using OpenBrutal.Physics;
+
+var scene = new RigidWorld2D();
+scene.AddBox(new Motion2D(new(0, -0.5f)), new(20, 1), mass: 0);
+int crate = scene.AddBox(new Motion2D(new(0, 2)), new(2, 2), mass: 3);
+scene.ApplyImpulse(crate, new(6, 0), new(0, 3));
+Console.WriteLine(scene[crate].AngularVelocity); // -3 radians per second
+
+for (int i = 0; i < 240; i++)
+{
+    scene.Step(1f / 120, new(0, -9.81f), iterations: 16);
+    foreach (var hit in scene.Contacts)
+        if (hit.NormalImpulse > 1) Console.WriteLine(hit.Point);
+}
+```
+
+- `AddBox` takes full width and height. `AddCircle` takes a radius. Shapes and positive masses accept values from 0.0001 to 1,000,000. Mass zero fixes a body in place. IDs remain stable for the lifetime of the world.
+- `ApplyImpulse` at the center changes linear velocity. A world-space point away from the center can also change spin. Box inertia uses mass times the sum of squared dimensions divided by twelve. Disk inertia is half the mass times squared radius.
+- Friction and restitution range from zero to one. Contacts use the geometric mean friction and lower restitution. Closing speeds at or below 0.25 units per second suppress bounce. Each step performs 1–64 velocity iterations, default 10.
+- The sweep sorts bounding boxes by minimum X, then checks Y before detailed shape tests. `CandidatePairs` counts pairs passing these checks, excluding fixed pairs. Dense scenes can still require quadratic work.
+- Box contacts use four separating axes and clipped incident edges. Read `Contacts` before the next step. Each pair can produce two points. Their positions describe the contact before penetration correction. The normal points from the lower ID to the higher one. Impulses accumulate over the solver passes for this step.
+- This is a single-threaded, discrete solver with translational penetration correction. Fast objects can cross thin obstacles between steps. Reduce the timestep and test representative scenes. There is no continuous detection, joint solver, sleeping or cross-platform bitwise determinism guarantee. Rebuild the world after numerical overflow.
+
 ## Physics and rules
 
 Create a `ParticleWorld(planar: true)` for the XY plane or omit the flag for three dimensions. `Add` returns an index stable for the lifetime of that world. An inverse mass of zero makes a stationary obstacle. Use finite, moderately scaled coordinates, positive radii and restitution in [0, 1].
