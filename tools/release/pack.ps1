@@ -10,7 +10,7 @@ $stage = "$temp/package"
 $check = "$temp/check"
 
 dotnet publish "$root/samples/OpenBrutal.Playground/OpenBrutal.Playground.csproj" -m:1 -p:UseSharedCompilation=false -c Release --self-contained false `
-    -p:UseAppHost=false -p:DebugType=None -p:DebugSymbols=false -o $stage
+    -p:UseAppHost=false -p:DebugType=None -p:DebugSymbols=false --artifacts-path "$temp/build" -o $stage
 if ($LASTEXITCODE) { throw 'Playground publish failed' }
 Copy-Item "$root/LICENSE","$root/NOTICE","$root/CHANGELOG.md","$PSScriptRoot/START-HERE.md" $stage
 New-Item -ItemType Directory "$stage/samples" | Out-Null
