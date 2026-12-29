@@ -124,3 +124,7 @@ The Windows x64 Release suite passed 165/165 with offscreen Vulkan, FreeType and
 ## Paragraph layout and array calculations
 
 Windows x64 Release passed 169/169 tests with SDL2 dummy video, FreeType and offscreen Vulkan. The local C fixture checked 14 offsets, including the glyph index and both vector fields. Arial Bold at 72 pixels reported a −5 pixel adjustment for AV. The 74-pixel paragraph sample picked the 1,200-pixel column. Metrics and choices can vary by font. Synthetic masks independently check exact pixel placement. Linux and Windows presentation were not run locally.
+
+## Mipmaps and procedural textures
+
+The Windows x64 Release run passed 173/173 tests. The 18-frame persistent Vulkan test rendered a 256 × 256 alternating checkerboard on a smaller quad and compared two interior pixels to the filtered color on a Radeon RX 7800 XT. CPU cases cover odd widths, transparent edges, narrow images, invalid levels, smooth thresholds and periodic noise. The terrain sample builds ten levels totaling 1,398,100 bytes. Windows presentation and Linux execution remain untested in this local run.

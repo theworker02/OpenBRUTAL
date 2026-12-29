@@ -1,0 +1,11 @@
+# Sample the center of each texel in normalized coordinates.
+input u;
+input v;
+let x = u * 4 + 17;
+let y = v * 4 + 6;
+let height = 0.62 * noise2(x, y)
+           + 0.26 * noise2(x * 2, y * 2)
+           + 0.12 * noise2(x * 5, y * 5);
+let relief = smoothstep(0.15, 0.85, height);
+let ridge = 1 - smoothstep(0.01, 0.085, abs(fract(relief * 18) - 0.5));
+return saturate(0.72 * relief + 0.38 * ridge);

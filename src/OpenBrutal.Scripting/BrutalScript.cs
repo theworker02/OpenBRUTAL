@@ -721,10 +721,12 @@ public sealed partial class BrutalScript
                 Require(')');
             }
             _functions.TryGetValue(name, out var function);
-            // Existing scripts and host bindings can override the geometry helpers.
+            // Existing scripts and host bindings can override these optional built-ins.
             int count = function?.Arity ?? (name switch
             {
-                "radians" or "degrees" => 1,
+                "radians" or "degrees" or "fract" or "saturate" => 1,
+                "step" or "noise2" => 2,
+                "smoothstep" => 3,
                 "rotateX" or "rotateY" => 3,
                 "dot2" or "cross2" or "distance2" => 4,
                 _ => Arity(name)
@@ -749,6 +751,11 @@ public sealed partial class BrutalScript
                         "floor" => Math.Floor(a), "ceil" => Math.Ceiling(a),
                         "sign" => Math.Sign(a), "round" => Math.Round(a),
                         "hypot" => double.Hypot(a, b),
+                        "fract" => Math.Min(a - Math.Floor(a), double.BitDecrement(1)),
+                        "saturate" => Math.Clamp(a, 0, 1),
+                        "step" => b < a ? 0 : 1,
+                        "smoothstep" => SmoothStep(a, b, c),
+                        "noise2" => Noise(a, b),
                         "radians" => double.DegreesToRadians(a),
                         "degrees" => double.RadiansToDegrees(a),
                         "rotateX" => a * Math.Cos(c) - b * Math.Sin(c),

@@ -76,7 +76,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] Extend SDL2 and GLFW support with per-display scaling, controller events and text input.
 - [ ] Separate graphics/present queue families, present-fence retirement via swapchain maintenance, dynamic render extent and robust surface-loss recovery.
 - [ ] Execute graph barriers against real resource handles/subresources; integrate deferred disposal with frame fences, dynamic asset lifetime, staging allocator and dedicated allocation support.
-- [ ] GPU integration tests on physical hardware/Windows WSI. Add mipmaps, sRGB color handling, material system, point lights, shadows and PBR research.
+- [x] Build alpha-weighted mipmaps and sample them with the persistent Vulkan renderer.
+- [x] Generate terrain textures with scripted value noise, thresholds and interpolation.
+- [ ] GPU integration tests on Windows WSI. Add sRGB color handling, trilinear filtering, a material system, point lights, shadows and PBR research.
 
 ## 0.3.0 — data-oriented engine services
 - [ ] Expand generalized ECS with deterministic iteration and parallel scheduling.

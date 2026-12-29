@@ -1,0 +1,68 @@
+namespace OpenBrutal.Graphics;
+
+public sealed partial class TextureData
+{
+    private readonly TextureData? _next;
+    public int MipCount { get; } = 1;
+    public int ByteLength { get; }
+
+    private TextureData(int width, int height, byte[] owned, TextureData? next)
+    {
+        Width = width;
+        Height = height;
+        pixels = owned;
+        _next = next;
+        MipCount = 1 + (next?.MipCount ?? 0);
+        ByteLength = checked(owned.Length + (next?.ByteLength ?? 0));
+    }
+
+    /// <summary>Return the selected level with its remaining smaller levels. Zero is the original image.</summary>
+    public TextureData GetMipLevel(int level)
+    {
+        if ((uint)level >= (uint)MipCount) throw new ArgumentOutOfRangeException(nameof(level));
+        var image = this;
+        for (int i = 0; i < level; i++) image = image._next!;
+        return image;
+    }
+
+    /// <summary>Build all levels to 1x1. Input channels are linear, straight-alpha RGBA8.</summary>
+    public TextureData WithMipmaps() => _next != null || (Width == 1 && Height == 1)
+        ? this : Build(Width, Height, pixels);
+
+    private static TextureData Build(int w, int h, byte[] source)
+    {
+        if (w == 1 && h == 1) return new(w, h, source, null);
+        int width = Math.Max(1, w / 2), height = Math.Max(1, h / 2);
+        var result = new byte[width * height * 4];
+        // Measure overlap in integer units. Odd dimensions split edge texels
+        // between neighboring footprints instead of dropping a row or column.
+        long area = (long)w * h;
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int left = x*w, right = left+w, top = y*h, bottom = top+h;
+            long r = 0, g = 0, b = 0, alpha = 0;
+            for (int sy = top / height; sy * height < bottom; sy++)
+            {
+                int dy = Math.Min(bottom, (sy+1)*height) - Math.Max(top, sy*height);
+                for (int sx = left / width; sx * width < right; sx++)
+                {
+                    int dx = Math.Min(right, (sx+1)*width) - Math.Max(left, sx*width);
+                    int i = (sy*w + sx)*4;
+                    long weight = (long)dx * dy * source[i+3];
+                    alpha += weight;
+                    r += weight * source[i];
+                    g += weight * source[i+1];
+                    b += weight * source[i+2];
+                }
+            }
+            int j = (y*width+x)*4;
+            result[j+3] = (byte)((alpha + area/2) / area);
+            if (result[j+3] == 0) continue;
+            result[j] = (byte)((r + alpha/2) / alpha);
+            result[j+1] = (byte)((g + alpha/2) / alpha);
+            result[j+2] = (byte)((b + alpha/2) / alpha);
+        }
+        return new(w, h, source, Build(width, height, result));
+    }
+}

@@ -51,7 +51,7 @@ public sealed class MeshData
         new(new(.5f,.5f,0),Vector3.UnitZ,new(1,1)),new(new(-.5f,.5f,0),Vector3.UnitZ,new(0,1))], [0,1,2,0,2,3]);
 }
 
-public sealed class TextureData
+public sealed partial class TextureData
 {
     private readonly byte[] pixels;
     public int Width {get;}
@@ -61,7 +61,7 @@ public sealed class TextureData
     {
         if(width is <1 or >4096||height is <1 or >4096)throw new ArgumentOutOfRangeException(nameof(width));
         if(rgba.Length!=checked(width*height*4))throw new ArgumentException("Expected tightly packed RGBA8.",nameof(rgba));
-        Width=width;Height=height;pixels=rgba.ToArray();
+        Width=width;Height=height;pixels=rgba.ToArray();ByteLength=pixels.Length;
     }
     public static TextureData Solid(byte r,byte g,byte b,byte a=255)=>new(1,1,[r,g,b,a]);
     public static TextureData Checker(int size,int tileSize)

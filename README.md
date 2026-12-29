@@ -281,6 +281,37 @@ Use `const` to make array elements read-only. Functions can read earlier globals
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
+## Generate a terrain texture
+
+The [terrain script](samples/scripts/terrain.obr) combines three scales of smooth noise with contour lines. The Playground samples the script once per pixel at the center of each texel. It maps results in [0, 1] to a fixed palette and builds ten levels from 512 × 512 to 1 × 1. The generator runs on the CPU without a graphics driver.
+
+Run these commands from a Release build with unused output filenames. Omit the level for a comparison sheet or supply an integer from 0 through 9 for a standalone texture.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --terrain samples/scripts/terrain.obr preview.png
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --terrain samples/scripts/terrain.obr terrain.png 0
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --terrain samples/scripts/terrain.obr thumbnail.png 3
+```
+
+Try this shorter rule in a new `.obr` file for a two-tone pattern. Decrease the threshold to expand the high regions.
+
+```text
+input u;
+input v;
+let elevation = noise2(6 * u, 6 * v);
+return step(0.55, elevation);
+```
+
+| Function | Result |
+|---|---|
+| `noise2(x, y)` | Smooth two-dimensional value noise between 0 and 1, repeating every 65,536 cells per axis |
+| `fract(x)` | Fractional part relative to the floor, so `fract(-1.25)` is 0.75 |
+| `saturate(x)` | Value clamped to [0, 1] |
+| `step(edge, x)` | 0 below the edge and 1 at or above it |
+| `smoothstep(low, high, x)` | Smooth cubic transition from 0 to 1 with `low < high` |
+
+Existing script functions and host bindings with these names take precedence. To use smaller levels on the GPU, pass `texture.WithMipmaps()` to the scene renderer. See [texture storage and sampling](docs/specifications/persistent-renderer.md#texture-storage-and-sampling).
+
 ## Launch a disk through a ricochet arena
 
 Run the [ricochet script](samples/scripts/ricochet.obr) from the repository root after building Release. Use a fresh PNG filename.
@@ -507,7 +538,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ and GLB mesh import, PNG reading and writing, mesh compaction, CPU overlays, bitmap labels and trace plots |
 | Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 
-The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.
+The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures with optional mipmaps, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.
 
 ## Run the engine examples
 
@@ -554,7 +585,7 @@ using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
 
 var status = VulkanRuntime.SceneRenderer.TryCreate(640, 480,
-    [MeshData.Cube()], [TextureData.Checker(128, 16)],
+    [MeshData.Cube()], [TextureData.Checker(128, 16).WithMipmaps()],
     out var renderer, out var error);
 if (renderer is null)
     throw new InvalidOperationException(error ?? status.ToString());

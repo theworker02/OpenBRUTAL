@@ -9,17 +9,22 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--pendulum" or "--ricochet", ..])
+if (args is ["--pendulum" or "--ricochet" or "--terrain", ..])
 {
-    bool ricochet = args[0] == "--ricochet";
-    if (args.Length != (ricochet ? 3 : 4))
+    bool terrain = args[0] == "--terrain";
+    if (terrain ? args.Length is not (3 or 4) : args.Length != (args[0] == "--pendulum" ? 4 : 3))
     {
-        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png or --ricochet file.obr new-plot.png");
+        Console.Error.WriteLine("Usage: --pendulum file.obr new-data.csv new-plot.png or --ricochet file.obr new-plot.png or --terrain file.obr new.png [level]");
         return 2;
     }
     try
     {
-        if (ricochet) RicochetDemo.Run(args[1], args[2]);
+        if (terrain)
+        {
+            int? level = args.Length == 4 ? int.Parse(args[3], CultureInfo.InvariantCulture) : null;
+            TerrainDemo.Run(args[1], args[2], level);
+        }
+        else if (args[0] == "--ricochet") RicochetDemo.Run(args[1], args[2]);
         else PendulumDemo.Run(args[1], args[2], args[3]);
         return 0;
     }
@@ -235,7 +240,7 @@ if(args.Contains("--scene")||args.Contains("--scene-output"))
     {
         const int width=640,height=480;
         var status=VulkanRuntime.SceneRenderer.TryCreate(width,height,[MeshData.Cube(),MeshData.Quad()],
-            [TextureData.Checker(128,16),TextureData.Solid(185,203,218)],out var renderer,out string? error,window:sceneWindow);
+            [TextureData.Checker(128,16).WithMipmaps(),TextureData.Solid(185,203,218)],out var renderer,out string? error,window:sceneWindow);
         if(status!=VulkanSmokeStatus.Succeeded||renderer is null)
         {
             Console.WriteLine($"Persistent scene: {status}: {error}");

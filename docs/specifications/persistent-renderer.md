@@ -18,7 +18,15 @@ Desktop presentation uses a graphics family supporting presentation, FIFO swapch
 
 ## Asset input
 
-`MeshData` validates finite vertices and normals, triangle indices and bounds; built-in indexed quad and cube meshes are provided. `TextureData` owns RGBA8 pixels. `SceneAssetLoader.ReadObj` reads triangulated position/UV/normal data with positive or relative negative indices, generating flat normals if absent and converting OBJ texture V coordinates. It does not resolve material libraries, triangulate general polygons or access files implicitly. `ReadPng` supports bounded noninterlaced 8-bit RGB or RGBA input, CRC checks, zlib and all five PNG filters. Palette, interlace, RGB transparency metadata and gamma/ICC conversion are outside this subset. Textures do not yet have mipmaps, linear filtering or sRGB conversion.
+`MeshData` validates finite vertices and normals, triangle indices and bounds; built-in indexed quad and cube meshes are provided. `TextureData` owns RGBA8 pixels. `SceneAssetLoader.ReadObj` reads triangulated position/UV/normal data with positive or relative negative indices, generating flat normals if absent and converting OBJ texture V coordinates. It does not resolve material libraries, triangulate general polygons or access files implicitly. `ReadPng` supports bounded noninterlaced 8-bit RGB or RGBA input, CRC checks, zlib and all five PNG filters. Palette, interlace, RGB transparency metadata and gamma/ICC conversion are outside this subset.
+
+## Texture storage and sampling
+
+`TextureData.WithMipmaps()` shares the immutable base pixels and computes smaller images through 1 × 1. Each step halves both dimensions, rounding down with a minimum of one. The area filter weights partial texel overlaps on odd edges. It weights RGB by alpha before averaging, then restores straight-alpha RGBA8. Channel values are treated as linear. Convert sRGB content before filtering if you need color-correct results.
+
+`MipCount` includes level zero. `GetMipLevel(i)` returns the requested level and its smaller descendants. `Rgba` exposes only that level, while `ByteLength` counts the entire remaining chain. PNG export writes one level. Original textures without an explicit chain still use a single level.
+
+The Vulkan renderer checks all levels against the 256 MiB upload budget. Both packed and individually allocated images use the requested mip count. One staging buffer per texture holds the tightly packed levels. A single transfer command copies all regions and both layout transitions cover the complete view. The shared sampler selects the nearest level and texel. Trilinear filtering and automatic sRGB decoding remain unsupported.
 
 ## Validation
 
@@ -29,4 +37,4 @@ dotnet run --project samples/OpenBrutal.Playground -c Release -- --scene-output 
 dotnet run --project samples/OpenBrutal.Playground -c Release -- --scene
 ```
 
-The software-driver test submits 17 frames, checks backpressure and ticket ownership, texture color and depth occlusion in both draw orders, ambient/directional lighting and nonuniform 3D output. Desktop integration presents 12 frames with two swapchain builds (initial and resize) on one device. CI publishes a real PPM image and validation logs. Physical GPU testing, robust present retirement, resource graph execution, general resource streaming, and advanced materials remain experimental milestones.
+The software-driver test submits 18 frames, checks backpressure and ticket ownership, texture color, checkerboard minification and depth occlusion in both draw orders, ambient/directional lighting and nonuniform 3D output. Desktop integration presents 12 frames with two swapchain builds (initial and resize) on one device. CI publishes a real PPM image and validation logs. Physical GPU testing, robust present retirement, resource graph execution, general resource streaming, and advanced materials remain experimental milestones.

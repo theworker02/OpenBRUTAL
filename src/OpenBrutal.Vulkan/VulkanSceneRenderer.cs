@@ -82,7 +82,7 @@ public static unsafe partial class VulkanRuntime
             var meshSnapshot=meshes.ToArray();var textureSnapshot=textures.ToArray();
             if(meshSnapshot.Any(x=>x is null)||textureSnapshot.Any(x=>x is null))throw new ArgumentException("Null asset.");
             if(meshSnapshot.Sum(x=>(long)x.Vertices.Length*32+x.Indices.Length*4L)>256L*1024*1024 ||
-               textureSnapshot.Sum(x=>(long)x.Rgba.Length)>256L*1024*1024)throw new ArgumentException("Asset upload budget exceeded.");
+               textureSnapshot.Sum(x=>(long)x.ByteLength)>256L*1024*1024)throw new ArgumentException("Asset upload budget exceeded.");
             renderer=null;error=null;
             var candidate=new SceneRenderer(width,height,window);
             try { candidate.Initialize(meshSnapshot,textureSnapshot,frameSlots);renderer=candidate;return VulkanSmokeStatus.Succeeded; }
@@ -182,18 +182,18 @@ public static unsafe partial class VulkanRuntime
             catch{if(buffer!=0)D<vkDestroyBuffer>()(device,buffer,null);if(memory!=0)D<vkFreeMemory>()(device,memory,null);throw;}
         }
         private void DestroyBuffer(BufferResource b){D<vkDestroyBuffer>()(device,b.Buffer,null);D<vkFreeMemory>()(device,b.Memory,null);}
-        private ImageResource CreateImage(int width,int height,int format,uint usage,uint aspect)
+        private ImageResource CreateImage(int width,int height,int format,uint usage,uint aspect,uint levels=1)
         {
             ulong image=0,memory=0,view=0;
             try
             {
-                VkImageCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,imageType=VK_IMAGE_TYPE_2D,format=format,extent=new(){width=(uint)width,height=(uint)height,depth=1},mipLevels=1,arrayLayers=1,samples=(int)VK_SAMPLE_COUNT_1_BIT,tiling=VK_IMAGE_TILING_OPTIMAL,usage=usage,sharingMode=VK_SHARING_MODE_EXCLUSIVE,initialLayout=VK_IMAGE_LAYOUT_UNDEFINED};
+                VkImageCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,imageType=VK_IMAGE_TYPE_2D,format=format,extent=new(){width=(uint)width,height=(uint)height,depth=1},mipLevels=levels,arrayLayers=1,samples=(int)VK_SAMPLE_COUNT_1_BIT,tiling=VK_IMAGE_TILING_OPTIMAL,usage=usage,sharingMode=VK_SHARING_MODE_EXCLUSIVE,initialLayout=VK_IMAGE_LAYOUT_UNDEFINED};
                 Check(D<vkCreateImage>()(device,&info,null,&image),"vkCreateImage(scene)");
                 VkMemoryRequirements req=new();D<vkGetImageMemoryRequirements>()(device,image,&req);
                 VkMemoryAllocateInfo ai=new(){sType=VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,allocationSize=req.size,memoryTypeIndex=SelectImageMemory(memoryProperties,req.memoryTypeBits)};
                 Check(D<vkAllocateMemory>()(device,&ai,null,&memory),"vkAllocateMemory(image)");
                 Check(D<vkBindImageMemory>()(device,image,memory,0),"vkBindImageMemory");
-                VkImageViewCreateInfo vi=new(){sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,image=image,viewType=VK_IMAGE_VIEW_TYPE_2D,format=format,subresourceRange=new(){aspectMask=aspect,levelCount=1,layerCount=1}};
+                VkImageViewCreateInfo vi=new(){sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,image=image,viewType=VK_IMAGE_VIEW_TYPE_2D,format=format,subresourceRange=new(){aspectMask=aspect,levelCount=levels,layerCount=1}};
                 Check(D<vkCreateImageView>()(device,&vi,null,&view),"vkCreateImageView");
                 return new(image,memory,view);
             }
@@ -239,10 +239,10 @@ public static unsafe partial class VulkanRuntime
                 signalSemaphoreCount=signal==0?0u:1u,pSignalSemaphores=signal==0?null:&signal};
             Check(D<vkQueueSubmit>()(queue,1,&si,fence),"vkQueueSubmit(scene)");
         }
-        private void Transition(nint cmd,ulong image,int oldLayout,int newLayout,uint srcStage,uint dstStage,uint srcAccess,uint dstAccess)
+        private void Transition(nint cmd,ulong image,int oldLayout,int newLayout,uint srcStage,uint dstStage,uint srcAccess,uint dstAccess,uint levels=1)
         {
             VkImageMemoryBarrier b=new(){sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,srcAccessMask=srcAccess,dstAccessMask=dstAccess,oldLayout=oldLayout,newLayout=newLayout,
-                srcQueueFamilyIndex=uint.MaxValue,dstQueueFamilyIndex=uint.MaxValue,image=image,subresourceRange=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,levelCount=1,layerCount=1}};
+                srcQueueFamilyIndex=uint.MaxValue,dstQueueFamilyIndex=uint.MaxValue,image=image,subresourceRange=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,levelCount=levels,layerCount=1}};
             D<vkCmdPipelineBarrier>()(cmd,srcStage,dstStage,0,0,null,0,null,1,&b);
         }
         private void CreateMaterials(TextureData[] textures)
@@ -251,7 +251,7 @@ public static unsafe partial class VulkanRuntime
             VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=1,pBindings=&b};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
             VkSamplerCreateInfo si=new(){sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,magFilter=VK_FILTER_NEAREST,minFilter=VK_FILTER_NEAREST,mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST,
-                addressModeU=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeV=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT,maxAnisotropy=1};
+                addressModeU=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeV=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT,maxAnisotropy=1,maxLod=textures.Max(t=>t.MipCount)-1};
             ulong s=0;Check(D<vkCreateSampler>()(device,&si,null,&s),"vkCreateSampler");sampler=Own(s,h=>D<vkDestroySampler>()(device,h,null));
             var images=CreateTextureImages(textures);
             for(int i=0;i<textures.Length;i++)UploadTexture(images[i],textures[i]);
@@ -285,7 +285,7 @@ public static unsafe partial class VulkanRuntime
                 {
                     var texture=textures[i];ulong image=0;
                     VkImageCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,imageType=VK_IMAGE_TYPE_2D,format=ColorFormat,
-                        extent=new(){width=(uint)texture.Width,height=(uint)texture.Height,depth=1},mipLevels=1,arrayLayers=1,samples=(int)VK_SAMPLE_COUNT_1_BIT,
+                        extent=new(){width=(uint)texture.Width,height=(uint)texture.Height,depth=1},mipLevels=(uint)texture.MipCount,arrayLayers=1,samples=(int)VK_SAMPLE_COUNT_1_BIT,
                         tiling=VK_IMAGE_TILING_OPTIMAL,usage=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,sharingMode=VK_SHARING_MODE_EXCLUSIVE,initialLayout=VK_IMAGE_LAYOUT_UNDEFINED};
                     Check(D<vkCreateImage>()(device,&info,null,&image),"vkCreateImage(texture)");handles[i]=image;
                     VkMemoryRequirements req=new();D<vkGetImageMemoryRequirements>()(device,image,&req);requirements[i]=new(req.size,req.alignment,req.memoryTypeBits);
@@ -297,7 +297,7 @@ public static unsafe partial class VulkanRuntime
                     Release();Array.Clear(handles);var isolated=new ImageResource[textures.Length];
                     for(int i=0;i<textures.Length;i++)
                     {
-                        var t=textures[i];isolated[i]=Own(CreateImage(t.Width,t.Height,ColorFormat,VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT),DestroyImage);
+                        var t=textures[i];isolated[i]=Own(CreateImage(t.Width,t.Height,ColorFormat,VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT,(uint)t.MipCount),DestroyImage);
                         textureMemoryBlocks++;textureReservedBytes=checked(textureReservedBytes+requirements[i].Size);
                     }
                     owned=true;return isolated;
@@ -308,7 +308,7 @@ public static unsafe partial class VulkanRuntime
                 for(int i=0;i<textures.Length;i++)
                 {
                     Check(D<vkBindImageMemory>()(device,handles[i],memory,plan.Offsets[i]),"vkBindImageMemory(texture range)");
-                    VkImageViewCreateInfo vi=new(){sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,image=handles[i],viewType=VK_IMAGE_VIEW_TYPE_2D,format=ColorFormat,subresourceRange=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,levelCount=1,layerCount=1}};
+                    VkImageViewCreateInfo vi=new(){sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,image=handles[i],viewType=VK_IMAGE_VIEW_TYPE_2D,format=ColorFormat,subresourceRange=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,levelCount=(uint)textures[i].MipCount,layerCount=1}};
                     ulong view=0;Check(D<vkCreateImageView>()(device,&vi,null,&view),"vkCreateImageView(texture)");views[i]=view;
                     images[i]=new(handles[i],memory,view);
                 }
@@ -318,15 +318,26 @@ public static unsafe partial class VulkanRuntime
         }
         private void UploadTexture(ImageResource image,TextureData texture)
         {
-            var staging=CreateBuffer((ulong)texture.Rgba.Length,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            var staging=CreateBuffer((ulong)texture.ByteLength,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
             ulong pool=0,fence=0;bool pending=false;
             try
             {
-                WriteBuffer(staging,texture.Rgba);var cmd=CreateCommand();pool=cmd.Pool;fence=CreateFence();Begin(cmd.Command);
-                Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,VK_ACCESS_TRANSFER_WRITE_BIT);
-                VkBufferImageCopy region=new(){imageSubresource=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,layerCount=1},imageExtent=new(){width=(uint)texture.Width,height=(uint)texture.Height,depth=1}};
-                D<vkCmdCopyBufferToImage>()(cmd.Command,staging.Buffer,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&region);
-                Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT);
+                uint levels=(uint)texture.MipCount;
+                VkBufferImageCopy* regions=stackalloc VkBufferImageCopy[texture.MipCount];
+                ulong offset=0;
+                for(int i=0;i<texture.MipCount;i++)
+                {
+                    var mip=texture.GetMipLevel(i);
+                    WriteBuffer(staging,mip.Rgba,offset);
+                    regions[i]=new(){bufferOffset=offset,
+                        imageSubresource=new(){aspectMask=VK_IMAGE_ASPECT_COLOR_BIT,mipLevel=(uint)i,layerCount=1},
+                        imageExtent=new(){width=(uint)mip.Width,height=(uint)mip.Height,depth=1}};
+                    offset+=(ulong)mip.Rgba.Length;
+                }
+                var cmd=CreateCommand();pool=cmd.Pool;fence=CreateFence();Begin(cmd.Command);
+                Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,VK_ACCESS_TRANSFER_WRITE_BIT,levels);
+                D<vkCmdCopyBufferToImage>()(cmd.Command,staging.Buffer,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,levels,regions);
+                Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,levels);
                 Check(D<vkEndCommandBuffer>()(cmd.Command),"vkEndCommandBuffer(upload)");Submit(cmd.Command,fence);pending=true;Wait(fence);pending=false;
             }
             finally{if(pending)_=D<vkDeviceWaitIdle>()(device);if(fence!=0)D<vkDestroyFence>()(device,fence,null);if(pool!=0)D<vkDestroyCommandPool>()(device,pool,null);DestroyBuffer(staging);}
