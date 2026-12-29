@@ -16,6 +16,10 @@ Expect `70` in the terminal. Open `docking.html` in a browser to explore the rec
 
 Run `dotnet OpenBrutal.Playground.dll --horizon samples/scripts/horizon.obr horizon.svg 4`. Open the SVG in a browser. The included `CITATION.cff` and `CITATION.bib` identify this build for research use.
 
+## Replay a networked arena
+
+Run `dotnet OpenBrutal.Playground.dll --relay samples/scripts/relay.obr` to simulate the paddle and confirm 240 frames over UDP loopback. Append `relay.png` to render the received path with Vulkan. This optional graphics step requires a Vulkan driver.
+
 ## Keep exploring
 
 Run `dotnet OpenBrutal.Playground.dll --passages samples/scripts/passages.obr 3` to plot a sheltered route. Compare with risk `0`.

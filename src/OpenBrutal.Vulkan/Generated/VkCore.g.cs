@@ -127,6 +127,7 @@ internal static class VkConstants
     internal const int VK_FORMAT_D16_UNORM = 124;
     internal const uint VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT = 512;
     internal const uint VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT = 1;
+    internal const uint VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT = 4096;
     internal const uint VK_FORMAT_FEATURE_BLIT_SRC_BIT = 1024;
     internal const uint VK_FORMAT_FEATURE_BLIT_DST_BIT = 2048;
     internal const uint VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT = 32;
@@ -142,7 +143,9 @@ internal static class VkConstants
     internal const int VK_COMPARE_OP_LESS = 1;
     internal const int VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO = 31;
     internal const int VK_FILTER_NEAREST = 0;
+    internal const int VK_FILTER_LINEAR = 1;
     internal const int VK_SAMPLER_MIPMAP_MODE_NEAREST = 0;
+    internal const int VK_SAMPLER_MIPMAP_MODE_LINEAR = 1;
     internal const int VK_SAMPLER_ADDRESS_MODE_REPEAT = 0;
     internal const int VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO = 32;
     internal const int VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO = 33;

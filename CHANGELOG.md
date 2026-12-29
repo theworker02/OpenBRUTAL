@@ -1,5 +1,9 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Drive translating obstacles from scripts and sweep continuous disks against their motion.
+- Confirm UDP updates with bounded retries and sample a pose history at fractional ticks.
+- Render the Relay arena using a cylinder mesh, Vulkan trilinear filtering and supersampling.
+- Add signed distance, pulse, squared length and reflection functions.
 - Schedule typed ECS systems in dependency waves and roll back failed runs.
 - Render a vector banner with Horizon and eight new motion and interpolation functions.
 - Include citation files in the Playground and retain a tested build in CI.

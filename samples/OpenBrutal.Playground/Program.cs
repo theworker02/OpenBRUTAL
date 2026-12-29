@@ -9,6 +9,23 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--relay", ..])
+{
+    try
+    {
+        if (args.Length is < 2 or > 3) throw new ArgumentException("Usage: --relay file.obr [new.png]");
+        await RelayDemo.Run(args[1], args.Length == 3 ? args[2] : null);
+        return 0;
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or InvalidOperationException
+        or FormatException or ArithmeticException or TimeoutException or OperationCanceledException
+        or System.Net.Sockets.SocketException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 2;
+    }
+}
+
 if (args is ["--passages" or "--horizon", ..])
 {
     try

@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try the new features from source](#scripted-pathfinding). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Relay from source](#relay-networked-physics). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,48 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Relay networked physics
+
+![Relay arena with the disk path, orange impact markers and moving paddle](docs/gallery/relay.png)
+
+Build `main` first. The alpha.4 ZIP predates Relay. Run the first command to test the networked simulation without a GPU. Use the second to draw a PNG with Vulkan. Choose a fresh filename each time.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --relay samples/scripts/relay.obr
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --relay samples/scripts/relay.obr relay.png
+```
+
+Expect **240 confirmed frames and two paddle hits** with the included rule. Retry counts depend on delivery timing. The four seconds of simulation run at a fixed 60 Hz step without waiting for wall-clock time. The orange markers show frames with an impact, including wall bounces. The paddle is shown at its final position.
+
+```mermaid
+flowchart LR
+    S["relay.obr"] --> P["Paddle target"]
+    P --> W["Continuous disk sweep"]
+    W --> TX["UDP sender"]
+    TX -->|OBS1| RX["Loopback receiver"]
+    RX -->|OBA1| TX
+    RX --> H["Snapshot history"]
+    H --> V["Vulkan scene"]
+    S --> T["Table texture and mipmaps"]
+    T --> V
+```
+
+The renderer uses the received poses. A short history fills in half-tick positions between snapshots, except when an impact interrupts the path. The GPU samples a mipmapped table at twice the output width and height. The CPU resolves each group of four samples before adding the text overlay.
+
+### Change the physics and surface
+
+Open [relay.obr](samples/scripts/relay.obr). In mode `0`, `x` is elapsed simulation time in seconds. Change `2.4` to `3.2` to lengthen the paddle cycle. Keep its center between −2.5 and 2.5. In mode `1`, `x` and `y` are table coordinates. Change the ring radius or the duty fraction of the dashed center line, then rerun the renderer. A changed script can produce a different impact count.
+
+| Function | Meaning |
+| --- | --- |
+| `lengthSq2(x, y)` | Squared vector length |
+| `circleSdf(x, y, radius)` | Distance from a circle boundary, negative inside |
+| `boxSdf(x, y, halfWidth, halfHeight)` | Signed distance from a centered axis-aligned box |
+| `reflectX(vx, vy, nx, ny)` and `reflectY(vx, vy, nx, ny)` | Components of a reflected vector using a nonzero normal of any length |
+| `pulse(t, period, duty)` | One during the first fraction of each cycle and zero otherwise |
+
+Shape dimensions and pulse period must be positive. Duty ranges from zero to one. See [motion, delivery and interpolation contracts](docs/runtime.md#relay-integration) for limits and failure behavior.
 
 ## Render the repository banner
 
@@ -1028,7 +1070,7 @@ Download [BibTeX](CITATION.bib) or use the [Citation File Format metadata](CITAT
 
 Run `pwsh -File tools/release/pack.ps1` from the repository root with PowerShell 7 and the .NET 10 SDK. The script reads the version from `Directory.Build.props` and publishes a framework-dependent build. It includes the scripts, sample configuration, license, notices and a [quick-start guide](tools/release/START-HERE.md).
 
-The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo, Horizon renderer and texture generator. After all checks pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
+The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo, Relay loopback simulation, Horizon renderer and texture generator. After all checks pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
 
 ### Work on the framework
 

@@ -12,6 +12,7 @@ public readonly record struct Snapshot(ulong Tick, Pose[] Poses);
 public sealed class SnapshotChannel : IDisposable
 {
     private readonly UdpClient _socket;
+    private ulong? _lastAttemptedTick;
     public SnapshotReceipt Received { get; private set; }
     public IPEndPoint LocalEndpoint => (IPEndPoint)_socket.Client.LocalEndPoint!;
 
@@ -21,9 +22,51 @@ public sealed class SnapshotChannel : IDisposable
     {
         _socket.Connect(peer);
         Received = default;
+        _lastAttemptedTick = null;
     }
 
     public void Send(ulong tick, ReadOnlySpan<Pose> poses) => _socket.Send(Encode(tick, poses));
+
+    /// <summary>Stop-and-wait delivery on a dedicated outbound channel. Returns attempts used.
+    /// The peer must keep pumping ReceiveEventAsync(true, ...) to acknowledge retries.
+    /// Use unique increasing ticks and a single caller. This method owns the receive loop.</summary>
+    public async ValueTask<int> SendConfirmedAsync(Snapshot update, TimeSpan retryInterval,
+        int maxAttempts, CancellationToken cancellationToken = default)
+    {
+        if (!_socket.Client.Connected) throw new InvalidOperationException("Connect a peer before sending.");
+        if (maxAttempts is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
+        if (retryInterval < TimeSpan.FromMilliseconds(1) || retryInterval > TimeSpan.FromMinutes(1))
+            throw new ArgumentOutOfRangeException(nameof(retryInterval));
+        ArgumentNullException.ThrowIfNull(update.Poses);
+        if (_lastAttemptedTick is ulong previous && update.Tick <= previous)
+            throw new ArgumentException("Confirmed sends require strictly increasing ticks.", nameof(update));
+        cancellationToken.ThrowIfCancellationRequested();
+        var bytes = Encode(update.Tick, update.Poses);
+        _lastAttemptedTick = update.Tick;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await _socket.SendAsync(bytes.AsMemory(), cancellationToken).ConfigureAwait(false);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(retryInterval);
+            try
+            {
+                while (true)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    var packet = await _socket.ReceiveAsync(timeout.Token).ConfigureAwait(false);
+                    if (SnapshotReceipt.TryDecode(packet.Buffer, out var receipt) && receipt.Contains(update.Tick))
+                        return attempt;
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+            {
+                // Only this attempt expired. A delayed receipt can still confirm the same encoded packet.
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new TimeoutException($"No receipt for tick {update.Tick} after {maxAttempts} attempts.");
+    }
 
     public async ValueTask<Snapshot> ReceiveAsync(CancellationToken cancellationToken)
     {

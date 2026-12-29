@@ -6,6 +6,8 @@ using static OpenBrutal.Vulkan.Generated.VkConstants;
 
 namespace OpenBrutal.Vulkan;
 
+public enum TextureFilter { Nearest, Bilinear, Trilinear }
+
 public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model);
 public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws);
 public readonly record struct FrameTicket(long Renderer, ulong Serial, int Slot);
@@ -69,6 +71,7 @@ public static unsafe partial class VulkanRuntime
             public Matrix4x4 Mvp;
             public Vector4 N0,N1,N2,Light;
         }
+        public TextureFilter Filter { get; private init; }
         private SceneRenderer(int width,int height,GlfwWindow? window)
         { Width=width;Height=height;this.window=window; }
 
@@ -76,7 +79,12 @@ public static unsafe partial class VulkanRuntime
         /// The optional GLFW window must be on this thread. Offscreen extent remains fixed across desktop resizes.</summary>
         public static VulkanSmokeStatus TryCreate(int width,int height,IReadOnlyList<MeshData> meshes,IReadOnlyList<TextureData> textures,
             out SceneRenderer? renderer,out string? error,int frameSlots=2,GlfwWindow? window=null)
+            => TryCreate(width,height,meshes,textures,TextureFilter.Nearest,out renderer,out error,frameSlots,window);
+
+        public static VulkanSmokeStatus TryCreate(int width,int height,IReadOnlyList<MeshData> meshes,IReadOnlyList<TextureData> textures,
+            TextureFilter filter,out SceneRenderer? renderer,out string? error,int frameSlots=2,GlfwWindow? window=null)
         {
+            if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
             ArgumentNullException.ThrowIfNull(meshes);ArgumentNullException.ThrowIfNull(textures);
             if(width is <16 or >4096||height is <16 or >4096)throw new ArgumentOutOfRangeException(nameof(width));
             if(frameSlots is <1 or >3)throw new ArgumentOutOfRangeException(nameof(frameSlots));
@@ -86,7 +94,7 @@ public static unsafe partial class VulkanRuntime
             if(meshSnapshot.Sum(x=>(long)x.Vertices.Length*32+x.Indices.Length*4L)>256L*1024*1024 ||
                textureSnapshot.Sum(x=>(long)x.ByteLength)>256L*1024*1024)throw new ArgumentException("Asset upload budget exceeded.");
             renderer=null;error=null;
-            var candidate=new SceneRenderer(width,height,window);
+            var candidate=new SceneRenderer(width,height,window) { Filter = filter };
             try { candidate.Initialize(meshSnapshot,textureSnapshot,frameSlots);renderer=candidate;return VulkanSmokeStatus.Succeeded; }
             catch(VulkanUnavailableException ex){error=ex.Message;candidate.Dispose();return VulkanSmokeStatus.Unavailable;}
             catch(Exception ex) when(ex is InvalidOperationException or EntryPointNotFoundException or DllNotFoundException)
@@ -128,14 +136,17 @@ public static unsafe partial class VulkanRuntime
                 VkPhysicalDeviceProperties props=new();deviceProps(d.Handle,&props);
                 if(props.limits.maxImageDimension2D<(uint)Math.Max(Math.Max(Width,Height),textures.Max(t=>Math.Max(t.Width,t.Height))))continue;
                 VkFormatProperties color=new(),depth=new();formatQuery(d.Handle,ColorFormat,&color);
-                uint required=VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+                uint sampled = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+                if (Filter != TextureFilter.Nearest) sampled |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+                uint required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+                if (textures.Any(t => !t.IsSrgb)) required |= sampled;
                 if(window is not null)required|=VK_FORMAT_FEATURE_BLIT_SRC_BIT;
                 if((color.optimalTilingFeatures&required)!=required)continue;
                 if (textures.Any(t => t.IsSrgb))
                 {
                     VkFormatProperties srgb = new();
                     formatQuery(d.Handle,VK_FORMAT_R8G8B8A8_SRGB,&srgb);
-                    if ((srgb.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) == 0) continue;
+                    if ((srgb.optimalTilingFeatures & sampled) != sampled) continue;
                 }
                 formatQuery(d.Handle,VK_FORMAT_D32_SFLOAT,&depth);
                 if((depth.optimalTilingFeatures&VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)==0)
@@ -258,7 +269,9 @@ public static unsafe partial class VulkanRuntime
             VkDescriptorSetLayoutBinding b=new(){binding=0,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
             VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=1,pBindings=&b};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
-            VkSamplerCreateInfo si=new(){sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,magFilter=VK_FILTER_NEAREST,minFilter=VK_FILTER_NEAREST,mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST,
+            int texel = Filter == TextureFilter.Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+            int mip = Filter == TextureFilter.Trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+            VkSamplerCreateInfo si=new(){sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,magFilter=texel,minFilter=texel,mipmapMode=mip,
                 addressModeU=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeV=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT,maxAnisotropy=1,maxLod=textures.Max(t=>t.MipCount)-1};
             ulong s=0;Check(D<vkCreateSampler>()(device,&si,null,&s),"vkCreateSampler");sampler=Own(s,h=>D<vkDestroySampler>()(device,h,null));
             var images=CreateTextureImages(textures);

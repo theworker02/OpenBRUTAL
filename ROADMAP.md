@@ -80,7 +80,8 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Generate terrain textures with scripted value noise, thresholds and interpolation.
 - [x] Read and write sRGB PNG tags, filter in linear light and decode tagged textures in Vulkan.
 - [x] Add hexadecimal literals, RGBA operations and a full-color texture host.
-- [ ] GPU integration tests on Windows WSI. Add display color management, trilinear filtering, a material system, point lights, shadows and PBR research.
+- [x] Add Vulkan bilinear and trilinear texture sampling with fractional mip tests.
+- [ ] GPU integration tests on Windows WSI. Add display color management, a material system, point lights, shadows and PBR research.
 
 ## 0.3.0 — data-oriented engine services
 - [x] Visit filtered components in slot order and stage parallel transforms with cancellation.
@@ -97,7 +98,8 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Select numeric cases with match expressions and report labeled values and assertion messages.
 - [x] Sweep dynamic disks against fixed boxes and circles with impact history and a ricochet sample.
 - [x] Add script helpers for angle conversion, rotation, vector products and point distance.
-- [ ] Extend continuous detection to moving obstacles and boxes. Add sleeping to the 2D solver.
+- [x] Sweep disks against translating kinematic boxes and circles.
+- [ ] Extend continuous detection to dynamic pairs and rotating obstacles. Add sleeping to the 2D solver.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
@@ -108,7 +110,8 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Support multiple breakpoints, statement capture and tick navigation in recorded sessions.
 - [x] Add bounded array predicates and folds, a stable native priority queue and scripted grid routing.
 - [ ] Add live debugger controls for pausing, resuming and stepping over calls.
-- [ ] Network reconnection and retransmission policies, streaming audio devices, remote diagnostics and plugin lifecycle.
+- [x] Confirm UDP updates with bounded retries and interpolate received poses by ID.
+- [ ] Network reconnection and pipelined replication, streaming audio devices, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.

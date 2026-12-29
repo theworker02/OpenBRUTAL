@@ -1,0 +1,15 @@
+# Mode 0 controls the paddle center. Mode 1 paints the table in world units.
+input mode;
+input x;
+input y;
+if (mode == 0) {
+    return 4 * triangle(x / 2.4) - 2;
+}
+let ring = abs(circleSdf(x, y, 2.25));
+let edge = abs(boxSdf(x, y, 7.65, 3.65));
+let grid = min(abs(wrap(x + 0.5, 1) - 0.5), abs(wrap(y + 0.5, 1) - 0.5));
+let base = mixColor(0x204A5BFF, 0x0B192DFF, saturate(lengthSq2(x, y) / 75));
+if (min(edge, ring) < 0.036) { return 0x57959FFF; }
+if (abs(x) < 0.034 && pulse(y, 0.42, 0.58)) { return 0x83C2C9FF; }
+if (grid < 0.018) { return mixColor(base, 0x83C2C9FF, 0.24); }
+return base;

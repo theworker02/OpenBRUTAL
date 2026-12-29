@@ -10,7 +10,7 @@ public readonly record struct Motion2D(Vector2 Position, Vector2 Velocity = defa
 public readonly record struct Contact2D(int First, int Second, Vector2 Point, Vector2 Normal,
     float Penetration, float NormalImpulse, float TangentImpulse);
 
-/// <summary>Single-threaded rigid bodies. Zero mass denotes a fixed obstacle.</summary>
+/// <summary>Single-threaded rigid bodies. Zero mass denotes a fixed or kinematic obstacle.</summary>
 public sealed partial class RigidWorld2D
 {
     private sealed class Body(int id, Motion2D motion, Vector2 half, float radius,
@@ -103,6 +103,15 @@ public sealed partial class RigidWorld2D
         return body.Id;
     }
 
+    /// <summary>Give a zero-mass obstacle prescribed linear motion. Set zero to stop it.</summary>
+    public void SetKinematicVelocity(int id, Vector2 velocity)
+    {
+        var body = _bodies[id];
+        if (body.InvMass != 0) throw new ArgumentException("Expected a zero-mass obstacle.", nameof(id));
+        if (!Finite(velocity)) throw new ArgumentException("Non-finite velocity.", nameof(velocity));
+        body.State = body.State with { Velocity = velocity };
+    }
+
     /// <summary>Apply a world-space impulse. Omitting the point applies it at the center.</summary>
     public void ApplyImpulse(int id, Vector2 impulse, Vector2? point = null)
     {
@@ -140,6 +149,15 @@ public sealed partial class RigidWorld2D
                 if (body.Continuous) AdvanceDisk(body, v, seconds);
                 else body.State = next;
             }
+            body.UpdateBounds();
+        }
+        // All continuous disks sweep against the same start-of-step obstacle poses.
+        foreach (var body in _bodies)
+        {
+            if (body.InvMass != 0 || body.State.Velocity == default) continue;
+            var next = body.State with { Position = body.Center + body.State.Velocity * seconds };
+            if (!Valid(next)) throw new ArithmeticException("Kinematic motion overflow.");
+            body.State = next;
             body.UpdateBounds();
         }
         // Sweep on X, breaking ties by stable body ID.

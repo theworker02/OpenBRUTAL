@@ -23,27 +23,31 @@ public sealed partial class RigidWorld2D
         disk.Continuous = enabled;
     }
 
-    /// <summary>First approaching hit against fixed geometry. Zero travel and separating motion miss.</summary>
+    /// <summary>First approaching hit against zero-mass geometry at its current pose. Zero travel and separating motion miss.</summary>
     public CircleHit2D? CastCircle(Vector2 start, float radius, Vector2 travel) =>
         Sweep(start, radius, travel, -1);
 
-    private CircleHit2D? Sweep(Vector2 start, float radius, Vector2 travel, int exclude)
+    private CircleHit2D? Sweep(Vector2 start, float radius, Vector2 travel, int exclude, float elapsed = 0, float duration = 0)
     {
         if (!Dimension(radius)) throw new ArgumentOutOfRangeException(nameof(radius));
         if (!Finite(start) || !Finite(travel) || !Finite(start + travel))
             throw new ArgumentException("Invalid sweep coordinates.");
-        if (travel == default) return null;
+        if (travel == default && duration == 0) return null;
         var lo = Vector2.Min(start, start + travel) - new Vector2(radius);
         var hi = Vector2.Max(start, start + travel) + new Vector2(radius);
         CircleHit2D? best = null;
         foreach (var obstacle in _bodies)
         {
-            if (obstacle.Id == exclude || obstacle.InvMass != 0 || obstacle.Max.X < lo.X || obstacle.Min.X > hi.X ||
-                obstacle.Max.Y < lo.Y || obstacle.Min.Y > hi.Y) continue;
-            var offset = start - obstacle.Center;
+            if (obstacle.Id == exclude || obstacle.InvMass != 0) continue;
+            var velocity = obstacle.State.Velocity;
+            if (velocity == default && (obstacle.Max.X < lo.X || obstacle.Min.X > hi.X ||
+                obstacle.Max.Y < lo.Y || obstacle.Min.Y > hi.Y)) continue;
+            var offset = start - (obstacle.Center + velocity * elapsed);
+            var relative = travel - velocity * duration;
+            if (relative == default) continue;
             if (obstacle.Radius > 0)
             {
-                if (RoundHit(offset, travel, obstacle.Radius + radius, out float t, out var normal))
+                if (RoundHit(offset, relative, obstacle.Radius + radius, out float t, out var normal))
                     Consider(obstacle.Id, t, normal);
                 continue;
             }
@@ -52,7 +56,7 @@ public sealed partial class RigidWorld2D
             var x = obstacle.X;
             var y = obstacle.Y;
             var p = new Vector2(Vector2.Dot(offset, x), Vector2.Dot(offset, y));
-            var v = new Vector2(Vector2.Dot(travel, x), Vector2.Dot(travel, y));
+            var v = new Vector2(Vector2.Dot(relative, x), Vector2.Dot(relative, y));
             var h = obstacle.Half;
             var nearest = p - Vector2.Clamp(p, -h, h);
             if (nearest.LengthSquared() <= radius * radius)
@@ -88,7 +92,7 @@ public sealed partial class RigidWorld2D
 
         void Consider(int id, float fraction, Vector2 normal)
         {
-            if (!(fraction >= 0 && fraction <= 1) || Vector2.Dot(normal, travel) >= 0 ||
+            if (!(fraction >= 0 && fraction <= 1) || Vector2.Dot(normal, travel - _bodies[id].State.Velocity * duration) >= 0 ||
                 best is { } previous && fraction >= previous.Fraction) return;
             best = new(id, fraction, start + travel * fraction, normal);
         }
@@ -123,7 +127,7 @@ public sealed partial class RigidWorld2D
             var travel = m.Velocity * remaining;
             // A straight slide or rebound cannot re-enter the same convex obstacle
             // until another impact turns it. Avoid zero-time repeats from roundoff.
-            var hit = Sweep(m.Position, disk.Radius, travel, lastObstacle);
+            var hit = Sweep(m.Position, disk.Radius, travel, lastObstacle, seconds - remaining, remaining);
             float duration = remaining * (hit?.Fraction ?? 1);
             disk.State = m with
             {

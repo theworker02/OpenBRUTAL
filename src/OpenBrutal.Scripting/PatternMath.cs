@@ -2,6 +2,22 @@ namespace OpenBrutal.Scripting;
 
 public sealed partial class BrutalScript
 {
+    private static double BoxDistance(double x, double y, double halfWidth, double halfHeight)
+    {
+        if (halfWidth <= 0 || halfHeight <= 0) throw new ArgumentException("Expected positive half extents.");
+        double dx = Math.Abs(x) - halfWidth, dy = Math.Abs(y) - halfHeight;
+        return double.Hypot(Math.Max(dx, 0), Math.Max(dy, 0)) + Math.Min(Math.Max(dx, dy), 0);
+    }
+
+    private static double ReflectAxis(double x, double y, double nx, double ny)
+    {
+        double scale = Math.Max(Math.Abs(nx), Math.Abs(ny));
+        if (scale == 0) throw new ArgumentException("Reflection requires a nonzero normal.");
+        nx /= scale;
+        ny /= scale;
+        return x - (2 * nx / (nx * nx + ny * ny)) * (x * nx + y * ny);
+    }
+
     private static double Wrap(double value, double period)
     {
         if (period <= 0) throw new ArgumentOutOfRangeException(nameof(period));

@@ -33,6 +33,34 @@ public sealed class MeshData
         foreach(uint index in this.indices)if(index>=this.vertices.Length)throw new ArgumentException("Index outside vertex range.",nameof(indices));
     }
     private static bool Finite(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
+    /// <summary>Closed cylinder centered on the Y axis, unit height and diameter, with a UV seam.</summary>
+    public static MeshData Cylinder(int segments = 32)
+    {
+        if (segments is < 3 or > 4096) throw new ArgumentOutOfRangeException(nameof(segments));
+        var vertices = new MeshVertex[2 + 4 * (segments + 1)];
+        var indices = new uint[12 * segments];
+        vertices[0] = new(new(0,.5f,0), Vector3.UnitY, new(.5f));
+        vertices[1] = new(new(0,-.5f,0), -Vector3.UnitY, new(.5f));
+        for (int i = 0; i <= segments; i++)
+        {
+            float u = (float)i / segments;
+            var (z, x) = MathF.SinCos(i == segments ? 0 : u * MathF.Tau);
+            var radial = new Vector3(x, 0, z);
+            var top = .5f * (radial + Vector3.UnitY);
+            var bottom = .5f * (radial - Vector3.UnitY);
+            var uv = new Vector2(top.X + .5f, top.Z + .5f);
+            uint k = (uint)(2 + 4*i);
+            vertices[k] = new(top, radial, new(u, 0));
+            vertices[k+1] = new(bottom, radial, new(u, 1));
+            vertices[k+2] = new(top, Vector3.UnitY, uv);
+            vertices[k+3] = new(bottom, -Vector3.UnitY, uv);
+            if (i == segments) break;
+            ReadOnlySpan<uint> faces = [k+1,k,k+5, k+5,k,k+4, 0,k+6,k+2, 1,k+3,k+7];
+            faces.CopyTo(indices.AsSpan(i*12));
+        }
+        return new(vertices, indices);
+    }
+
     /// <summary>24 vertices (face normals and UV seams), 36 indices, unit side length.</summary>
     public static MeshData Cube()
     {

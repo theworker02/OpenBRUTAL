@@ -89,6 +89,12 @@ jobs:
           if ($root.SelectSingleNode("*[local-name()='title' and @id='title']").InnerText -ne 'OpenBRUTAL') { throw 'Missing title' }
           if (!$root.SelectSingleNode("*[local-name()='desc' and @id='desc']").InnerText) { throw 'Missing description' }
           if ($root.SelectNodes(".//*[local-name()='path' and @stroke and @d]").Count -ne 32) { throw 'Expected 32 contours' }
+      - name: Confirm scripted motion over UDP loopback
+        shell: bash
+        run: |
+          cli=samples/OpenBrutal.Playground/bin/Release/net10.0/OpenBrutal.Playground.dll
+          dotnet "$cli" --relay samples/scripts/relay.obr > relay.txt
+          grep -F '240 confirmed frames, 2 paddle hits,' relay.txt
       - name: Compare scripted terrain routes
         shell: bash
         run: |
@@ -277,6 +283,12 @@ jobs:
           set -euo pipefail
           OPENBRUTAL_REQUIRE_WSI=1 xvfb-run -a dotnet run --project tests/OpenBrutal.Tests -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/vulkan-tests.log"
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/vulkan-tests.log"; then exit 1; fi
+      - name: Render received Relay snapshots with trilinear filtering
+        run: |
+          set -euo pipefail
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --relay samples/scripts/relay.obr "$RUNNER_TEMP/relay.png" 2>&1 | tee "$RUNNER_TEMP/relay.log"
+          if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/relay.log"; then exit 1; fi
+          test -s "$RUNNER_TEMP/relay.png"
       - name: Render verified screenshot
         run: |
           set -euo pipefail
@@ -291,6 +303,7 @@ jobs:
         with:
           name: vulkan-software-validation
           path: |
+            ${{ runner.temp }}/relay.png
             ${{ runner.temp }}/triangle.ppm
             ${{ runner.temp }}/scene.ppm
             ${{ runner.temp }}/vulkan-scene.log

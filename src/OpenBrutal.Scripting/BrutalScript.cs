@@ -996,6 +996,9 @@ public sealed partial class BrutalScript
                 "smoothstep" or "mixAngle" or "inverseLerp" => 3,
                 "bezier" or "damp" => 4,
                 "rotateX" or "rotateY" => 3,
+                "lengthSq2" => 2,
+                "circleSdf" or "pulse" => 3,
+                "boxSdf" or "reflectX" or "reflectY" => 4,
                 "dot2" or "cross2" or "distance2" => 4,
                 _ => Arity(name)
             });
@@ -1051,6 +1054,13 @@ public sealed partial class BrutalScript
                         "degrees" => double.RadiansToDegrees(a),
                         "rotateX" => a * Math.Cos(c) - b * Math.Sin(c),
                         "rotateY" => a * Math.Sin(c) + b * Math.Cos(c),
+                        "lengthSq2" => a * a + b * b,
+                        "circleSdf" => c > 0 ? double.Hypot(a, b) - c : throw new ArgumentOutOfRangeException("radius"),
+                        "boxSdf" => BoxDistance(a, b, c, d),
+                        "reflectX" => ReflectAxis(a, b, c, d),
+                        "reflectY" => ReflectAxis(b, a, d, c),
+                        "pulse" => c is >= 0 and <= 1 ? (Wrap(a, b) < b * c ? 1 : 0)
+                            : throw new ArgumentOutOfRangeException("duty"),
                         "dot2" => a * c + b * d,
                         "cross2" => a * d - b * c,
                         "distance2" => double.Hypot(c - a, d - b),

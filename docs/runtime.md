@@ -26,7 +26,7 @@ for (int i = 0; i < 240; i++)
 }
 ```
 
-- `AddBox` takes full width and height. `AddCircle` takes a radius. Shapes and positive masses accept values from 0.0001 to 1,000,000. Mass zero fixes a body in place. IDs remain stable for the lifetime of the world.
+- `AddBox` takes full width and height. `AddCircle` takes a radius. Shapes and positive masses accept values from 0.0001 to 1,000,000. Mass zero creates an obstacle that remains fixed until assigned a kinematic velocity. IDs remain stable for the lifetime of the world.
 - `ApplyImpulse` at the center changes linear velocity. A world-space point away from the center can also change spin. Box inertia uses mass times the sum of squared dimensions divided by twelve. Disk inertia is half the mass times squared radius.
 - Friction and restitution range from zero to one. Contacts use the geometric mean friction and lower restitution. Closing speeds at or below 0.25 units per second suppress bounce. Each step performs 1–64 velocity iterations, default 10.
 - The sweep sorts bounding boxes by minimum X, then checks Y before detailed shape tests. `CandidatePairs` counts pairs passing these checks, excluding fixed pairs. Dense scenes can still require quadratic work.
@@ -46,13 +46,13 @@ foreach (var hit in world.Impacts)
     Console.WriteLine($"{hit.Time:F3} s, obstacle {hit.Obstacle}, impulse {hit.NormalImpulse}");
 ```
 
-`CastCircle(start, radius, travel)` takes a displacement. It returns the first approaching hit on a fixed box or circle, or null. At a hit, `Center` is the moving disk center, `Normal` points out of the obstacle and `Fraction` lies in [0, 1]. Equal fractions favor the earlier body ID. Zero travel and separating contacts miss. Start outside obstacles for reliable results. This query leaves the world unchanged.
+`CastCircle(start, radius, travel)` takes a displacement. It returns the first approaching hit on a zero-mass box or circle at its current pose, or null. At a hit, `Center` is the moving disk center, `Normal` points out of the obstacle and `Fraction` lies in [0, 1]. Equal fractions favor the earlier body ID. Zero travel and separating contacts miss. Start outside obstacles for reliable results. This query leaves the world unchanged.
 
 In the example the predicted fraction is 0.47. The disk hits at 0.047 seconds and spends the remaining 0.053 seconds moving left. Both bodies need positive restitution for a bounce. The smaller coefficient wins. Call `SetContinuous(disk, false)` to restore discrete integration.
 
 Read `Impacts` before the next step clears it. Events are grouped by disk in body order, then by time within each disk. Times are relative to the beginning of the step. `Contacts` describes the separate end-of-step discrete pass. After 16 impacts on one disk, the solver stops any remaining travel for that disk and sets `SweepLimitReached`. Reduce the timestep if this happens.
 
-Moving boxes, dynamic pairs and displacement from joint corrections still use discrete handling. The sweep uses velocity after gravity for the entire step. Each segment scans the body list, so enable continuous detection selectively.
+Dynamic boxes, dynamic pairs and displacement from joint corrections still use discrete handling. The sweep uses velocity after gravity for the entire step. Each segment scans the body list, so enable continuous detection selectively.
 
 ## Distance joints
 
@@ -256,7 +256,34 @@ The caller owns the underlying stream. On a full-duplex connection, one read and
 
 Bind two `SnapshotChannel` instances to loopback port zero. Connect each to the other’s `LocalEndpoint`. Call `Send(tick, poses)` and await `ReceiveAsync(token)` with a deadline. Each receiver tracks one peer. Start a fresh channel when the tick sequence restarts.
 
-The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, retransmission, discovery or session management.
+The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, discovery or session management.
+
+## Relay integration
+
+### Translating obstacles
+
+Create a zero-mass box or circle at rest and call `world.SetKinematicVelocity(id, velocity)` before stepping. Velocity is measured in world units per second and persists until changed. Pass `Vector2.Zero` to stop. Gravity and impulses do not change the prescribed velocity. Rotated boxes keep a constant orientation.
+
+`SetContinuous` applies to dynamic disks. For each remaining segment the solver subtracts obstacle travel from disk travel and offsets the obstacle by the time already spent in the step. It reports the contact point in world coordinates. All disks see the same starting obstacle poses. A stationary disk can be hit by an approaching obstacle. The public `CastCircle` query samples the current geometry without advancing time.
+
+### Confirmed UDP delivery
+
+Use a dedicated connected sender and a separate connected receiver on trusted endpoints. Each channel has one owner. Keep the receive loop active while the sender awaits confirmation, including when a receipt could be lost. See [RelayDemo](../samples/OpenBrutal.Playground/RelayDemo.cs) for cancellation and shutdown.
+
+```csharp
+int attempts = await sender.SendConfirmedAsync(
+    new Snapshot(tick, poses), TimeSpan.FromMilliseconds(100), 5, token);
+```
+
+The sender encodes once and retries the same bytes after each unanswered interval. The interval accepts 1 ms through 1 minute. The attempt limit includes the initial send and ranges from 1 through 32. A receipt must include the tick in its 64-bit window. Exhaustion throws `TimeoutException`. Caller cancellation interrupts the wait. Once an attempt begins, its tick is consumed even on failure.
+
+Use increasing, unique ticks. Avoid concurrent receives and ordinary sends on this channel. The sender consumes incoming packets while waiting and ignores unrelated messages. A receipt confirms transport delivery only. Stop-and-wait limits throughput to one outstanding update. Use ordinary `Send` when fresher state is more valuable than waiting for an older update. Restart both endpoints with fresh sockets for a new tick sequence.
+
+### Snapshot interpolation
+
+Append increasing snapshots to `new SnapshotTimeline(capacity: 32)`. The history owns copies of the pose arrays, retains 2–1,024 frames and accepts up to 74 unique finite poses per frame. Sample a pose using `TrySample(id, tick, fraction, out position, maxGap: 1)`. The fraction is in [0, 1). Integer ticks remain exact near the 64-bit limit.
+
+Exact samples require only the requested pose. Interpolation requires matching IDs in both bounding frames. The method returns false outside retained history, across a missing ID or across a gap larger than `maxGap`. Raise the gap limit explicitly to bridge a dropped update. Use one owner and create a new timeline when changing sessions. Only interpolate continuous quantities. Relay carries the impact count in Z and interpolates only X and Y for display.
 
 ## Snapshot receipts
 
@@ -264,7 +291,7 @@ Call `ReceiveEventAsync(true, token)` to acknowledge valid OBS1 snapshots automa
 
 Each OBA1 datagram is 20 bytes. Four ASCII magic bytes precede a little-endian unsigned 64-bit latest tick and a little-endian unsigned 64-bit mask. Bit zero confirms the latest tick. Bit n confirms the tick n steps earlier. `receipt.Contains(tick)` checks the window without unsigned wraparound. A zero bit can represent loss or delay. Older ticks outside the window cannot be confirmed from that receipt.
 
-Duplicates and reordered updates are acknowledged while a receive loop is running, but only increasing ticks reach the application. Receipts never trigger replies. UDP can drop either packet. Applications decide whether to retransmit and how to handle reconnects. An acknowledgment confirms transport receipt only. Peers must be trusted. See [ReplayDemo](../samples/OpenBrutal.Playground/ReplayDemo.cs).
+Duplicates and reordered updates are acknowledged while a receive loop is running, but only increasing ticks reach the application. Receipts never trigger replies. UDP can drop either packet. Use the confirmed send API for bounded retries or manage retries yourself. Applications handle reconnects. An acknowledgment confirms transport receipt only. Peers must be trusted. See [ReplayDemo](../samples/OpenBrutal.Playground/ReplayDemo.cs).
 
 ## Assets and tools
 

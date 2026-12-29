@@ -19,6 +19,167 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("signed distances, pulse edges and reflection use explicit domains", Sync(()=>{
+        Eq(-2d,BrutalScript.Parse("return circleSdf(0,0,2);").Run());
+        Eq(0d,BrutalScript.Parse("return circleSdf(3,4,5);").Run());
+        Eq(5d,BrutalScript.Parse("return boxSdf(4,6,1,2);").Run());
+        Eq(-1d,BrutalScript.Parse("return boxSdf(0,0,1,2);").Run());
+        Eq(25d,BrutalScript.Parse("return lengthSq2(3,-4);").Run());
+        Eq(1d,BrutalScript.Parse("return pulse(-4,4,0.5);").Run());
+        Eq(0d,BrutalScript.Parse("return pulse(2,4,0.5);").Run());
+        Eq(3d,BrutalScript.Parse("return reflectX(3,-4,0,2);").Run());
+        Eq(4d,BrutalScript.Parse("return reflectY(3,-4,0,2);").Run());
+        Eq(-2d,BrutalScript.Parse("return reflectX(3,2,1,1);").Run());
+        foreach (string invalid in new[]{"circleSdf(1,1,0)", "boxSdf(1,1,-1,1)", "pulse(1,2,2)", "reflectY(1,1,0,0)"})
+            Throws<ArgumentException>(()=>BrutalScript.Parse("return "+invalid+";").Run());
+    })),
+    ("translating boxes and circles sweep stationary disks in either creation order", Sync(()=>{
+        foreach(bool round in new[]{false,true})
+        foreach(bool first in new[]{false,true})
+        {
+            var w=new RigidWorld2D();
+            int Disk()=>w.AddCircle(new(Vector2.Zero),.5f,1,0,1);
+            int disk=first?Disk():-1;
+            var motion=new Motion2D(new(-5,0));
+            int obstacle=round?w.AddCircle(motion,.5f,0,0,1):w.AddBox(motion,new(1,2),0,0,1);
+            if(!first) disk=Disk();
+            w.SetContinuous(disk);
+            w.SetKinematicVelocity(obstacle,new(10,0));
+            w.Step(.6f,default);
+            var impact=w.Impacts.Single();
+            True(Math.Abs(impact.Time-.4f)<1e-5f);
+            True(Math.Abs(impact.Point.X+.5f)<1e-5f);
+            True(Math.Abs(w[disk].Position.X-4)<1e-4f);
+            Eq(20f,w[disk].Velocity.X);
+            Eq(1f,w[obstacle].Position.X);
+            w.SetKinematicVelocity(obstacle,default);
+            w.Step(.1f,default);
+            Eq(1f,w[obstacle].Position.X);
+            Throws<ArgumentException>(()=>w.SetKinematicVelocity(disk,default));
+            Throws<ArgumentException>(()=>w.SetKinematicVelocity(obstacle,new(float.NaN,0)));
+        }
+    })),
+    ("sweeps account for elapsed obstacle motion after the first rebound", Sync(()=>{
+        var w=new RigidWorld2D();
+        int disk=w.AddCircle(new(default,new(10,0)),.5f,1,0,1);
+        w.SetContinuous(disk);
+        w.AddBox(new(new(3,0)),new(1,4),0,0,1);
+        int left=w.AddBox(new(new(-4,0)),new(1,4),0,0,1);
+        w.SetKinematicVelocity(left,new(2,0));
+        w.Step(.65f,default);
+        Eq(2,w.Impacts.Count);
+        True(Math.Abs(w.Impacts[1].Time-7f/12)<1e-5f);
+        Eq(14f,w[disk].Velocity.X);
+    })),
+    ("equal velocity motion avoids false swept collisions", Sync(()=>{
+        var w=new RigidWorld2D();
+        int disk=w.AddCircle(new(default,new(10,0)),.5f);
+        int target=w.AddCircle(new(new(2,0)),.5f,0);
+        w.SetKinematicVelocity(target,new(10,0));
+        w.SetContinuous(disk);
+        w.Step(1,default);
+        Eq(0,w.Impacts.Count);
+        Eq(10f,w[disk].Position.X);
+    })),
+    ("timeline matches IDs across reordered arrays and preserves precision near the tick limit", Sync(()=>{
+        var history=new SnapshotTimeline(2);
+        Pose[] first=[new(7,Vector3.Zero),new(9,Vector3.One)];
+        history.Append(new(ulong.MaxValue-2,first));
+        first[0]=new(7,Vector3.One);
+        history.Append(new(ulong.MaxValue,[new(9,Vector3.Zero),new(7,new Vector3(4))]));
+        True(!history.TrySample(7,ulong.MaxValue-1,0,out _));
+        True(history.TrySample(7,ulong.MaxValue-2,.5,out var v,2));
+        Eq(Vector3.One,v);
+        True(history.TrySample(7,ulong.MaxValue-1,0,out v,2));
+        Eq(new Vector3(2),v);
+        True(history.TrySample(9,ulong.MaxValue,0,out v));
+        Eq(Vector3.Zero,v);
+        True(!history.TrySample(9,ulong.MaxValue,.1,out _));
+    })),
+    ("timeline evicts history and refuses to interpolate across despawns", Sync(()=>{
+        var history=new SnapshotTimeline(2);
+        history.Append(new(3,[new(1,default)]));
+        history.Append(new(4,[]));
+        True(!history.TrySample(1,3,.5,out _));
+        history.Append(new(5,[new(1,Vector3.One)]));
+        Eq(2,history.Count);
+        True(!history.TrySample(1,3,0,out _));
+        True(!history.TrySample(1,4,.5,out _));
+        Throws<ArgumentException>(()=>history.Append(new(5,[])));
+        Throws<ArgumentException>(()=>history.Append(new(6,[new(1,default),new(1,default)])));
+        Throws<ArgumentException>(()=>history.Append(new(6,[new(1,new(float.NaN,0,0))])));
+        Throws<ArgumentOutOfRangeException>(()=>history.TrySample(1,5,double.NaN,out _));
+        True(history.TrySample(1,5,0,out _));
+    })),
+    ("confirmed UDP retries immutable bytes after loss and ignores unrelated receipts", async ()=>{
+        using var peer=new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,0));
+        using var sender=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        sender.Connect((System.Net.IPEndPoint)peer.Client.LocalEndPoint!);
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Pose[] poses=[new(7,Vector3.One)];
+        var send=sender.SendConfirmedAsync(new(12,poses),TimeSpan.FromMilliseconds(100),10,limit.Token);
+        var lost=await peer.ReceiveAsync(limit.Token);
+        poses[0]=new(8,Vector3.Zero);
+        peer.Send(new SnapshotReceipt().Record(13).Encode(),lost.RemoteEndPoint);
+        var retry=await peer.ReceiveAsync(limit.Token);
+        Sequence(lost.Buffer,retry.Buffer);
+        peer.Send(new SnapshotReceipt().Record(12).Record(13).Encode(),retry.RemoteEndPoint);
+        True(await send>=2);
+        await ThrowsAsync<ArgumentException>(()=>sender.SendConfirmedAsync(new(12,poses),TimeSpan.FromMilliseconds(10),1).AsTask());
+    }),
+    ("confirmed UDP enforces timeout, cancellation and attempt bounds", async ()=>{
+        using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        a.Connect(b.LocalEndpoint);
+        b.Connect(a.LocalEndpoint);
+        var interval=TimeSpan.FromMilliseconds(10);
+        await ThrowsAsync<ArgumentOutOfRangeException>(()=>a.SendConfirmedAsync(new(1,[]),interval,0).AsTask());
+        await ThrowsAsync<OperationCanceledException>(()=>a.SendConfirmedAsync(new(1,[]),interval,1,new(true)).AsTask());
+        await ThrowsAsync<TimeoutException>(()=>a.SendConfirmedAsync(new(1,[]),interval,2).AsTask());
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        Eq(1UL,(await b.ReceiveAsync(limit.Token)).Tick);
+        var next=b.ReceiveEventAsync(true,limit.Token);
+        await a.SendConfirmedAsync(new(2,[]),TimeSpan.FromMilliseconds(100),5,limit.Token);
+        Eq(2UL,(await next).Update!.Value.Tick);
+    }),
+    ("cylinder has a closed UV seam and outward facing nondegenerate triangles", Sync(()=>{
+        var mesh=MeshData.Cylinder(12);
+        Eq(144,mesh.Indices.Length);
+        Eq(mesh.Vertices[2].Position,mesh.Vertices[^4].Position);
+        Eq(1f,mesh.Vertices[^4].UV.X);
+        for(int i=0;i<mesh.Indices.Length;i+=3)
+        {
+            var a=mesh.Vertices[(int)mesh.Indices[i]];
+            var b=mesh.Vertices[(int)mesh.Indices[i+1]];
+            var c=mesh.Vertices[(int)mesh.Indices[i+2]];
+            True(Vector3.Dot(Vector3.Cross(b.Position-a.Position,c.Position-a.Position),a.Normal)>0);
+        }
+        Throws<ArgumentOutOfRangeException>(()=>MeshData.Cylinder(2));
+    })),
+    ("Vulkan linear texels and fractional mip selection differ from nearest", Sync(()=>{
+        var quad=MeshData.Quad();
+        var texture=new TextureData(2,2,[0,0,0,255,255,255,255,255,255,255,255,255,0,0,0,255]).WithMipmaps();
+        // One screen pixel covers sqrt(2) texels, LOD 0.5. Center on a black texel.
+        float span=32*MathF.Sqrt(2);
+        var vertices=quad.Vertices.ToArray();
+        for(int i=0;i<vertices.Length;i++)
+            vertices[i]=vertices[i] with { UV=(vertices[i].UV-new Vector2(32.5f/64))*span+new Vector2(.25f) };
+        var minified=new MeshData(vertices,quad.Indices);
+        foreach(var filter in new[]{TextureFilter.Bilinear,TextureFilter.Trilinear})
+        {
+            var status=VulkanRuntime.SceneRenderer.TryCreate(128,128,[quad,minified],[texture],filter,out var renderer,out var error);
+            if(status==VulkanSmokeStatus.Unavailable && Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")return;
+            if(renderer==null)throw new Exception(error);
+            using(renderer)
+            {
+                Eq(filter,renderer.Filter);
+                byte Red(int mesh)=>renderer.Render(new(Matrix4x4.Identity,Vector3.UnitZ,1,
+                    new MeshDraw[]{new(mesh,0,Matrix4x4.CreateTranslation(0,0,.2f))})).Rgba.Span[(64*128+64)*4];
+                True(Red(0) is >=120 and <=136);
+                if(filter==TextureFilter.Trilinear) True(Red(1) is >=42 and <=86);
+            }
+        }
+    })),
     ("motion helpers wrap negative time, ease endpoints and interpolate angles", Sync(()=>{
         Eq(3d, BrutalScript.Parse("return wrap(-5,4);").Run());
         Eq(0.5d, BrutalScript.Parse("return triangle(-0.25);").Run());
