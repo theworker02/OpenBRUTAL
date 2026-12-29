@@ -73,6 +73,15 @@ jobs:
           test "$(wc -l < multi.jsonl)" -eq 48
           dotnet "$cli" --inspect "$rule" all 6 full.html 6
           grep -q 'forwardTick' full.html
+      - name: Verify deterministic script and ECS rendering
+        shell: bash
+        run: |
+          cli=samples/OpenBrutal.Playground/bin/Release/net10.0/OpenBrutal.Playground.dll
+          dotnet "$cli" --horizon samples/scripts/horizon.obr serial.svg 1
+          dotnet "$cli" --horizon samples/scripts/horizon.obr parallel.svg 4
+          cmp serial.svg parallel.svg
+          grep -q '<title>OpenBRUTAL</title>' serial.svg
+          test "$(grep -c "<path stroke=" serial.svg)" -eq 32
       - name: Compare scripted terrain routes
         shell: bash
         run: |
@@ -184,6 +193,16 @@ jobs:
           grep -q '"firstHit":' replay.html
       - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
       - run: dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000
+      - name: Retain the tested development build and sample render
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpenBRUTAL-Playground
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            artifacts/release/OpenBRUTAL-Playground-*.zip
+            serial.svg
   vulkan-software:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -261,7 +280,7 @@ jobs:
           set -euo pipefail
           dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --scene-output "$RUNNER_TEMP/scene.ppm" 2>&1 | tee "$RUNNER_TEMP/vulkan-scene.log"
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/vulkan-scene.log"; then exit 1; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vulkan-software-validation
           path: |

@@ -2,6 +2,40 @@ namespace OpenBrutal.Scripting;
 
 public sealed partial class BrutalScript
 {
+    private static double Wrap(double value, double period)
+    {
+        if (period <= 0) throw new ArgumentOutOfRangeException(nameof(period));
+        double remainder = value % period;
+        return remainder < 0 ? Math.Min(period + remainder, double.BitDecrement(period)) : remainder;
+    }
+
+    private static double DeltaAngle(double from, double to)
+    {
+        const double turn = 2 * Math.PI;
+        return Wrap(to % turn - from % turn + Math.PI, turn) - Math.PI;
+    }
+
+    private static double Ease(double value)
+    {
+        double t = Math.Clamp(value, 0, 1);
+        return Math.Clamp(t*t*t * (t * (6*t - 15) + 10), 0, 1);
+    }
+
+    private static double Damp(double current, double target, double halfLife, double elapsed)
+    {
+        if (halfLife <= 0) throw new ArgumentOutOfRangeException(nameof(halfLife));
+        if (elapsed < 0) throw new ArgumentOutOfRangeException(nameof(elapsed));
+        return double.Lerp(target, current, Math.Pow(2, -elapsed / halfLife));
+    }
+
+    private static double InverseLerp(double start, double end, double value)
+    {
+        if (start == end) throw new ArgumentException("inverseLerp requires distinct endpoints.");
+        double width = end - start, offset = value - start;
+        return double.IsFinite(width) && double.IsFinite(offset) ? offset / width
+            : (value/2 - start/2) / (end/2 - start/2);
+    }
+
     private static double SmoothStep(double low, double high, double x)
     {
         if (low >= high) throw new ArgumentException("smoothstep requires increasing edges.");

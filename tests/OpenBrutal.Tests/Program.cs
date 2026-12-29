@@ -19,6 +19,105 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("motion helpers wrap negative time, ease endpoints and interpolate angles", Sync(()=>{
+        Eq(3d, BrutalScript.Parse("return wrap(-5,4);").Run());
+        Eq(0.5d, BrutalScript.Parse("return triangle(-0.25);").Run());
+        Eq(1.5d, BrutalScript.Parse("return ease(-1)+ease(0.5)+ease(2);").Run());
+        Eq(3d, BrutalScript.Parse("return bezier(0,4,4,0.5);").Run());
+        Eq(-1d, BrutalScript.Parse("return inverseLerp(5,2,8);").Run());
+        Eq(0.5d, BrutalScript.Parse("return inverseLerp(-1e308,1e308,0);").Run());
+        True(Math.Abs(BrutalScript.Parse("return degrees(deltaAngle(radians(350),radians(10)));").Run()-20)<1e-10);
+        True(Math.Abs(BrutalScript.Parse("return degrees(mixAngle(radians(10),radians(350),0.5));").Run())<1e-10);
+        Eq(-Math.PI, BrutalScript.Parse("return deltaAngle(0,radians(180));").Run());
+    })),
+    ("damping composes across ticks and rejects invalid domains", Sync(()=>{
+        Eq(7.5d,BrutalScript.Parse("return damp(damp(0,10,2,2),10,2,2);").Run());
+        Eq(7.5d,BrutalScript.Parse("return damp(0,10,2,4);").Run());
+        Eq(0d,BrutalScript.Parse("return damp(0,10,1,0);").Run());
+        foreach (var bad in new[]{"wrap(3,0)","wrap(1,-2)","damp(1,1,0,1)","damp(1,2,1,-1)"})
+            Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse($"return {bad};").Run());
+        Throws<ArgumentException>(()=>BrutalScript.Parse("return inverseLerp(2,2,1);").Run());
+        Throws<FormatException>(()=>BrutalScript.Parse("return bezier(0,1,2);"));
+    })),
+    ("system waves respect read and write conflicts across differently sized worlds", Sync(()=>{
+        var plan = new ArchetypeWorld.SystemPipeline()
+            .Update<int>("move",(_,n)=>n+1)
+            .Update<long>("age",(_,n)=>n+2)
+            .Update<long,int>("score",(_,age,position)=>age+position)
+            .Update<double,int>("sample",(_,_,position)=>position)
+            .Update<int>("reset",(_,_)=>0);
+        Eq("move,age|score,sample|reset",string.Join("|",plan.Waves.Select(w=>string.Join(",",w))));
+        foreach(int workers in new[]{1,4})
+        {
+            var world = new ArchetypeWorld(2);
+            for(int i=0;i<9;i++)
+            {
+                var e=world.Create();
+                if(i%2==0) world.Set(e,i);
+                world.Set(e,10L);
+                world.Set(e,-1d);
+            }
+            plan.Run(world,workers);
+            world.VisitOrdered<long>((ArchetypeWorld.Entity e, ref long value)=>{
+                bool paired=e.Slot%2==0;
+                Eq(paired ? 13L+e.Slot : 12L,value);
+                True(world.TryGet(e,out double sampled));
+                Eq(paired ? e.Slot+1d : -1d,sampled);
+                if(paired) True(world.TryGet(e,out int n) && n==0);
+            });
+        }
+    })),
+    ("pipeline rolls back multiple writes on a later script failure and can retry", Sync(()=>{
+        var world=new ArchetypeWorld();
+        var e=world.Create();
+        world.Set(e,7);
+        world.Set(e,4d);
+        bool fail=true;
+        var rule=BrutalScript.Parse("input x;return wrap(12,x);");
+        var plan=new ArchetypeWorld.SystemPipeline()
+            .Update<int>("one",(_,v)=>v+1)
+            .Update<int>("two",(_,v)=>v+1)
+            .Update<double,int>("three",(_,_,x)=>rule.Run(fail?0:x));
+        Throws<AggregateException>(()=>plan.Run(world,2));
+        True(world.TryGet(e,out int i) && i==7);
+        True(world.TryGet(e,out double d) && d==4);
+        fail=false;
+        plan.Run(world,2);
+        True(world.TryGet(e,out i) && i==9);
+        True(world.TryGet(e,out d) && d==3);
+    })),
+    ("pipeline cancellation restores prior waves and guards structural edits", Sync(()=>{
+        var world=new ArchetypeWorld();
+        var e=world.Create();
+        world.Set(e,2);
+        using var cancel=new CancellationTokenSource();
+        var plan=new ArchetypeWorld.SystemPipeline()
+            .Update<int>("first",(_,v)=>v*2)
+            .Update<int>("cancel",(_,v)=>{cancel.Cancel();return v;});
+        Throws<OperationCanceledException>(()=>plan.Run(world,1,cancel.Token));
+        True(world.TryGet(e,out int n) && n==2);
+        Throws<ArgumentException>(()=>plan.Update<long>("first",(_,v)=>v));
+        Throws<ArgumentOutOfRangeException>(()=>plan.Run(world,0));
+        var invalid=new ArchetypeWorld.SystemPipeline()
+            .Update<int>("illegal",(_,v)=>{world.Set(e,9);return v;});
+        Throws<AggregateException>(()=>invalid.Run(world,2));
+        world.Destroy(e);
+    })),
+    ("pipeline retains the highest reader wave and honors filters", Sync(()=>{
+        var world=new ArchetypeWorld();
+        var entity=world.Create();
+        world.Set(entity,3);
+        world.Set(entity,1L);
+        var plan=new ArchetypeWorld.SystemPipeline()
+            .Update<long>("prepare",(_,v)=>v+1)
+            .Update<long,int>("late",(_,v,x)=>v+x)
+            .Update<float,int>("early",(_,v,x)=>v+x)
+            .Update<int>("finish",(_,v)=>v*2,ComponentFilter.All.Without<long>());
+        Eq("prepare,early|late|finish",string.Join("|",plan.Waves.Select(w=>string.Join(",",w))));
+        plan.Run(world,2);
+        True(world.TryGet(entity,out long result) && result==5);
+        True(world.TryGet(entity,out int original) && original==3);
+    })),
     ("array queries short circuit, preserve order and return numeric predicates", Sync(()=>{
         var script = BrutalScript.Parse("""
             let a = [4,2,0];

@@ -1,5 +1,8 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Schedule typed ECS systems in dependency waves and roll back failed runs.
+- Render a vector banner with Horizon and eight new motion and interpolation functions.
+- Include citation files in the Playground and retain a tested build in CI.
 - Query arrays with `any`, `all`, `findIndex` and `countWhere`. Reduce them with `fold`.
 - Select multiple breakpoints or record every reached statement site. Navigate between ticks in the offline viewer.
 - Explore the Passages pathfinding example with a stable, bounded native priority queue.

@@ -12,6 +12,10 @@ dotnet OpenBrutal.Playground.dll --texture samples/scripts/sundown.obr lake.png
 
 Expect `70` in the terminal. Open `docking.html` in a browser to explore the recorded steps and `lake.png` in an image viewer. Change the armor argument to `0.5` and run the first command again for `80`.
 
+## Render the banner
+
+Run `dotnet OpenBrutal.Playground.dll --horizon samples/scripts/horizon.obr horizon.svg 4`. Open the SVG in a browser. The included `CITATION.cff` and `CITATION.bib` identify this build for research use.
+
 ## Keep exploring
 
 Run `dotnet OpenBrutal.Playground.dll --passages samples/scripts/passages.obr 3` to plot a sheltered route. Compare with risk `0`.

@@ -1,9 +1,15 @@
 cff-version: 1.2.0
 title: OpenBRUTAL
-message: If this framework is useful in research, cite the specific commit or release used.
+message: "Please cite OpenBRUTAL using this metadata and include the exact commit or release used."
 type: software
 authors:
   - name: OpenBRUTAL contributors
 version: 0.1.0-alpha.5-dev
 repository-code: "https://github.com/theworker02/OpenBRUTAL"
 license: Apache-2.0
+abstract: "A modular .NET game development framework with a scripting language, entity component systems, physics and Vulkan rendering."
+keywords:
+  - game engine
+  - scripting language
+  - entity component system
+  - Vulkan

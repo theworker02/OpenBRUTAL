@@ -61,6 +61,30 @@ Measure("arena-allocate-write",()=>{using var a=new NativeArena(checked(n*64));l
 Measure("pool-rent-return",()=>{using var p=new NativePool<int>(n);var handles=new PoolHandle[n];for(int i=0;i<n;i++)handles[i]=p.Rent(i);long sum=0;foreach(var h in handles){sum+=p.Get(h);p.Return(h);}checksum=sum;});
 Measure("managed-dictionary",()=>{var m=new Dictionary<int,int>(n);for(int i=0;i<n;i++)m[i]=i;long sum=0;for(int i=0;i<n;i++)sum+=m[i];checksum=sum;});
 Measure("native-hash-map",()=>{using var m=new NativeHashMap<int,int>(n);for(int i=0;i<n;i++)m.Set(i,i);long sum=0;for(int i=0;i<n;i++){m.TryGetValue(i,out int x);sum+=x;}checksum=sum;});
+{
+    var world = new ArchetypeWorld();
+    for (int i = 0; i < n; i++)
+    {
+        var entity = world.Create();
+        world.Set(entity, i);
+        world.Set(entity, 0L);
+    }
+    var plan = new ArchetypeWorld.SystemPipeline()
+        .Update<int>("index", (e, _) => e.Slot)
+        .Update<long>("clear", (_, _) => 0)
+        .Update<long, int>("accumulate", (_, value, index) => value + index);
+    foreach (int workers in new[] { 1, 4 })
+    {
+        Measure($"ecs-staged-three-systems-{workers}", () =>
+        {
+            plan.Run(world, workers);
+            long sum = 0;
+            world.VisitOrdered<long>((ArchetypeWorld.Entity _, ref long value) => sum += value);
+            if (sum != (long)n * (n - 1) / 2) throw new InvalidOperationException("Staged checksum mismatch.");
+            checksum = sum;
+        });
+    }
+}
 Measure("ecs-create-set-read",()=>{var w=new World();for(int i=0;i<n;i++)w.Set(w.Create(),i);long sum=0;foreach(var e in w.Query<int>()){w.TryGet<int>(e,out int x);sum+=x;}checksum=sum;});
 }
 Measure("ecs-sparse-two-components",()=>{var w=new World();for(int i=0;i<n;i++){var e=w.Create();w.Set(e,i);w.Set(e,i*2L);}long sum=0;foreach(var e in w.Query<int,long>()){w.TryGet<int>(e,out int a);w.TryGet<long>(e,out long b);sum+=a+b;}checksum=sum;});

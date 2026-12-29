@@ -9,10 +9,17 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--passages", ..])
+if (args is ["--passages" or "--horizon", ..])
 {
     try
     {
+        if (args[0] == "--horizon")
+        {
+            if (args.Length != 4 || !int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out int workers))
+                throw new ArgumentException("Usage: --horizon file.obr new.svg workers");
+            Horizon.Render(args[1], args[2], workers);
+            return 0;
+        }
         if (args.Length != 3 || !int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out int risk))
             throw new ArgumentException("Usage: --passages file.obr nonnegative-integer-risk");
         Passages.Run(args[1], risk);
@@ -22,6 +29,11 @@ if (args is ["--passages", ..])
         or FormatException or InvalidOperationException or ArithmeticException)
     {
         Console.Error.WriteLine(error.Message);
+        return 2;
+    }
+    catch (AggregateException error)
+    {
+        Console.Error.WriteLine(error.Flatten().InnerExceptions[0].Message);
         return 2;
     }
 }

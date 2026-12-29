@@ -279,6 +279,35 @@ Duplicates and reordered updates are acknowledged while a receive loop is runnin
 - `FrameHistory.Record` retains recent durations in a fixed-size ring. `Summarize` computes mean, nearest-rank p95 and maximum. `Plot` returns an ASCII trace in chronological order.
 - `Overlay.Begin` accepts pointer coordinates in target pixels and the primary button state. Submit positive unique IDs to `Button` and `Slider` each frame. `Draw` writes opaque clipped rectangles into an RGBA8 span and ends the frame. Buttons activate on release inside. Sliders retain drag capture outside their bounds. Use [GLFW input](https://www.glfw.org/docs/latest/group__input.html) through `GlfwWindow.CursorPosition` and `IsMouseButtonDown(0)`. Scale logical cursor coordinates to target pixels on high-DPI displays. The overlay is a CPU utility with no font or GPU backend.
 
+## System pipelines
+
+Register systems in logical order. Each `Update<T>` reads and replaces one existing component. `Update<T, TRead>` also requires a second component on that entity. Entities missing a required component are skipped. An optional `ComponentFilter` restricts membership further.
+
+```csharp
+using OpenBrutal.ECS;
+
+var world = new ArchetypeWorld();
+var entity = world.Create();
+world.Set(entity, 10);
+world.Set(entity, 2.0);
+
+var plan = new ArchetypeWorld.SystemPipeline()
+    .Update<int>("advance", (_, count) => count + 1)
+    .Update<double>("decay", (_, weight) => weight / 2)
+    .Update<double, int>("score", (_, weight, count) => weight * count);
+
+plan.Run(world, maxWorkers: 2);
+world.TryGet(entity, out double score); // 11
+```
+
+`plan.Waves` exposes the scheduled names. A reader waits for the last writer of its input. A writer waits for all previous readers and writers of its target, even when filters appear disjoint. Independent systems may run together. Each system visits slots serially. Use `TransformParallel` for parallelism within a single component pass.
+
+Changes become visible to later waves after a barrier. A failed callback or observed cancellation restores earlier waves in reverse order. Worker failures propagate through `AggregateException`. Cancel through the token passed to `Run`. Staging retains one row reference and one component value per matching row per system until the run finishes.
+
+Use a single owner for the plan and world. Keep callbacks pure and use the supplied arguments for component data. Reads captured through a closure bypass dependency tracking. External effects such as file writes, session advances and log messages cannot be undone. Perform them after a successful run.
+
+Run the benchmark with `-- 1000 --ecs-only` to compare one and four workers. The staged workloads time three systems plus an ordered checksum over the same entities. World creation and registration happen outside the timed region.
+
 ## Script benchmark
 
 ```sh

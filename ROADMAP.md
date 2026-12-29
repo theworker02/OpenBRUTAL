@@ -85,7 +85,8 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 ## 0.3.0 — data-oriented engine services
 - [x] Visit filtered components in slot order and stage parallel transforms with cancellation.
 - [x] Add array iteration, indexed iteration and search expressions to the language.
-- [ ] Schedule multiple ECS systems from declared component dependencies and benchmark staging costs.
+- [x] Schedule multiple ECS systems from declared component dependencies and benchmark staging costs.
+- [ ] Extend system inputs beyond two component types and investigate staging buffer reuse.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
 - [x] Serialize indexed meshes in OBM v1 with a content digest and load them for Vulkan rendering.
 - [x] Generate height fields using script functions with optional parameters and named arguments.

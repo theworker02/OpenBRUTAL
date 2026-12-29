@@ -1,0 +1,11 @@
+# Displacement in pixels for each vertex on a contour.
+input u;
+input depth;
+let phase = wrap(u * 0.85 + depth * 0.23, 1);
+let crest = ease(triangle(phase));
+let ridge = bezier(8, 154, 28, crest);
+let rock = noise2(9 * u + depth, 1.8 * depth) * 64
+         + noise2(31 * u, 3 * depth) * 22
+         + noise2(96 * u, 8 * depth) * 6;
+let envelope = ease(inverseLerp(0, 0.54, u));
+return envelope * (ridge + rock) * (1 - 0.53 * depth);

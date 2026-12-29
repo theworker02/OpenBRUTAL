@@ -39,6 +39,8 @@ On the development build, try [Passages](scripts/passages.obr) with `--passages 
 
 ## Images, meshes and type
 
+The [Horizon](scripts/horizon.obr) development sample uses `--horizon samples/scripts/horizon.obr horizon.svg 4`. Open the result in a browser. See the [banner walkthrough](../README.md#render-the-repository-banner) to adjust the ridges.
+
 | Script | Arguments | Result |
 | --- | --- | --- |
 | [Sundown](scripts/sundown.obr) | `--texture samples/scripts/sundown.obr lake.png` | Lake at sunset |

@@ -9,7 +9,7 @@
 
 **Build a C# game loop, tune its rules in a script, and render a scene with Vulkan.**
 
-[Download](#downloads) · [Gallery](#gallery) · [Sample catalog](samples/README.md) · [Build from source](#get-started) · [Write a script](#write-a-script) · [Embed in C#](#embed-a-script) · [Render a scene](#render-a-textured-3d-scene) · [Troubleshooting](#troubleshooting) · [Roadmap](ROADMAP.md)
+[Download](#downloads) · [Gallery](#gallery) · [Sample catalog](samples/README.md) · [Build from source](#get-started) · [Write a script](#write-a-script) · [Embed in C#](#embed-a-script) · [Render a scene](#render-a-textured-3d-scene) · [Troubleshooting](#troubleshooting) · [Roadmap](ROADMAP.md) · [Cite](#citing-openbrutal)
 
 ## About OpenBRUTAL
 
@@ -118,6 +118,41 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Render the repository banner
+
+The banner at the top of this page comes from [Horizon](samples/scripts/horizon.obr). Build `main` and run the following command from the repository root. This sample requires no GPU. The published alpha.4 preview predates it.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --horizon samples/scripts/horizon.obr horizon.svg 4
+```
+
+Open `horizon.svg` in a browser. The terminal should report `5152 vertices, 2 waves.` Change `154` in the script to `240` and run again with a new filename to lift the ridges. The last argument caps the number of workers. Try `1` and compare the files. The scene stays the same.
+
+```mermaid
+flowchart LR
+    A["Scripted relief"] --> C["Displace vertices"]
+    B["Project grid"] --> C
+    C --> D["Visit in slot order"]
+    D --> E["32 SVG contours"]
+```
+
+The first two systems write different components. The displacement system needs both results. OpenBRUTAL schedules it in the second wave and restores the original component values if a system fails. See [system scheduling](docs/runtime.md#system-pipelines) and the [brand assets](docs/brand/README.md).
+
+### Motion and interpolation functions
+
+| Expression | Result | Use |
+| --- | --- | --- |
+| `wrap(-1, 4)` | `3` | Repeat a phase over a positive period |
+| `triangle(0.25)` | `0.5` | Rise from zero to one and back each cycle |
+| `ease(0.5)` | `0.5` | Smooth a clamped transition with a quintic curve |
+| `inverseLerp(10, 20, 25)` | `1.5` | Locate a value between distinct endpoints, allowing extrapolation |
+| `bezier(0, 4, 4, 0.5)` | `3` | Evaluate a quadratic curve at a parameter |
+| `damp(0, 10, 2, 2)` | `5` | Halve the remaining distance every two time units |
+| `degrees(deltaAngle(radians(350), radians(10)))` | About `20` | Find the shortest signed turn |
+| `degrees(mixAngle(radians(350), radians(10), 0.5))` | About `360` | Interpolate across the angle boundary |
+
+Angles use radians. An exact half turn chooses `-π`. The interpolated angle stays relative to its start. Use `wrap` to normalize it. Neither `bezier` nor `mixAngle` clamps the final parameter. For `damp(current, target, halfLife, elapsed)` use a positive half-life and nonnegative elapsed time in the same units.
 
 ## Scripted pathfinding
 
@@ -981,13 +1016,19 @@ Never retain an arena or buffer span beyond its owner's lifetime, reset or growt
 | [tools/vulkan](tools/vulkan) | Registry generation and ABI verification tools |
 | [docs/brand](docs/brand) | Banner and scalable project mark |
 
+## Citing OpenBRUTAL
+
+> OpenBRUTAL contributors (2026). *OpenBRUTAL* (version 0.1.0-alpha.5-dev) [Computer software]. [GitHub](https://github.com/theworker02/OpenBRUTAL).
+
+Download [BibTeX](CITATION.bib) or use the [Citation File Format metadata](CITATION.cff). For a development build, append the result of `git rev-parse HEAD` to identify the exact revision. For published builds, cite the specific release you ran. The [original BRUTAL project](https://github.com/ahwootech/BRUTAL) is a separate work.
+
 ## Development
 
 ### Build a distributable Playground
 
 Run `pwsh -File tools/release/pack.ps1` from the repository root with PowerShell 7 and the .NET 10 SDK. The script reads the version from `Directory.Build.props` and publishes a framework-dependent build. It includes the scripts, sample configuration, license, notices and a [quick-start guide](tools/release/START-HERE.md).
 
-The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo and texture generator. After all three pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
+The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo, Horizon renderer and texture generator. After all checks pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
 
 ### Work on the framework
 
