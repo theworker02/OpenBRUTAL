@@ -19,6 +19,55 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("array reductions read live state and choose the first tied index", Sync(()=>{
+        var s=BrutalScript.Parse("""
+            input x;
+            state a=[-4,2,2,-4];
+            a[0]=x;
+            assert(minOf(a)==-4);
+            assert(maxOf(a)==2);
+            assert(mean(a)==sum(a)/len(a));
+            return 10*argmin(a)+argmax(a);
+            """).CreateSession();
+        Eq(1d,s.Step([-4])); Eq(30d,s.Step([2]));
+        Eq(-2d,BrutalScript.Parse("const a=[-2]; return mean(a)+argmax(a);").Run());
+        Eq(6d,BrutalScript.Parse("fn f(x){let a=[x,2];return sum(a);} return f(4);").Run());
+    })),
+    ("reductions validate arrays, preserve old bindings and limit calls", Sync(()=>{
+        foreach(string bad in new[]{"let a=1;return sum(a);","return mean(missing);",
+            "let a=[1];return argmax(a[0]);","let a=[1];fn f(a)=sum(a);return f(2);"})
+            Throws<FormatException>(()=>BrutalScript.Parse(bad));
+        Eq(3d,BrutalScript.Parse("fn sum(x)=x+1;return sum(2);").Run());
+        Throws<ArithmeticException>(()=>BrutalScript.Parse("let a=[1e308,1e308];return sum(a);").Run());
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse("let a=[1];repeat(5001){let x=sum(a)+mean(a);}return 0;").Run());
+    })),
+    ("paragraph wrapping preserves hard breaks and Unicode scalars", Sync(()=>{
+        var set=new GlyphSet(new(){
+            [new('A')]=new(1,1,0,1,3,[255]), [new(' ')]=new(0,0,0,0,1,[]),
+            [new(0x1F331)]=new(1,1,0,1,4,[255])
+        },8);
+        var layout=set.Layout("  A   A A\r\n\n\U0001F331\U0001F331\r",7,9,TextAlignment.Right);
+        Eq(6,layout.Lines.Count); Eq(54,layout.Height);
+        Eq(new TextLine("A A",7,0,0),layout.Lines[0]);
+        Eq(new TextLine("A",3,4,9),layout.Lines[1]);
+        Eq("",layout.Lines[2].Text); Eq("\U0001F331",layout.Lines[3].Text);
+        Eq("",layout.Lines[5].Text);
+        Eq(4,set.Layout("\U0001F331",1,8).Lines.Single().Width);
+        Throws<ArgumentOutOfRangeException>(()=>set.Layout("A",0,8));
+        Throws<ArgumentException>(()=>set.Layout("B",8,8));
+    })),
+    ("pair adjustments agree across measure, wrap and pixel placement", Sync(()=>{
+        var set=new GlyphSet(new(){[new('A')]=new(1,1,0,1,4,[255]),[new('V')]=new(1,1,0,1,4,[255])},
+            8,new(){[(new('A'),new('V'))]=-2});
+        Eq(6,set.Measure("AV")); Eq(8,set.Measure("VA"));
+        Eq(2,set.Layout("AV",5,4).Lines.Count);
+        var layout=set.Layout("AV\nA",8,4,TextAlignment.Center);
+        Eq(new TextLine("AV",6,1,0),layout.Lines[0]);
+        byte[] pixels=new byte[8*5*4];
+        layout.Draw(pixels,8,5,0,1,0xffffffff);
+        foreach(int i in new[]{1,3,34}) Eq((byte)255,pixels[i*4+3]);
+        Eq(12,pixels.Count(v=>v==255));
+    })),
     ("geometry helpers rotate vectors and preserve signed orientation", Sync(()=>{
         Eq(11d,BrutalScript.Parse("return dot2(1,2,3,4);").Run());
         Eq(-2d,BrutalScript.Parse("return cross2(1,2,3,4);").Run());
@@ -377,7 +426,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("FreeType native structure offsets and scalable grayscale rendering", Sync(()=>{
         string? fixture=Environment.GetEnvironmentVariable("OPENBRUTAL_FREETYPE_ABI");
         if(fixture is null){Console.WriteLine("  FreeType ABI and font test opt-in.");return;}
-        var types = new[]{typeof(FreeType.Face),typeof(FreeType.Slot),typeof(FreeType.Bitmap)};
+        var types = new[]{typeof(FreeType.Face),typeof(FreeType.Slot),typeof(FreeType.Bitmap),typeof(FreeType.Vector)};
         var seen=new HashSet<string>();
         foreach(string line in File.ReadLines(fixture))
         {
@@ -386,7 +435,7 @@ var tests = new (string Name, Func<Task> Run)[]
             True(seen.Add(parts[0]));
             Eq(int.Parse(parts[1]),Marshal.OffsetOf(types.Single(t=>t.Name==field[0]),field[1]).ToInt32());
         }
-        Eq(11,seen.Count);
+        Eq(14,seen.Count);
         var lib=Environment.GetEnvironmentVariable("OPENBRUTAL_FREETYPE")!;
         var bytes=File.ReadAllBytes(Environment.GetEnvironmentVariable("OPENBRUTAL_FONT")!);
         Throws<InvalidDataException>(()=>FreeType.Rasterize(lib,new byte[]{1,2,3},"A",20));
@@ -396,7 +445,12 @@ var tests = new (string Name, Func<Task> Run)[]
         face.Draw(pixels,256,96,4,60,"AZ é",0xffffffff);
         True(pixels.Any(b=>b>0 && b<255));True(pixels.Any(b=>b==255));
         True(FreeType.Rasterize(lib,bytes,"A",24).Measure("A")<face.Measure("A"));
-        Console.WriteLine("  Verified 11 FreeType offsets, two pixel sizes and grayscale output.");
+        var pairs=FreeType.Rasterize(lib,bytes,"AV AV",72,kerning:true);
+        int adjustment=pairs.Kerning(new('A'),new('V'));
+        Eq(pairs.Measure("A")+pairs.Measure("V")+adjustment,pairs.Measure("AV"));
+        Eq(2,pairs.Layout("AV AV",pairs.Measure("AV"),80).Lines.Count);
+        Console.WriteLine($"  AV adjustment {adjustment} pixels.");
+        Console.WriteLine("  Verified 14 FreeType offsets, two pixel sizes and grayscale output.");
     })),
     ("PNG export preserves random RGBA bytes across multiple chunks", Sync(()=>{
         byte[] pixels = new byte[256*192*4];

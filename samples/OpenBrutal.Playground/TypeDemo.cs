@@ -5,7 +5,7 @@ using OpenBrutal.Text;
 
 internal static class TypeDemo
 {
-    public static void Run(string scriptPath, string fontPath, string destination)
+    public static void Run(string scriptPath, string fontPath, string destination, bool paragraph = false)
     {
         const string word = "OpenBRUTAL";
         const int width = 1440, height = 640, size = 164;
@@ -20,6 +20,11 @@ internal static class TypeDemo
         if (file.Length is < 1 or > 64 * 1024 * 1024) throw new InvalidDataException("Expected 1 byte to 64 MiB of font data.");
         var font = new byte[(int)file.Length];
         file.ReadExactly(font);
+        if (paragraph)
+        {
+            ParagraphDemo.Run(scriptPath, library, font, destination);
+            return;
+        }
         var glyphs = FreeType.Rasterize(library, font, word, size);
         const string sample = "Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm";
         const string digits = "0123456789";

@@ -72,6 +72,20 @@ Optional `localA` and `localB` offsets rotate with each body and default to the 
 
 Linked bodies still collide. Choose a length compatible with their geometry. Coincident anchors use the positive X axis for the first correction. Chains and competing contacts can retain residual error. Use small fixed time steps and increase `iterations` for long chains. Discrete integration can damp the swing over time.
 
+## Array calculations
+
+Pass a declared array name to `sum`, `mean`, `minOf`, `maxOf`, `argmin` or `argmax`. Each call scans the current values once, using one call from the same budget as a numeric function. Arrays are nonempty. An index result is zero-based and ties select the first occurrence. Accumulation uses double precision in element order. A nonfinite intermediate total raises an arithmetic error, including when computing a mean. Existing host bindings or declared functions of the same name take precedence.
+
+```text
+let costs = [8, 3, 3];
+assert(argmin(costs) == 1);
+costs[1] += 2;
+assert(sum(costs) == 16);
+return argmin(costs);
+```
+
+The returned index is now `2`. For an example with a renderer, see [paragraph selection](../samples/scripts/paragraph.obr).
+
 ## Script diagnostics and selection
 
 `match(value) { -1: left, 1: right, _: idle }` evaluates its selector once. Each key is a unique finite numeric literal, optionally signed. Equality uses double precision, so use integer ticks for schedules. All branches are parsed and only the selected branch runs. A previously declared function named `match` keeps its call syntax.

@@ -162,6 +162,9 @@ jobs:
         run: |
           dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --type samples/scripts/lettering.obr "$OPENBRUTAL_FONT" "$RUNNER_TEMP/specimen.png"
           test -s "$RUNNER_TEMP/specimen.png"
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --paragraph samples/scripts/paragraph.obr "$OPENBRUTAL_FONT" "$RUNNER_TEMP/paragraph.png"
+          test -s "$RUNNER_TEMP/paragraph.png"
+          test "$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/paragraph.obr 0.12 0.04 0.09)" = "1"
       - name: Run strict Vulkan tests (including WSI) under Xvfb
         run: |
           set -euo pipefail

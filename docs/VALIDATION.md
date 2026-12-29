@@ -120,3 +120,7 @@ The Windows x64 Release run passed 157/157 tests with SDL2 dummy video, FreeType
 ## Continuous disks and vector math
 
 The Windows x64 Release suite passed 165/165 with offscreen Vulkan, FreeType and SDL2 dummy video. Coverage includes 44 tilted sliding surfaces, finite face strips, corner hits and misses, repeated impacts, the traversal limit and legacy script overrides. The supplied 25-degree launch produced one bumper impact and six wall impacts in 400 ms. Linux and Windows presentation were not exercised in this run.
+
+## Paragraph layout and array calculations
+
+Windows x64 Release passed 169/169 tests with SDL2 dummy video, FreeType and offscreen Vulkan. The local C fixture checked 14 offsets, including the glyph index and both vector fields. Arial Bold at 72 pixels reported a −5 pixel adjustment for AV. The 74-pixel paragraph sample picked the 1,200-pixel column. Metrics and choices can vary by font. Synthetic masks independently check exact pixel placement. Linux and Windows presentation were not run locally.

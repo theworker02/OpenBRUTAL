@@ -55,7 +55,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Draw bitmap text and diagnostic plots without a GPU.
 - [x] Add range loops, break and continue, scientific literals and explicit host callbacks.
 - [x] Rasterize scalable glyphs through optional FreeType 2 bindings and validate the ABI against native headers.
-- [ ] Add kerning, text shaping, fallback faces and multiline layout.
+- [x] Cache FreeType pair adjustments and wrap and align multiline text.
+- [x] Select paragraph widths with script array statistics and extremum indices.
+- [ ] Add complex text shaping, bidirectional layout and fallback faces.
 - [x] Add persistent script state, assertions and motion math with step rollback.
 - [x] Integrate SDL2 multi-window software presentation and queued keyboard and mouse input.
 - [ ] Expand the [coverage table](COMPATIBILITY.md) with per-module behavioral fixtures for remaining native integrations.

@@ -55,14 +55,14 @@ if (args is ["--steer" or "--steer-preview", ..])
     }
 }
 
-if (args is ["--type", ..])
+if (args is ["--type" or "--paragraph", ..])
 {
     if (args.Length != 4)
     {
-        Console.Error.WriteLine("Usage: --type lettering.obr font.ttf new-image.png");
+        Console.Error.WriteLine("Usage: --type or --paragraph rule.obr font.ttf new-image.png");
         return 2;
     }
-    try { TypeDemo.Run(args[1], args[2], args[3]); return 0; }
+    try { TypeDemo.Run(args[1], args[2], args[3], args[0] == "--paragraph"); return 0; }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
         or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException
         or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidDataException)

@@ -1,0 +1,9 @@
+# The host measures unevenness for three possible column widths.
+input narrow;
+input medium;
+input wide;
+let costs = [narrow, medium, wide];
+assert(minOf(costs) >= 0, "layout costs must be nonnegative");
+trace("average cost", mean(costs));
+trace("cost spread", maxOf(costs) - minOf(costs));
+return argmin(costs);

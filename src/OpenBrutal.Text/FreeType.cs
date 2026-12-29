@@ -53,7 +53,17 @@ public static class FreeType
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Size(nint face, uint width, uint height);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Load(nint face, CULong character, int flags);
 
-    public static GlyphSet Rasterize(string libraryPath, ReadOnlySpan<byte> font, string characters, int pixels)
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Vector { public CLong X, Y; }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Kern(nint face, uint left, uint right, uint mode, out Vector delta);
+
+    public static GlyphSet Rasterize(string libraryPath, ReadOnlySpan<byte> font, string characters, int pixels) =>
+        Rasterize(libraryPath, font, characters, pixels, false);
+
+    /// <summary>Optionally cache horizontal kerning for adjacent pairs in the supplied text.</summary>
+    public static GlyphSet Rasterize(string libraryPath, ReadOnlySpan<byte> font, string characters, int pixels, bool kerning)
     {
         if (RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
             !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux()))
@@ -80,7 +90,9 @@ public static class FreeType
                 try
                 {
                     Check(module.Invoke<Size,int>("FT_Set_Pixel_Sizes", f => f(face, 0, (uint)pixels)), "pixel size");
-                    return module.Invoke<Load,GlyphSet>("FT_Load_Char", f => ReadGlyphs(face, f, characters, pixels));
+                    return module.Invoke<Load,GlyphSet>("FT_Load_Char", load => kerning
+                        ? module.Invoke<Kern,GlyphSet>("FT_Get_Kerning", kern => ReadGlyphs(face, load, characters, pixels, kern))
+                        : ReadGlyphs(face, load, characters, pixels, null));
                 }
                 finally { module.Invoke<Close,int>("FT_Done_Face", f => f(face)); }
             }
@@ -94,9 +106,10 @@ public static class FreeType
         if (error != 0) throw new InvalidDataException($"FreeType {operation} failed (0x{error:X}).");
     }
 
-    private static GlyphSet ReadGlyphs(nint face, Load load, string characters, int pixels)
+    private static GlyphSet ReadGlyphs(nint face, Load load, string characters, int pixels, Kern? kern)
     {
         var glyphs = new Dictionary<Rune, GlyphSet.Glyph>();
+        var indices = kern is null ? null : new Dictionary<Rune, uint>();
         int remaining = 32 * 1024 * 1024;
         nint slot = Marshal.PtrToStructure<Face>(face).Glyph;
         if (slot == 0) throw new InvalidDataException("Missing glyph slot.");
@@ -106,6 +119,7 @@ public static class FreeType
             const int renderOutline = 4 | 8; // FT_LOAD_RENDER | FT_LOAD_NO_BITMAP
             Check(load(face, new CULong((uint)rune.Value), renderOutline), "glyph load");
             var record = Marshal.PtrToStructure<Slot>(slot);
+            if (indices != null) indices.Add(rune, record.Index);
             var image = record.Image;
             if (image.Width > 2048 || image.Rows > 2048) throw new InvalidDataException("Glyph too large.");
             int width = (int)image.Width, rows = (int)image.Rows;
@@ -124,6 +138,19 @@ public static class FreeType
             int advance = checked((int)(record.AdvanceX.Value / 64));
             glyphs.Add(rune, new(width, rows, record.Left, record.Top, advance, coverage));
         }
-        return new GlyphSet(glyphs, pixels);
+        if (kern is null) return new GlyphSet(glyphs, pixels);
+        var pairs = new Dictionary<(Rune, Rune), int>();
+        Rune? previous = null;
+        foreach (var rune in characters.EnumerateRunes())
+        {
+            if (rune.Value is '\r' or '\n') { previous = null; continue; }
+            if (previous is Rune left && !pairs.ContainsKey((left, rune)))
+            {
+                Check(kern(face, indices![left], indices[rune], 0, out var delta), "pair kerning");
+                pairs.Add((left, rune), checked((int)(delta.X.Value / 64)));
+            }
+            previous = rune;
+        }
+        return new GlyphSet(glyphs, pixels, pairs);
     }
 }

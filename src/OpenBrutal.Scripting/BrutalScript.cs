@@ -655,6 +655,21 @@ public sealed partial class BrutalScript
             return number;
         }
 
+        private static double Reduce(string operation, ReadOnlySpan<double> values)
+        {
+            if (operation is "sum" or "mean")
+            {
+                double total = 0;
+                foreach (double value in values) total = Finite(total + value);
+                return operation == "mean" ? total / values.Length : total;
+            }
+            bool minimum = operation is "minOf" or "argmin";
+            int best = 0;
+            for (int i = 1; i < values.Length; i++)
+                if (minimum ? values[i] < values[best] : values[i] > values[best]) best = i;
+            return operation is "argmin" or "argmax" ? best : values[best];
+        }
+
         private Expression Primary()
         {
             if (Take('('))
@@ -670,13 +685,21 @@ public sealed partial class BrutalScript
             }
             string name = Name();
             if (name == "match" && Peek() == '(' && !_functions.ContainsKey(name)) return Match();
-            if (name == "len" && Peek() == '(' && !_functions.ContainsKey(name))
+            if ((name is "len" or "sum" or "mean" or "minOf" or "maxOf" or "argmin" or "argmax")
+                && Peek() == '(' && !_functions.ContainsKey(name))
             {
                 Require('(');
                 string array = Name();
-                if (!_lengths.TryGetValue(array, out int length)) throw Error($"Expected array '{array}'.");
+                if (_parameters.ContainsKey(array) || !_lengths.TryGetValue(array, out int length))
+                    throw Error($"Expected array '{array}'.");
                 Require(')');
-                return _ => length;
+                if (name == "len") return _ => length;
+                int start = _globals[array];
+                return frame =>
+                {
+                    if (--frame.Calls[0] < 0) throw new InvalidOperationException("Function call limit exceeded.");
+                    return Reduce(name, frame.Globals.Slice(start, length));
+                };
             }
             if (!Take('('))
             {

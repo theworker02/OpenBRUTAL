@@ -7,6 +7,9 @@
 
 int main(void) {
     FIELD(FT_FaceRec, glyph, "Face.Glyph");
+    FIELD(FT_GlyphSlotRec, glyph_index, "Slot.Index");
+    FIELD(FT_Vector, x, "Vector.X");
+    FIELD(FT_Vector, y, "Vector.Y");
     FIELD(FT_GlyphSlotRec, advance, "Slot.AdvanceX");
     FIELD(FT_GlyphSlotRec, bitmap, "Slot.Image");
     FIELD(FT_GlyphSlotRec, bitmap_left, "Slot.Left");

@@ -257,6 +257,9 @@ return total;
 | `let weights = [1, 2, 3];` | Declares a nonempty, fixed-size array initialized in order |
 | `weights[0] += 4;` | Updates one element. Indices must be integers in the range zero through length minus one. |
 | `len(weights)` | Returns the number of elements |
+| `sum(weights)`, `mean(weights)` | Total and arithmetic mean of the current values |
+| `minOf(weights)`, `maxOf(weights)` | Smallest and largest value |
+| `argmin(weights)`, `argmax(weights)` | Zero-based index of the first minimum or maximum |
 | `+ -` | Unary signs, addition and subtraction |
 | `* / %` | Multiplication, division and remainder, evaluated before addition |
 | `(expression)` | Overrides precedence |
@@ -424,7 +427,25 @@ On Linux x64 with `libfreetype.so.6` and DejaVu Sans installed, run the followin
 dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --type samples/scripts/lettering.obr /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf specimen.png
 ```
 
-Choose a new output filename on each run. FreeType is optional for all other samples. See [native text setup and validation](tools/freetype/README.md).
+### Compare paragraph layouts
+
+The [paragraph example](samples/scripts/paragraph.obr) scores three column widths using a single font. The host wraps the same sentence at 680, 920 and 1,200 pixels. For each line it squares the unused fraction of the column and averages those values. The script selects the lowest score. The result depends on the font.
+
+With the Windows setup above, run the following from the repository root.
+
+```powershell
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --paragraph samples/scripts/paragraph.obr C:\Windows\Fonts\arialbd.ttf paragraph.png
+```
+
+On Linux, substitute `/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf` for the font path. Use a new output filename on each run. To explore the rule without FreeType, supply three scores directly.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --trace samples/scripts/paragraph.obr 0.12 0.04 0.09
+```
+
+The result is `1`, the index of the middle column. Change the last score to `0.04` and the first tied index still wins. To see a different choice in the PNG, change `argmin(costs)` to `argmax(costs)` in a copy of the rule.
+
+FreeType is optional for all other samples. See [native text setup and validation](tools/freetype/README.md).
 
 ## Inspect and play a WAV file
 
@@ -472,7 +493,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, JSON translations and JSON Lines logging |
 | Platform | Optional SDL2 software windows, queued keyboard and pointer events, RGBA frame presentation |
 | Scripting | Persistent state, arrays, assertions, block functions, named inputs, callbacks, range loops and motion math |
-| Text | Optional FreeType 2 glyph rasterization, measurement and clipped RGBA compositing |
+| Text | Optional FreeType 2 rasterization, pair kerning, multiline layout and clipped RGBA compositing |
 | Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
 | Audio | PCM WAV decoding, mixing, pan, gain, looping, WAV export and optional Windows playback |
 | Networking | Ordered TCP snapshots, framed streams and latest-tick UDP reception |
