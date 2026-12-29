@@ -11,4 +11,7 @@
     <ProjectReference Include="../../src/OpenBrutal.ECS/OpenBrutal.ECS.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Graphics/OpenBrutal.Graphics.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj" />
+  </ItemGroup>
 </Project>

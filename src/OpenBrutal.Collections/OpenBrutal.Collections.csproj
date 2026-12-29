@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="OpenBrutal.Tests" />
     <ProjectReference Include="../OpenBrutal.Memory/OpenBrutal.Memory.csproj" />
   </ItemGroup>
 </Project>

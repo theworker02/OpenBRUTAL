@@ -8,25 +8,30 @@ public sealed class NativeHashMap<TKey,TValue> : IDisposable
     where TKey : unmanaged, IEquatable<TKey>
     where TValue : unmanaged
 {
-    private struct Entry
+    internal struct Entry
     {
         public TKey Key;
         public TValue Value;
         public byte State; // 0=empty, 1=occupied, 2=deleted
     }
 
+    private readonly Func<int, NativeBuffer<Entry>> _allocate;
     private NativeBuffer<Entry> _entries;
     private int _used;
     private bool _disposed;
     public int Count { get; private set; }
     public int Capacity => _entries.Length;
 
-    public NativeHashMap(int capacity = 16)
+    public NativeHashMap(int capacity = 16) : this(capacity, static size => new NativeBuffer<Entry>(size)) { }
+
+    // Test seam for allocation failures. Each successful call transfers a fresh zeroed buffer.
+    internal NativeHashMap(int capacity, Func<int, NativeBuffer<Entry>> allocate)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         int size = 4;
         while (size < capacity) size = checked(size * 2);
-        _entries = new NativeBuffer<Entry>(size);
+        _allocate = allocate;
+        _entries = _allocate(size);
     }
 
     private void Check() => ObjectDisposedException.ThrowIf(_disposed, this);
@@ -61,8 +66,8 @@ public sealed class NativeHashMap<TKey,TValue> : IDisposable
         Check();
         int slot = Find(_entries.Span, key, out bool exists);
         if (exists) { _entries.Span[slot].Value = value; return false; }
-        // Bound occupied+tombstone load to 75%; reclaim tombstones before growing.
-        if (slot < 0 || _used >= Capacity - Capacity / 4)
+        // Reusing a tombstone leaves occupied + deleted unchanged at the 75% limit.
+        if (slot < 0 || (_entries.Span[slot].State == 0 && _used >= Capacity - Capacity / 4))
         {
             Resize(Count >= Capacity / 2 ? checked(Capacity * 2) : Capacity);
             slot = Find(_entries.Span, key, out _);
@@ -94,7 +99,7 @@ public sealed class NativeHashMap<TKey,TValue> : IDisposable
 
     private void Resize(int capacity)
     {
-        var replacement = new NativeBuffer<Entry>(capacity);
+        var replacement = _allocate(capacity);
         try
         {
             foreach (Entry entry in _entries.Span)

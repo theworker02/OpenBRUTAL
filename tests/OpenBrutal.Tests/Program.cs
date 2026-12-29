@@ -9,9 +9,111 @@ using OpenBrutal.Concurrency;
 using OpenBrutal.ECS;
 using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
+using OpenBrutal.Scripting;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("UTF-8 native strings are strict, terminated and bounded", Sync(()=>{
+        byte[] buffer = new byte[5];
+        Eq(5, Utf8Z.Write("🚀", buffer));
+        Eq("🚀", Utf8Z.Read(buffer));
+        Throws<ArgumentException>(() => Utf8Z.Write("too long", buffer));
+        Throws<ArgumentException>(() => Utf8Z.Write("a\0b", buffer));
+        Throws<System.Text.EncoderFallbackException>(() => Utf8Z.Write("\ud800", buffer));
+        Eq("🚀", Utf8Z.Read(buffer));
+        Throws<FormatException>(() => Utf8Z.Read([65]));
+        Throws<System.Text.DecoderFallbackException>(() => Utf8Z.Read([255, 0]));
+        Eq("", Utf8Z.Read([0, 65]));
+    })),
+    ("localization selects parent and invariant templates with caller formatting", Sync(()=>{
+        var catalog = new MessageCatalog([new("fr", "speed", "Vitesse {0:F1}"), new("", "speed", "Speed {0:F1}")]);
+        Eq("Vitesse 2,5", catalog.Format(System.Globalization.CultureInfo.GetCultureInfo("fr-CA"), "speed", 2.5));
+        Eq("Speed 2.5", catalog.Format(System.Globalization.CultureInfo.GetCultureInfo("en-US"), "speed", 2.5));
+        Throws<KeyNotFoundException>(() => catalog.Format(System.Globalization.CultureInfo.InvariantCulture, "missing"));
+        Throws<FormatException>(() => new MessageCatalog([new("", "bad", "{")]));
+        Throws<ArgumentException>(() => new MessageCatalog([new("", "dup", "a"), new("", "dup", "b")]));
+    })),
+    ("event log filters by severity and preserves exception identity", Sync(()=>{
+        var events = new List<LogEvent>();
+        var log = new EventLog(events.Add, LogLevel.Warning);
+        log.Write(LogLevel.Information, "scene", "loading");
+        var error = new IOException();
+        log.Write(LogLevel.Warning, "scene", "missing", error);
+        Eq("scene", events.Single().Category);
+        True(ReferenceEquals(error, events.Single().Exception));
+    })),
+    ("script precedence, signs, comments and remainder", Sync(()=>{
+        Eq(11d, BrutalScript.Parse("# units\nreturn 20 / 2 / 5 + 3 * (4 - .5) - 7 % 2 - -0.5 - 1;").Run());
+        Eq(2d, BrutalScript.Parse("return sqrt(abs(-4)) + sin(0) + cos(0) - 1;").Run());
+    })),
+    ("script calls read current globals and isolate runs", Sync(()=>{
+        var script = BrutalScript.Parse("input x; let y = 2; fn f(a) = a * y; fn g(a) = f(a+1); y = y+x; return g(x);");
+        Eq(12d, script.Run(2));
+        Eq(6d, script.Run(1));
+        Throws<ArgumentException>(() => script.Run());
+        Throws<ArgumentException>(() => script.Run(double.NaN));
+    })),
+    ("script samples execute with host inputs", Sync(()=>{
+        BrutalScript Load(string name) => BrutalScript.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, name)));
+        var health = Load("health.obr");
+        Eq(70d, health.Run(100, 40, .25));
+        Eq(0d, health.Run(10, 40, -1));
+        Eq(8d, Load("camera.obr").Run(1, 2));
+    })),
+    ("script rejects malformed programs and unsafe arithmetic", Sync(()=>{
+        foreach (string source in new[] { "return x;", "let x=1; let x=2; return x;", "return min(1);",
+            "fn f(a,a)=a; return 0;", "fn f()=f(); return f();", "return 1; junk", "return 2", "return 1.2.3;" })
+            Throws<FormatException>(() => BrutalScript.Parse(source));
+        Throws<ArithmeticException>(() => BrutalScript.Parse("return 1/0;").Run());
+        Throws<ArithmeticException>(() => BrutalScript.Parse("return sqrt(-1);").Run());
+        Throws<FormatException>(() => BrutalScript.Parse("return " + new string('(', 60) + "0;"));
+        Throws<InvalidOperationException>(() => BrutalScript.Parse("fn f()=1; return " + string.Concat(Enumerable.Repeat("f()+", 10001)) + "0;").Run());
+    })),
+    ("hash map reuses tombstones at the load limit without allocating", Sync(()=>{
+        using var map = new NativeHashMap<CollisionKey,int>(4, size =>
+            size == 4 ? new(size) : throw new OutOfMemoryException());
+        for (int i = 0; i < 3; i++) True(map.Set(new(i), i));
+        True(map.Remove(new(0)));
+        True(!map.Set(new(2), 20)); // Search past the tombstone for an existing key.
+        for (int i = 3; i < 1000; i++)
+        {
+            True(map.Set(new(i), i));
+            Eq(3, map.Count);
+            True(map.Remove(new(i)));
+        }
+        True(map.TryGetValue(new(2), out int value));
+        Eq(20, value);
+        Eq(4, map.Capacity);
+    })),
+    ("hash map preserves entries after failed growth or compaction", Sync(()=>{
+        foreach (bool compact in new[] { false, true })
+        {
+            int calls = 0;
+            using var map = new NativeHashMap<int,int>(4, size =>
+            {
+                if (++calls == 2) throw new OutOfMemoryException();
+                return new(size);
+            });
+            // Keys 0, 1, 2 fill slots 0..2. Key 6 starts in the remaining empty slot.
+            for (int i = 0; i < 3; i++) True(map.Set(i, i + 10));
+            if (compact) { True(map.Remove(0)); True(map.Remove(1)); }
+            Throws<OutOfMemoryException>(() => map.Set(6, 16));
+            Eq(4, map.Capacity);
+            Eq(compact ? 1 : 3, map.Count);
+            True(!map.TryGetValue(6, out _));
+            True(map.Set(6, 16));
+            Eq(compact ? 4 : 8, map.Capacity);
+            Eq(compact ? 2 : 4, map.Count);
+            for (int i = 0; i < 3; i++)
+            {
+                bool present = map.TryGetValue(i, out int value);
+                Eq(!compact || i == 2, present);
+                if (present) Eq(i + 10, value);
+            }
+            True(map.TryGetValue(6, out int added));
+            Eq(16, added);
+        }
+    })),
     ("Vulkan compatible memory packing respects alignment and type bits", Sync(()=>{
         var plan=VulkanMemoryPacking.Plan([new(100,64,7),new(20,256,6),new(17,16,14)]);
         Sequence(new ulong[]{0,256,288},plan.Offsets);Eq(305ul,plan.TotalBytes);Eq(6u,plan.CommonMemoryTypeBits);

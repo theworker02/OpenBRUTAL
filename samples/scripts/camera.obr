@@ -1,0 +1,6 @@
+# Interpolate camera distance using a smoothstep curve
+input elapsed;
+input duration;
+fn smooth(t) = t * t * (3 - 2 * t);
+let progress = clamp(elapsed / duration, 0, 1);
+return lerp(4, 12, smooth(progress));

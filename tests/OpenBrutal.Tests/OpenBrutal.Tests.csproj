@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <None Include="../../samples/scripts/*.obr" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/OpenBrutal.Core/OpenBrutal.Core.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Memory/OpenBrutal.Memory.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Collections/OpenBrutal.Collections.csproj" />
@@ -13,5 +14,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../../tools/vulkan/layout-linux-x64.txt" Link="layout-linux-x64.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj" />
   </ItemGroup>
 </Project>

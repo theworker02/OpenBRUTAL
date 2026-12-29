@@ -48,6 +48,11 @@ jobs:
           "OPENBRUTAL_VULKAN_ABI_FIXTURE=$fixture" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: dotnet build OpenBrutal.sln -c Release
       - run: dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
+      - name: Verify script command and numeric output
+        shell: bash
+        run: |
+          result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25)
+          test "${result%$'\r'}" = 70
       - run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build
       - run: dotnet run --project benchmarks/OpenBrutal.Benchmarks -c Release --no-build -- 1000
   vulkan-software:

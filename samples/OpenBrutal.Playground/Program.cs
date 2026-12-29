@@ -5,6 +5,30 @@ using OpenBrutal.Concurrency;
 using OpenBrutal.ECS;
 using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
+using OpenBrutal.Scripting;
+using System.Globalization;
+
+if (args is ["--script", ..])
+{
+    if (args.Length < 2)
+    {
+        Console.Error.WriteLine("Usage: --script file.obr [number ...]");
+        return 2;
+    }
+    try
+    {
+        var script = BrutalScript.Parse(File.ReadAllText(args[1]));
+        var inputs = args.Skip(2).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture));
+        Console.WriteLine(script.Run(inputs.ToArray()).ToString("R", CultureInfo.InvariantCulture));
+        return 0;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException)
+    {
+        Console.Error.WriteLine($"{args[1]}: {ex.Message}");
+        return 1;
+    }
+}
 
 if(args.Contains("--scene")||args.Contains("--scene-output"))
 {
