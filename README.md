@@ -93,6 +93,43 @@ dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --sc
 
 At one second the camera is **8** units away. Try elapsed times of `0` and `2` for the endpoints. Use a positive duration.
 
+### Use a rule across multiple entities
+
+The [regeneration rule](samples/scripts/regeneration.obr) applies a series of healing pulses to each active unit. Below half health, a poisoned unit receives four health points per pulse. Otherwise it receives ten. Recovery stops at 100.
+
+```text
+input health;
+input pulses;
+input poisoned;
+const cap = 100;
+if (health <= 0 || health >= cap) {
+    return clamp(health, 0, cap);
+}
+repeat (pulses) {
+    let amount = 8;
+    if (poisoned && health < 50) {
+        amount /= 2;
+    } else {
+        amount += 2;
+    }
+    health += amount;
+    if (health >= cap) { return cap; }
+}
+return health;
+```
+
+Run the first command to check syntax and see the input order. Run the second to evaluate a single unit, then the third to apply the rule to a group.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/regeneration.obr
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/regeneration.obr 42 3 1
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --recover samples/scripts/regeneration.obr en-US recovery.jsonl
+```
+
+The second command prints **60**. The three pulses move health from 42 to 46, then 50, then 60. The [group demo](samples/OpenBrutal.Playground/RecoveryDemo.cs) skips a paused unit, updates two active units and marks one fully recovered. It also writes one JSON event per line. Try `fr-CA` and a fresh log filename to exercise the French translation fallback. The command preserves existing files.
+
+`--check` parses both branches without evaluating either. Runtime errors such as division by zero still require test inputs. The C# host can inspect `BrutalScript.InputNames` in declaration order.
+
 ### Language reference
 
 | Syntax | Behavior |
@@ -100,6 +137,14 @@ At one second the camera is **8** units away. Try elapsed times of `0` and `2` f
 | `# comment` | Ignores the rest of the line |
 | `let speed = 2.5;` | Declares a mutable double-precision number |
 | `speed = speed + 1;` | Updates a declared variable |
+| `const cap = 100;` | Binds a read-only numeric value when execution reaches the declaration |
+| `x += 1;` | Updates a variable with `+=`, `-=`, `*=`, `/=` or `%=` |
+| `if (condition) { … } else { … }` | Runs one block. The else block is optional. |
+| `repeat (count) { … }` | Evaluates the count once. Requires a nonnegative integer. |
+| `while (condition) { … }` | Tests before each iteration |
+| `return value;` | Exits the program immediately, including from nested loops |
+| `true`, `false`, `!x` | Numeric booleans and logical negation |
+| `a && b`, `a \|\| b` | Short-circuit AND and OR. Only evaluate the right side when needed. |
 | `fn square(x) = x * x;` | Defines a single-expression function |
 | `+ -` | Unary signs, addition and subtraction |
 | `* / %` | Multiplication, division and remainder, evaluated before addition |
@@ -114,9 +159,11 @@ At one second the camera is **8** units away. Try elapsed times of `0` and `2` f
 | `clamp(x,lo,hi)` | Inclusive bounds with `lo <= hi` |
 | `lerp(a,b,t)` | Linear interpolation using `a + (b - a) * t`. Allows extrapolation. |
 
-Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. Terminate statements with a semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Conditional expressions have the lowest precedence and associate right to left. Parameters cannot shadow existing globals. Declare names before use.
+Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. End declarations, assignments and returns with semicolons. Control blocks use braces without a trailing semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Logical AND binds more tightly than OR. Both follow comparisons. Conditional expressions have the lowest precedence and associate right to left. Zero is false. Logical operators return 0 or 1.
 
-This first language version supports numeric expressions only. It has no strings, loops, recursion, file operations or native calls. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, runtime depth to 96 and calls to 10,000 per run including built-ins. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+Declare names before use. Inputs and functions belong at the top level. Block variables are local to their braces and initialize on every entry. Active names cannot be shadowed. Keep a final top-level return even when a block returns early. Older scripts that used `const`, `true`, `false`, `if`, `else`, `repeat` or `while` as names must rename them.
+
+Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
 ## Embed a script
 
@@ -143,6 +190,17 @@ Console.WriteLine(program.Run(12, 0.5)); // 9
 ```
 
 For file-based rules, pass `File.ReadAllText(path)` to `Parse`. Validate a replacement program before swapping it into a running game. Syntax errors throw `FormatException` with a line and column. Invalid inputs throw `ArgumentException`. Non-finite arithmetic throws `ArithmeticException`. Execution limits throw `InvalidOperationException`.
+
+## Inspect and play a WAV file
+
+After running the impact demo, inspect `impact.wav` on any supported platform. The first command is silent. The second plays the clip on Windows and waits for it to finish.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --wave-info impact.wav
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --play-wave impact.wav
+```
+
+The impact file contains 48,000 stereo frames at 48 kHz. Read the [audio contract](docs/runtime.md#mixing-and-export) for accepted formats and device limitations.
 
 ## Localize messages and capture events
 
@@ -176,10 +234,10 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 
 | Module | Implementation |
 |---|---|
-| Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, localization and event logging |
-| Scripting | Numeric programs with inputs, functions, mutable variables and lazy conditionals |
+| Core | Checked alignment, bounded fixed-step timekeeping, compressed asset blocks, UTF-8, JSON translations and JSON Lines logging |
+| Scripting | Numeric functions, constants, scoped blocks, loops, logical operators and early returns |
 | Physics | Rotating 2D boxes and disks, friction, angular impulses, contact points, plus 3D sphere simulation |
-| Audio | Mono voice playback into stereo buffers, pan, gain, looping and PCM WAV export |
+| Audio | PCM WAV decoding, mixing, pan, gain, looping, WAV export and optional Windows playback |
 | Networking | Bounded position snapshots and latest-tick UDP reception |
 | Diagnostics | Rolling frame statistics and terminal plots |
 | Memory | Aligned native buffers, fixed-capacity bump arena, generation-checked slab pool, opt-in guarded allocations and live/peak/reserved-byte accounting |
@@ -187,7 +245,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Interop | Dynamic native library loading, symbol resolution and scoped native calls |
 | Mathematics | SRT transforms, quaternion rotation and axis-aligned bounding boxes/ray tests |
 | Concurrency | Validated dependency DAG, dependency-driven ready queue, bounded workers, failure/cancellation propagation; wave baseline |
-| ECS | Generational entities, sparse sets, fixed SoA chunks and generalized archetype migration |
+| ECS | Generational entities, sparse sets, fixed SoA chunks, archetype migration, filtered visits and deferred component changes |
 | Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ, PNG and GLB mesh import, mesh compaction, CPU overlay |
 | Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 

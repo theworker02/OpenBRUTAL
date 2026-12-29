@@ -17,6 +17,164 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("WAVE reads stereo PCM16 and downmixes for the mixer", Sync(()=>{
+        using var stream=new MemoryStream();
+        StereoMixer.WriteWave(stream,[-1, .5f, .25f, .75f],44100);
+        var clip=PcmClip.ReadWave(stream.ToArray());
+        Eq(44100,clip.SampleRate); Eq(2,clip.FrameCount);
+        True(clip.Stereo.SequenceEqual(new float[]{-1,.5f,.25f,.75f}));
+        True(clip.ToMono().SequenceEqual(new float[]{-.25f,.5f}));
+        var mixer=new StereoMixer();
+        mixer.Play(clip.ToMono());
+        float[] output=new float[4]; mixer.Mix(output);
+        True(output.SequenceEqual(new float[]{-.25f,-.25f,.5f,.5f}));
+    })),
+    ("WAVE handles padded unknown chunks and unsigned mono PCM8", Sync(()=>{
+        byte[] wave = [
+            .. "RIFF"u8, 50,0,0,0, .. "WAVEJUNK"u8, 1,0,0,0, 45,0,
+            .. "fmt "u8,16,0,0,0,1,0,1,0,64,31,0,0,64,31,0,0,1,0,8,0,
+            .. "data"u8,3,0,0,0,0,128,255,0];
+        var clip=PcmClip.ReadWave(wave);
+        Eq(8000,clip.SampleRate);
+        True(clip.Stereo.SequenceEqual(new float[]{-1,-1,0,0,127f/128,127f/128}));
+        wave[4]=49;
+        Throws<InvalidDataException>(()=>PcmClip.ReadWave(wave[..^1]));
+    })),
+    ("WAVE rejects invalid lengths, rates, formats and partial frames", Sync(()=>{
+        using var stream=new MemoryStream();
+        StereoMixer.WriteWave(stream,[0,0],48000);
+        foreach(int offset in new[]{0,4,16,20,22,24,28,32,34,40})
+        {
+            byte[] bytes=stream.ToArray();
+            bytes[offset]^=1;
+            Throws<InvalidDataException>(()=>PcmClip.ReadWave(bytes));
+        }
+        byte[] partial=stream.ToArray();
+        partial[40]=3;
+        Throws<InvalidDataException>(()=>PcmClip.ReadWave(partial));
+    })),
+    ("Windows PCM support query is silent and optional", Sync(()=>{
+        Throws<ArgumentOutOfRangeException>(()=>WindowsAudio.Supports(0));
+        Throws<ArgumentException>(()=>WindowsAudio.TryPlay([],48000));
+        bool supported=WindowsAudio.Supports(48000);
+        if(!OperatingSystem.IsWindows()) True(!supported);
+        Console.WriteLine($"  Windows PCM16 stereo query at 48000 Hz: {supported}");
+    })),
+    ("script sample checks names, branch scope and early return", Sync(()=>{
+        var rule = BrutalScript.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"regeneration.obr")));
+        True(rule.InputNames.SequenceEqual(new[] { "health", "pulses", "poisoned" }));
+        Eq(60d, rule.Run(42,3,1));
+        Eq(100d, rule.Run(85,3,0));
+        Eq(0d, rule.Run(-10,5,1));
+        Eq(80d, rule.Run(80,0,1));
+        Parallel.For(0, 64, i => Eq(i % 2 == 0 ? 60d : 72d, rule.Run(42, 3, 1 - i % 2)));
+    })),
+    ("script logical short circuit, precedence and normalization", Sync(()=>{
+        foreach (var expression in new[]{"false && 1/0", "!true", "!(3 != 4)", "true && false || false"})
+            Eq(0d, BrutalScript.Parse($"return {expression};").Run());
+        foreach (var expression in new[]{"true || sqrt(-1)", "!!-2", "true || false && false", "2 && 8"})
+            Eq(1d, BrutalScript.Parse($"return {expression};").Run());
+        Eq(-1d, BrutalScript.Parse("return -!0;").Run());
+        Eq(5d, BrutalScript.Parse("if (false) { return 1/0; } else { return 5; } return 0;").Run());
+        Throws<ArithmeticException>(()=>BrutalScript.Parse("return 1 && 1/0;").Run());
+    })),
+    ("repeat uses initial count, while retests and blocks reinitialize locals", Sync(()=>{
+        Eq(6d, BrutalScript.Parse("let n=3; let s=0; repeat(n){let tmp=n; s+=tmp; n-=1;} return s;").Run());
+        Eq(120d, BrutalScript.Parse("input n; let s=1; while(n>1){s*=n; n-=1;} return s;").Run(5));
+        Eq(2d, BrutalScript.Parse("let a=14; a%=4; if(a){const b=10; a*=b;} let b=10; return a/b;").Run());
+        Eq(7d, BrutalScript.Parse("repeat(5){while(true){if(1){return 7;}}}return 9;").Run());
+        Throws<ArithmeticException>(()=>BrutalScript.Parse("let n=1;n/=0;return n;").Run());
+    })),
+    ("shared loop budget rejects runaway programs and resets after failure", Sync(()=>{
+        var rule=BrutalScript.Parse("input n; let s=0; repeat(n){repeat(9){s+=1;}}return s;");
+        Throws<InvalidOperationException>(()=>rule.Run(1001));
+        Eq(9000d,rule.Run(1000));
+        Throws<ArgumentOutOfRangeException>(()=>rule.Run(-1));
+        Throws<ArgumentOutOfRangeException>(()=>rule.Run(.5));
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse("while(true){} return 1;").Run());
+        Throws<FormatException>(()=>BrutalScript.Parse(string.Concat(Enumerable.Repeat("if(true){",33))+"return 1;"));
+    })),
+    ("script rejects out-of-scope names, invalid assignments and malformed blocks", Sync(()=>{
+        foreach (string invalid in new[]{"if(1){let n=2;}return n;", "const n=2;n+=3;return n;",
+            "let a=1;if(0){let a=3;}return a;", "if(0){fn f(x)=x;}return 1;", "repeat(0){input x;}return 0;",
+            "return 1 & 2;", "return 3 | 0;", "if(1){return 2;", "let true=1;return true;", "if(1){}else return 3;"})
+            Throws<FormatException>(()=>BrutalScript.Parse(invalid));
+    })),
+    ("ECS filters check required and excluded tags before visiting chunks", Sync(()=>{
+        var world = new ArchetypeWorld(2);
+        var filter = ComponentFilter.All.With<byte>().Without<long>();
+        for (int i=0;i<8;i++)
+        {
+            var e=world.Create();
+            world.Set(e,i); world.Set(e,1f);
+            if (i<7) world.Set(e,(byte)1);
+            if (i==1) world.Set(e,2L);
+        }
+        int count=0;
+        world.Visit<int,float>(filter,(ids,x,y)=>{count+=ids.Length; x.Fill(42);});
+        Eq(6,count);
+        world.Visit<int>(filter,(_,x)=>{ foreach(var value in x) Eq(42,value); });
+        world.Visit<int>(filter.With<short>(),(_,_)=>throw new Exception("Unknown tag matched."));
+        Throws<ArgumentException>(()=>filter.With<long>());
+    })),
+    ("ECS playback preserves command order across migrations", Sync(()=>{
+        var world=new ArchetypeWorld(1);
+        var commands=world.CreateCommandBuffer();
+        var a=world.Create();var b=world.Create();
+        world.Set(a,1);world.Set(b,2);
+        world.Visit<int>((ids,values)=>{
+            foreach(var id in ids)
+            {
+                commands.Set(id,3f);commands.Remove<int>(id);commands.Set(id,9f);
+            }
+            Throws<InvalidOperationException>(commands.Playback);
+        });
+        Eq(6,commands.Count);
+        commands.Destroy(b);
+        Throws<InvalidOperationException>(()=>commands.Set(b,0));
+        commands.Playback();
+        Eq(0,commands.Count);
+        True(world.TryGet<float>(a,out var f));Eq(9f,f);
+        True(!world.TryGet<int>(a,out _));True(!world.IsAlive(b));
+    })),
+    ("ECS rejects stale batches before any changes", Sync(()=>{
+        var world=new ArchetypeWorld();
+        var commands=world.CreateCommandBuffer();
+        var a=world.Create();var b=world.Create();
+        commands.Set(a,5);commands.Set(b,6);
+        world.Destroy(b);var reused=world.Create();
+        Throws<InvalidOperationException>(commands.Playback);
+        True(!world.TryGet<int>(a,out _));True(!world.TryGet<int>(reused,out _));
+        Eq(2,commands.Count);
+        commands.Clear();
+        Throws<InvalidOperationException>(()=>commands.Destroy(new ArchetypeWorld().Create()));
+    })),
+    ("JSON catalog validates resources and falls back through culture parents", Sync(()=>{
+        static MemoryStream Json(string s)=>new(System.Text.Encoding.UTF8.GetBytes(s));
+        using var stream=Json("""{"":{"fallback":"ok"},"fr":{"points":"Score {0}"}}""");
+        var catalog=MessageCatalog.ReadJson(stream);
+        var culture=System.Globalization.CultureInfo.GetCultureInfo("fr-CA");
+        True(stream.CanRead);
+        Eq("Score 3",catalog.Format(culture,"points",3));
+        Eq("ok",catalog.Format(culture,"fallback"));
+        Throws<System.Text.Json.JsonException>(()=>MessageCatalog.ReadJson(Json("""{"fr":{},"FR":{}}""")));
+        Throws<System.Text.Json.JsonException>(()=>MessageCatalog.ReadJson(Json("""{"fr":{"x":3}}""")));
+        Throws<ArgumentException>(()=>MessageCatalog.ReadJson(Json("""{"fr":{"x":"a","x":"b"}}""")));
+    })),
+    ("JSON lines logs filter, escape and serialize concurrent events", Sync(()=>{
+        using var stream=new MemoryStream();
+        var log=EventLog.JsonLines(stream,LogLevel.Warning);
+        log.Write(LogLevel.Information,"test","hidden");
+        Parallel.For(0,50,i=>log.Write(LogLevel.Warning,"test","first\nsecond",new IOException("private detail")));
+        var lines=System.Text.Encoding.UTF8.GetString(stream.ToArray()).Split('\n',StringSplitOptions.RemoveEmptyEntries);
+        Eq(50,lines.Length);
+        foreach(var line in lines)
+        {
+            using var doc=System.Text.Json.JsonDocument.Parse(line);
+            Eq("first\nsecond",doc.RootElement.GetProperty("message").GetString());
+            True(!line.Contains("private detail"));
+        }
+    })),
     ("rigid disk elasticity and unequal mass momentum", Sync(()=>{
         var w = new RigidWorld2D();
         w.AddCircle(new(new(-1,0), new(2,0)), .5f, mass: 1, restitution: 1);

@@ -6,7 +6,57 @@ using OpenBrutal.ECS;
 using OpenBrutal.Graphics;
 using OpenBrutal.Vulkan;
 using OpenBrutal.Scripting;
+using OpenBrutal.Audio;
 using System.Globalization;
+
+if (args is ["--wave-info" or "--play-wave", ..])
+{
+    if (args.Length != 2)
+    {
+        Console.Error.WriteLine("Usage: --wave-info file.wav or --play-wave file.wav");
+        return 2;
+    }
+    try
+    {
+        using var file = File.OpenRead(args[1]);
+        if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException("WAVE limit is 32 MiB.");
+        byte[] bytes = new byte[(int)file.Length];
+        file.ReadExactly(bytes);
+        var clip = PcmClip.ReadWave(bytes);
+        Console.WriteLine($"{clip.FrameCount} frames at {clip.SampleRate} Hz");
+        if (args[0] == "--wave-info")
+        {
+            Console.WriteLine($"Windows PCM16 stereo support: {WindowsAudio.Supports(clip.SampleRate)}");
+            return 0;
+        }
+        if (WindowsAudio.TryPlay(clip.Stereo, clip.SampleRate)) return 0;
+        Console.Error.WriteLine("Windows playback unavailable or busy.");
+        return 1;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+        or ArgumentException or NotSupportedException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
+if (args is ["--recover", ..])
+{
+    if (args.Length != 4)
+    {
+        Console.Error.WriteLine("Usage: --recover rule.obr culture new-log.jsonl");
+        return 2;
+    }
+    try { RecoveryDemo.Run(args[1], args[2], args[3]); return 0; }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+        or InvalidOperationException or ArithmeticException or NotSupportedException or FormatException
+        or System.Text.Json.JsonException or KeyNotFoundException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
 
 if (args is ["--rigid", ..])
 {
@@ -41,16 +91,21 @@ if (args is ["--impact", ..])
     }
 }
 
-if (args is ["--script", ..])
+if (args is ["--script" or "--check", ..])
 {
-    if (args.Length < 2)
+    if (args.Length < 2 || (args[0] == "--check" && args.Length != 2))
     {
-        Console.Error.WriteLine("Usage: --script file.obr [number ...]");
+        Console.Error.WriteLine("Usage: --script file.obr [number ...] or --check file.obr");
         return 2;
     }
     try
     {
         var script = BrutalScript.Parse(File.ReadAllText(args[1]));
+        if (args[0] == "--check")
+        {
+            Console.WriteLine($"Valid script. Inputs ({script.InputNames.Count}): {string.Join(", ", script.InputNames)}");
+            return 0;
+        }
         var inputs = args.Skip(2).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture));
         Console.WriteLine(script.Run(inputs.ToArray()).ToString("R", CultureInfo.InvariantCulture));
         return 0;

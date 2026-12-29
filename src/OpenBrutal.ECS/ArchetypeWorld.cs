@@ -3,7 +3,7 @@ namespace OpenBrutal.ECS;
 /// <summary>Single-threaded generalized archetype ECS. A component-set signature determines an archetype;
 /// fixed-capacity chunks store typed arrays in SoA form. Adding/removing components migrates the row,
 /// keeping entity generations stable. Iteration forbids structural changes.</summary>
-public sealed class ArchetypeWorld
+public sealed partial class ArchetypeWorld
 {
     public readonly record struct Entity(long Owner,int Slot,ulong Generation);
     public delegate void Visitor<T>(ReadOnlySpan<Entity> entities,Span<T> values) where T:unmanaged;
@@ -123,26 +123,28 @@ public sealed class ArchetypeWorld
         if(slot.Generation<ulong.MaxValue){slot.Generation++;free.Push(entity.Slot);}
         slots[entity.Slot]=slot;Count--;
     }
-    public void Visit<T>(Visitor<T> visitor) where T:unmanaged
+    public void Visit<T>(Visitor<T> visitor) where T:unmanaged => Visit(null, visitor);
+    public void Visit<T>(ComponentFilter? filter, Visitor<T> visitor) where T:unmanaged
     {
         ArgumentNullException.ThrowIfNull(visitor);EnsureMutable();
         if(!components.TryGetValue(typeof(T),out var c))return;
         visiting=true;try
         {
-            foreach(var a in archetypes.Values)if(a.Columns.TryGetValue(c.Id,out int column))
+            foreach(var a in archetypes.Values)if(Matches(a,filter)&&a.Columns.TryGetValue(c.Id,out int column))
             {
                 int remaining=a.Count;foreach(var chunk in a.Chunks)
                 {int count=Math.Min(remaining,capacity);visitor(chunk.Entities.AsSpan(0,count),((Column<T>)chunk.Columns[column]).Values.AsSpan(0,count));remaining-=count;}
             }
         }finally{visiting=false;}
     }
-    public void Visit<T,U>(Visitor<T,U> visitor) where T:unmanaged where U:unmanaged
+    public void Visit<T,U>(Visitor<T,U> visitor) where T:unmanaged where U:unmanaged => Visit(null, visitor);
+    public void Visit<T,U>(ComponentFilter? filter, Visitor<T,U> visitor) where T:unmanaged where U:unmanaged
     {
         ArgumentNullException.ThrowIfNull(visitor);EnsureMutable();if(typeof(T)==typeof(U))throw new ArgumentException("Query types must be distinct.");
         if(!components.TryGetValue(typeof(T),out var c)||!components.TryGetValue(typeof(U),out var d))return;
         visiting=true;try
         {
-            foreach(var a in archetypes.Values)if(a.Columns.TryGetValue(c.Id,out int first)&&a.Columns.TryGetValue(d.Id,out int second))
+            foreach(var a in archetypes.Values)if(Matches(a,filter)&&a.Columns.TryGetValue(c.Id,out int first)&&a.Columns.TryGetValue(d.Id,out int second))
             {
                 int remaining=a.Count;foreach(var chunk in a.Chunks)
                 {int count=Math.Min(remaining,capacity);visitor(chunk.Entities.AsSpan(0,count),((Column<T>)chunk.Columns[first]).Values.AsSpan(0,count),((Column<U>)chunk.Columns[second]).Values.AsSpan(0,count));remaining-=count;}

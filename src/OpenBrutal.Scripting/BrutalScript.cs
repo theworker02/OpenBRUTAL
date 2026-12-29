@@ -5,6 +5,7 @@ namespace OpenBrutal.Scripting;
 /// <summary>A parsed numeric program. Runs use isolated variables and may execute concurrently.</summary>
 public sealed class BrutalScript
 {
+    private delegate double? Statement(Frame frame);
     private delegate double Expression(Frame frame);
     private sealed record Function(int Arity, Expression Body);
     private readonly ref struct Frame(Span<double> globals, ReadOnlySpan<double> locals, Span<int> calls, int depth)
@@ -14,12 +15,14 @@ public sealed class BrutalScript
         public readonly Span<int> Calls = calls;
         public readonly int Depth = depth;
     }
-    private readonly List<(int Slot, Expression Value)> _statements = [];
+    private readonly List<Statement> _statements = [];
+    private readonly List<string> _names = [];
+    public IReadOnlyList<string> InputNames { get; }
     private readonly List<int> _inputs = [];
     private int _slotCount;
     private Expression _result = null!;
 
-    private BrutalScript() { }
+    private BrutalScript() => InputNames = _names.AsReadOnly();
 
     public static BrutalScript Parse(string source)
     {
@@ -40,9 +43,11 @@ public sealed class BrutalScript
             if (!double.IsFinite(inputs[i])) throw new ArgumentException("Expected finite input.", nameof(inputs));
             globals[_inputs[i]] = inputs[i];
         }
-        Span<int> calls = stackalloc int[] { 10000 };
+        // Function calls and loop iterations have independent per-run budgets.
+        Span<int> calls = stackalloc int[] { 10000, 10000 };
         var frame = new Frame(globals, [], calls, 0);
-        foreach (var (slot, value) in _statements) globals[slot] = value(frame);
+        foreach (var statement in _statements)
+            if (statement(frame) is double result) return result;
         return _result(frame);
     }
 
@@ -51,6 +56,9 @@ public sealed class BrutalScript
         private readonly Dictionary<string, int> _globals = [];
         private readonly Dictionary<string, Function> _functions = new();
         private readonly Dictionary<string, int> _parameters = [];
+        private readonly HashSet<string> _constants = [];
+        private int _nextSlot;
+        private int _blockDepth;
         private int _pos;
         private int _depth;
 
@@ -102,7 +110,8 @@ public sealed class BrutalScript
         private string NewName()
         {
             string name = Name();
-            if (name is "let" or "fn" or "input" or "return" || Arity(name) >= 0 ||
+            if (name is "let" or "fn" or "input" or "return" or "if" or "else" or "repeat" or "while" or "const"
+                or "true" or "false" || Arity(name) >= 0 ||
                 _functions.ContainsKey(name) || _globals.ContainsKey(name))
                 throw Error($"Reserved or duplicate name '{name}'.");
             return name;
@@ -117,7 +126,7 @@ public sealed class BrutalScript
                 if (keyword == "return")
                 {
                     program._result = Conditional();
-                    program._slotCount = _globals.Count;
+                    program._slotCount = _nextSlot;
                     Require(';');
                     Peek();
                     if (_pos != source.Length) throw Error("Unexpected text after return.");
@@ -126,8 +135,9 @@ public sealed class BrutalScript
                 if (keyword == "input")
                 {
                     string name = NewName();
-                    program._inputs.Add(_globals.Count);
-                    _globals.Add(name, _globals.Count);
+                    program._inputs.Add(_nextSlot);
+                    program._names.Add(name);
+                    _globals.Add(name, _nextSlot++);
                 }
                 else if (keyword == "fn")
                 {
@@ -148,21 +158,115 @@ public sealed class BrutalScript
                 }
                 else
                 {
-                    string name = keyword == "let" ? NewName() : keyword;
-                    if (keyword != "let" && !_globals.ContainsKey(name)) throw Error($"Unknown variable '{name}'.");
-                    Require('=');
-                    var value = Conditional();
-                    if (keyword == "let") _globals.Add(name, _globals.Count);
-                    program._statements.Add((_globals[name], value));
+                    program._statements.Add(ParseStatement(keyword, null));
+                    continue;
                 }
                 Require(';');
             }
         }
 
+        private Statement Block()
+        {
+            if (++_blockDepth > 32) throw Error("Block nesting limit exceeded.");
+            Require('{');
+            var statements = new List<Statement>();
+            var declared = new List<string>();
+            while (!Take('}'))
+            {
+                if (Peek() == '\0') throw Error("Expected '}'.");
+                statements.Add(ParseStatement(Name(), declared));
+            }
+            foreach (string name in declared)
+            {
+                _globals.Remove(name);
+                _constants.Remove(name);
+            }
+            _blockDepth--;
+            return frame =>
+            {
+                foreach (var statement in statements)
+                    if (statement(frame) is double result) return result;
+                return null;
+            };
+        }
+
+        private Statement ParseStatement(string keyword, List<string>? declared)
+        {
+            if (keyword == "return")
+            {
+                var result = Conditional();
+                Require(';');
+                return frame => result(frame);
+            }
+            if (keyword is "input" or "fn") throw Error("Inputs and functions must be declared at top level.");
+            if (keyword is "if" or "repeat" or "while")
+            {
+                Require('(');
+                var test = Conditional();
+                Require(')');
+                var body = Block();
+                if (keyword == "if")
+                {
+                    Statement? other = null;
+                    int start = _pos;
+                    if (Peek() == 'e' && Name() == "else") other = Block();
+                    else _pos = start;
+                    return frame => test(frame) != 0 ? body(frame) : other?.Invoke(frame);
+                }
+                bool repeat = keyword == "repeat";
+                return frame =>
+                {
+                    double count = repeat ? test(frame) : 0;
+                    if (count < 0 || count != Math.Truncate(count))
+                        throw new ArgumentOutOfRangeException("count", "Repeat count must be a nonnegative integer.");
+                    for (int i = 0; repeat ? i < count : test(frame) != 0; i++)
+                    {
+                        if (--frame.Calls[1] < 0) throw new InvalidOperationException("Loop iteration limit exceeded.");
+                        if (body(frame) is double value) return value;
+                    }
+                    return null;
+                };
+            }
+
+            bool declaration = keyword is "let" or "const";
+            string name = declaration ? NewName() : keyword;
+            if (!declaration && !_globals.ContainsKey(name)) throw Error($"Unknown variable '{name}'.");
+            if (_constants.Contains(name)) throw Error($"Cannot assign constant '{name}'.");
+            char op = '=';
+            if (!declaration && Peek() is '+' or '-' or '*' or '/' or '%')
+            {
+                op = source[_pos++];
+                if (_pos >= source.Length || source[_pos] != '=') throw Error("Expected compound assignment.");
+            }
+            Require('=');
+            var value = Conditional();
+            Require(';');
+            if (declaration)
+            {
+                _globals.Add(name, _nextSlot++);
+                declared?.Add(name);
+                if (keyword == "const") _constants.Add(name);
+            }
+            int slot = _globals[name];
+            return frame =>
+            {
+                double right = value(frame);
+                ref double left = ref frame.Globals[slot];
+                left = op == '=' ? right : Arithmetic(left, op, right);
+                return null;
+            };
+        }
+
+        private static double Arithmetic(double a, char op, double b) => Finite(op switch
+        {
+            '+' => a + b, '-' => a - b, '*' => a * b, '/' => a / b, '%' => a % b,
+            _ => throw new InvalidOperationException()
+        });
+
         private Expression Conditional()
         {
             if (++_depth > 48) throw Error("Expression nesting limit exceeded.");
-            var condition = Comparison();
+            var condition = Logical(Conjunction, '|');
             Expression result = condition;
             if (Take('?'))
             {
@@ -176,6 +280,27 @@ public sealed class BrutalScript
             {
                 if (frame.Depth >= 96) throw new InvalidOperationException("Evaluation depth exceeded.");
                 return result(new Frame(frame.Globals, frame.Locals, frame.Calls, frame.Depth + 1));
+            };
+        }
+
+        private Expression Conjunction() => Logical(Comparison, '&');
+
+        private Expression Logical(Func<Expression> operand, char token)
+        {
+            var first = operand();
+            if (Peek() != token) return first;
+            var terms = new List<Expression> { first };
+            while (Take(token))
+            {
+                if (_pos >= source.Length || source[_pos++] != token) throw Error($"Expected '{token}{token}'.");
+                terms.Add(operand());
+            }
+            bool stop = token == '|';
+            return frame =>
+            {
+                foreach (var term in terms)
+                    if ((term(frame) != 0) == stop) return stop ? 1 : 0;
+                return stop ? 0 : 1;
             };
         }
 
@@ -217,11 +342,7 @@ public sealed class BrutalScript
                 foreach (var (op, right) in rest)
                 {
                     double b = right(frame);
-                    value = Finite(op switch
-                    {
-                        '+' => value + b, '-' => value - b, '*' => value * b,
-                        '/' => value / b, _ => value % b
-                    });
+                    value = Arithmetic(value, op, b);
                 }
                 return value;
             };
@@ -229,10 +350,17 @@ public sealed class BrutalScript
 
         private Expression Atom()
         {
-            bool negative = false;
-            while (Peek() is '+' or '-') if (source[_pos++] == '-') negative = !negative;
+            if (Peek() is not ('+' or '-' or '!')) return Primary();
+            var operators = new List<char>();
+            while (Peek() is '+' or '-' or '!') operators.Add(source[_pos++]);
             var value = Primary();
-            return negative ? frame => -value(frame) : value;
+            return frame =>
+            {
+                double result = value(frame);
+                for (int i = operators.Count - 1; i >= 0; i--)
+                    result = operators[i] switch { '-' => -result, '!' => result == 0 ? 1 : 0, _ => result };
+                return result;
+            };
         }
 
         private Expression Primary()
@@ -255,6 +383,8 @@ public sealed class BrutalScript
             string name = Name();
             if (!Take('('))
             {
+                if (name == "true") return _ => 1;
+                if (name == "false") return _ => 0;
                 if (_parameters.TryGetValue(name, out int local)) return frame => frame.Locals[local];
                 if (_globals.TryGetValue(name, out int global)) return frame => frame.Globals[global];
                 throw Error($"Unknown variable '{name}'.");

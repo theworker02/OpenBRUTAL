@@ -88,3 +88,9 @@ Release build, Windows x64, .NET SDK 10.0.400 and Radeon RX 7800 XT. The runner 
 ## Rigid bodies and replay
 
 The Windows x64 Release run with OPENBRUTAL_REQUIRE_VULKAN=1 reported 109/109. The eight rigid-body checks include momentum, off-center torque, collision order, friction, a two-box stack over 600 steps, rotated separation, containment, sweep pruning and input validation. The Playground exported 481 frames with the first disk-to-box contact at tick 65. Desktop WSI and the native Windows ABI layout fixture were unavailable.
+
+## Control flow, ECS changes and PCM input
+
+Windows x64 Release, .NET SDK 10.0.400. The test runner reported 123/123 with OPENBRUTAL_REQUIRE_VULKAN=1. The new checks cover short-circuit evaluation, scoped names, early returns, shared iteration budgets, concurrent script reuse, filtered entity visits, stale command batches, JSON resource parsing, concurrent logging and PCM layouts. Desktop WSI and native Windows ABI checks remained unavailable.
+
+The recovery demo loaded the same rule for en-US and fr-CA. Health changed from 42 to 60 and 85 to 100. Both logs contained three records. The impact WAV decoded to 48,000 stereo frames at 48 kHz. A silent Windows format query indicated support. Audible playback was not exercised.

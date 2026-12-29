@@ -50,7 +50,7 @@ The Vulkan module uses the pinned Khronos registry to generate 78 core and WSI s
 
 ## Data layout
 
-Native collections use contiguous backing storage. The sparse ECS remains the baseline. The experimental fixed two-component ChunkWorld uses dense structure-of-arrays chunks, generation-checked entity IDs, swap-removal, and scoped span visitors. ArchetypeWorld adds generalized component-set archetypes with typed SoA chunks, migration preserving other components, generational handles and scoped single/two-component visitors. Parallel queries, structural command buffers and deterministic iteration remain future work. Mathematics relies on System.Numerics rather than claiming bespoke SIMD kernels.
+Native collections use contiguous backing storage. The sparse ECS remains the baseline. The experimental fixed two-component ChunkWorld uses dense structure-of-arrays chunks, generation-checked entity IDs, swap-removal, and scoped span visitors. ArchetypeWorld adds generalized component-set archetypes with typed SoA chunks, migration preserving other components, generational handles and scoped single/two-component visitors. Immutable filters select archetypes before visiting chunks. World-owned command buffers queue changes during visits and validate entity generations before playback. Parallel queries and deterministic iteration remain future work. Mathematics relies on System.Numerics rather than claiming bespoke SIMD kernels.
 
 ## Cross-platform policy
 

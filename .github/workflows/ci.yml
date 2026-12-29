@@ -59,6 +59,15 @@ jobs:
           result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --impact samples/scripts/impact.obr impact.wav)
           grep -F 'Tick 60 | impacts 1 | health 84 | UDP verified' <<< "$result"
           test "$(wc -c < impact.wav)" -eq 192044
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --wave-info impact.wav | grep -F '48000 frames at 48000 Hz'
+      - name: Verify language control flow and ECS recovery
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/regeneration.obr | grep -F 'health, pulses, poisoned'
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --recover samples/scripts/regeneration.obr en-US recovery.jsonl
+          grep -F 'Unit 0 recovered from 42 to 60 health.' recovery.jsonl
+          grep -F '2 units treated, 1 fully recovered.' recovery.jsonl
+          test "$(wc -l < recovery.jsonl)" -eq 3
       - name: Verify rigid-body collision replay
         shell: bash
         run: |

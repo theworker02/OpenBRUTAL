@@ -1,0 +1,10 @@
+{
+  "": {
+    "health": "Unit {0} recovered from {1} to {2} health.",
+    "summary": "{0} units treated, {1} fully recovered."
+  },
+  "fr": {
+    "health": "Unité {0} : santé passée de {1} à {2}.",
+    "summary": "{0} unités soignées, {1} entièrement rétablie."
+  }
+}

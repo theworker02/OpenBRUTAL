@@ -58,9 +58,27 @@ Console.WriteLine(hp); // 84
 
 The solver updates velocity before position and visits each pair once in insertion order. It separates overlaps by inverse mass and uses the smaller restitution. The contact list is replaced each step. Read contacts immediately. A separating overlap can generate a zero impulse. Coincident centers use the X axis. The work grows quadratically with body count. Use small steps and modest populations. Fast objects can tunnel. There is no angular motion, friction, continuous collision detection or joint solver. Recreate the world after numerical overflow as a failed step can leave earlier bodies updated.
 
+## Scripted component updates
+
+The [recovery sample](../samples/OpenBrutal.Playground/RecoveryDemo.cs) reads the order of `BrutalScript.InputNames` before it supplies component values. Each `Run` starts with independent slots and loop and function budgets. The script sees numbers only. The host decides which changes to apply.
+
+Use `ComponentFilter.All.With<Active>().Without<Paused>()` with either `Visit<T>` or `Visit<T,U>`. Filters are immutable. Each world matches the requested types against its own archetypes. An unknown required component matches nothing. An unknown excluded component has no effect.
+
+Record `Set`, `Remove` and `Destroy` through `world.CreateCommandBuffer()` while iterating. After the visitor returns, call `Playback()`. The buffer is single-threaded and tied to the creating world. It captures values by copy and allocates an action per command. Destruction prevents further commands for that entity. Playback validates all generations before applying any change. A failed preflight leaves the queue intact for inspection or `Clear()`. Once application begins, the queue is cleared even on failure. A later allocation error can leave earlier changes applied.
+
+## Resource files and logs
+
+`MessageCatalog.ReadJson` loads a trusted UTF-8 resource stream with one object per culture. Each key maps to a .NET composite format string. See [recovery.json](../samples/OpenBrutal.Playground/recovery.json) for the invariant and French entries. A missing key falls back through parent cultures to the empty culture name. Duplicate culture or message keys and malformed templates are errors.
+
+`EventLog.JsonLines` writes UTF-8 records with timestamp, level, category, message and optional exception type. Each logger synchronizes writes and flushes every event. Exception text and stack traces are omitted. Keep sensitive data out of the message field. The caller owns both streams. A flush does not guarantee persistence after a power failure.
+
 ## Mixing and export
 
-`StereoMixer.Play` copies finite mono samples in [-1, 1] and returns a handle for `Stop`. It accepts gain from zero to one and pan from -1 (left) to 1 (right). Each `Mix` call replaces an even-length span with interleaved stereo samples. Voices carry their cursor across calls. The mixer sums before clipping. Use the same sample rate for every voice. `WriteWave` writes 16-bit stereo PCM at the supplied sample rate and leaves the stream open. The host supplies resampling and device playback.
+`StereoMixer.Play` copies finite mono samples in [-1, 1] and returns a handle for `Stop`. It accepts gain from zero to one and pan from -1 (left) to 1 (right). Each `Mix` call replaces an even-length span with interleaved stereo samples. Voices carry their cursor across calls. The mixer sums before clipping. Use the same sample rate for every voice. `WriteWave` writes 16-bit stereo PCM at the supplied sample rate and leaves the stream open. The host supplies resampling.
+
+`PcmClip.ReadWave` reads [RIFF/WAVE](https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-) PCM with 8-bit unsigned or 16-bit signed samples, one or two channels and sample rates from 1 to 384,000 Hz. The decoder accepts files up to 32 MiB and 8 million frames, skips padded ancillary chunks and rejects incomplete frames. Mono samples are duplicated into left and right channels. `ToMono()` averages each stereo pair for `StereoMixer.Play`.
+
+`WindowsAudio.Supports` uses a [format query](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-waveoutopen) without opening the output device. `TryPlay` re-encodes stereo floats to PCM16, keeps the buffer alive throughout the synchronous Windows multimedia call and returns false when the platform or device is unavailable. Use it for short sounds off the simulation thread. It does not change system volume. There is no streaming device backend.
 
 ## Snapshots
 

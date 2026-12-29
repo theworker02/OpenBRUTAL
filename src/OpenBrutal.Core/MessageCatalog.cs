@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 namespace OpenBrutal.Core;
 
@@ -9,6 +10,28 @@ public readonly record struct Translation(string Culture, string Key, string Tem
 public sealed class MessageCatalog
 {
     private readonly Dictionary<(string, string), CompositeFormat> _templates = new();
+
+    /// <summary>Read a UTF-8 object mapping culture names to message objects. The caller owns the stream.</summary>
+    public static MessageCatalog ReadJson(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        using var document = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 3 });
+        if (document.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("Expected a catalog object.");
+        var entries = new List<Translation>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var culture in document.RootElement.EnumerateObject())
+        {
+            if (!names.Add(culture.Name) || culture.Value.ValueKind != JsonValueKind.Object)
+                throw new JsonException($"Expected a unique culture object for '{culture.Name}'.");
+            foreach (var item in culture.Value.EnumerateObject())
+            {
+                if (item.Value.ValueKind != JsonValueKind.String)
+                    throw new JsonException($"Expected a string for '{item.Name}'.");
+                entries.Add(new(culture.Name, item.Name, item.Value.GetString()!));
+            }
+        }
+        return new MessageCatalog(entries);
+    }
 
     public MessageCatalog(IEnumerable<Translation> translations)
     {

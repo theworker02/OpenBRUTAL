@@ -46,6 +46,10 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Benchmark repeated script evaluation and document allocations per run.
 - [x] Integrate scripted ECS updates, sphere contacts, PCM export, frame timings and UDP loopback.
 - [x] Read selected GLB primitives, compact meshes and add CPU overlay controls.
+- [x] Add scoped blocks, early return, constants, short-circuit logic, bounded loops and script validation.
+- [x] Apply scripted rules using filtered ECS queries and deferred structural changes.
+- [x] Load JSON localization resources and write JSON Lines logs.
+- [x] Decode PCM WAV files and provide opt-in synchronous Windows output.
 - [ ] Expand the [coverage table](COMPATIBILITY.md) with per-module behavioral fixtures for remaining native integrations.
 
 - [x] Add 2D rotating boxes, disk contacts, angular impulses and an offline collision replay.
@@ -65,14 +69,14 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] GPU integration tests on physical hardware/Windows WSI. Add mipmaps, sRGB color handling, material system, point lights, shadows and PBR research.
 
 ## 0.3.0 — data-oriented engine services
-- [ ] Expand generalized ECS with query filters, structural change buffers, deterministic iteration option and parallel scheduling.
+- [ ] Expand generalized ECS with deterministic iteration and parallel scheduling.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
 - [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
 - [ ] Add continuous collision detection, distance joints and sleeping to the 2D solver.
 - [ ] Optional physics integration through a stable, documented ABI.
 
 ## 0.4+ — extensibility
-- [ ] Reliable replication, script component bindings, audio device output, remote diagnostics and plugin lifecycle.
+- [ ] Reliable replication, generalized script bindings, streaming audio devices, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.
