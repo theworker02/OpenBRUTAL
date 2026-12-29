@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="inspect.html" LogicalName="inspect.html" />
     <EmbeddedResource Include="rigid.html" LogicalName="rigid.html" />
     <None Update="recovery.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/OpenBrutal.Core/OpenBrutal.Core.csproj" />

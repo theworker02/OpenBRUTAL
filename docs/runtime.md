@@ -183,6 +183,27 @@ Array lengths are fixed by nonempty literal initializers. Array elements occupy 
 
 Functions bind only to earlier declarations, so there are no call cycles. Each block function owns a separate range of slots per run. The same function can appear in its own call arguments because the arguments finish before the outer call starts. Local declarations reinitialize on entry. Both function styles share the run's loop and call budgets.
 
+## Script debugging
+
+```csharp
+var source = File.ReadAllText("samples/scripts/docking.obr");
+var rule = BrutalScript.ParseDebug(source, 14, pause =>
+{
+    double gap = pause.Variables["gap"][0];
+    if (gap <= 1) Console.WriteLine($"Tick {pause.Tick}, gap {gap}");
+});
+var session = rule.CreateSession();
+for (int i = 0; i < 6; i++) session.Step([6]);
+```
+
+`ParseDebug` accepts one line per compiled program. The callback is synchronous. It can inspect the snapshot, wait for a host signal or throw to abort the step. Use a separate callback or synchronization for concurrent runs. The CLI records hits and continues automatically. The HTML viewer replays that recording offline.
+
+Locations use one-based lines and columns. A breakpoint fires before each reached statement starting on that line. A loop header fires on entry. Select a statement inside its body to capture each iteration. Expression functions use their declaration line, block functions use their body statements, and `state` initializers run only during initialization. Comments and input declarations alone are not breakpoint sites.
+
+Snapshots include visible globals, parameters, loop bindings and block locals. Scalars use one-element arrays. Values are detached copies, so a callback cannot edit script storage through the snapshot. Capture is limited to 65,536 compiled bindings per selected line and one million units per step, charging one unit per hit and per copied number. HTML reports accept up to 2,000 hits and 100,000 numbers. A report needs at least one hit.
+
+Use `BrutalScript.ParseDebug(source)` to collect fault locations only. `ScriptRuntimeException` preserves the underlying exception in `InnerException` and reports the tick and innermost statement first in `Frames`. Each caller contributes its enclosing statement, so columns point to statement starts. Ordinary `Parse` keeps the original exception types. Both modes can exchange session checkpoints when source and bindings match.
+
 ## Session checkpoints
 
 ```csharp

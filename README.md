@@ -254,6 +254,8 @@ return total;
 | `break;` and `continue;` | Leave the nearest loop or skip to its next iteration |
 | `1.25e-3` | Scientific notation with an optional signed exponent |
 | `while (condition) { … }` | Tests before each iteration |
+| `do { … } while (condition);` | Tests after each iteration, including after `continue` |
+| `if (a) { … } else if (b) { … }` | Tests alternatives in order until a condition succeeds |
 | `return value;` | Exits the program immediately, including from nested loops |
 | `true`, `false`, `!x` | Numeric booleans and logical negation |
 | `a && b`, `a \|\| b` | Short-circuit AND and OR. Only evaluate the right side when needed. |
@@ -285,6 +287,37 @@ Declare names before use. Inputs and functions belong at the top level. Block va
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+
+## Inspect a running rule
+
+The [docking sample](samples/scripts/docking.obr) moves a cargo lift toward a destination in up to four substeps per tick. Line 14 updates its position. Build Release, then run these commands from the repository root. Use an unused HTML filename.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --inspect samples/scripts/docking.obr 14 6 docking.html 6
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --debug samples/scripts/docking.obr 14 6 6
+```
+
+Open `docking.html` locally. Select **Next** or use the arrow keys to visit the 24 recorded hits. At hit 5 the gap has fallen to 4 and the movement limit drops from 0.5 to 0.25. The source panel highlights the statement about to execute. The variables panel shows values before that statement, with changes since the preceding hit.
+
+The arguments after the script are the one-based source line, step count, optional report path for `--inspect`, then the script inputs. In this example the final `6` is the destination. The report embeds source and variable values. Review it before sharing.
+
+`--debug` prints one result per step on stdout and one JSON snapshot per hit on stderr. Use line `0` for runtime error locations and a script call stack without variable capture. See the [debugging API and limits](docs/runtime.md#script-debugging).
+
+### Branches and post-test loops
+
+```text
+let remaining = 7;
+let moves = 0;
+do {
+    if (remaining > 4) { remaining -= 3; }
+    else if (remaining > 1) { remaining -= 2; }
+    else { remaining -= 1; }
+    moves += 1;
+} while (remaining > 0);
+return moves;
+```
+
+The result is `3`. A `do` block runs at least once. `continue` goes to the condition and `break` exits immediately. End the condition with a semicolon. An `else if` chain runs only the first matching branch.
 
 ## Save a simulation and replay it
 

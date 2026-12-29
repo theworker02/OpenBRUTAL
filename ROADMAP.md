@@ -102,7 +102,10 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 ## 0.4+ — extensibility
 - [x] Track 64-tick UDP receipt windows and verify a restored script over loopback.
 - [x] Save and restore script state, tick counters and repeatable simulation samples.
-- [ ] Network reconnection and retransmission policies, script debugging, streaming audio devices, remote diagnostics and plugin lifecycle.
+- [x] Add post-test loops and chained conditional branches.
+- [x] Capture script line breakpoints, scoped variables and runtime call stacks with an offline inspector.
+- [ ] Support multiple simultaneous breakpoints and interactive stepping across statements.
+- [ ] Network reconnection and retransmission policies, streaming audio devices, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.
 - [ ] Independent compatibility test suite for selected public BRUTAL behaviors.

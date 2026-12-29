@@ -53,6 +53,18 @@ jobs:
         run: |
           result=$(dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --script samples/scripts/health.obr 100 40 0.25)
           test "${result%$'\r'}" = 70
+      - name: Check debug stream separation and recorded breakpoints
+        shell: bash
+        run: |
+          cli=samples/OpenBrutal.Playground/bin/Release/net10.0/OpenBrutal.Playground.dll
+          rule=samples/scripts/docking.obr
+          dotnet "$cli" --steps "$rule" 6 6 > normal.txt
+          dotnet "$cli" --debug "$rule" 14 6 6 > debug.txt 2> hits.jsonl
+          cmp normal.txt debug.txt
+          test "$(wc -l < hits.jsonl)" -eq 24
+          grep -F '"limit":[0.25]' hits.jsonl
+          dotnet "$cli" --inspect "$rule" 14 6 docking.html 6
+          grep -q 'docking.obr' docking.html
       - name: Verify cross-process replay and snapshot receipts
         shell: bash
         run: |

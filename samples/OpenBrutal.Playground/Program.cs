@@ -233,11 +233,13 @@ if (args is ["--impact" or "--replay", ..])
     }
 }
 
-if (args is ["--script" or "--trace" or "--check" or "--steps" or "--save-steps" or "--resume-steps", ..])
+if (args is ["--script" or "--debug" or "--inspect" or "--trace" or "--check" or "--steps" or "--save-steps" or "--resume-steps", ..])
 {
-    int inputStart = args[0] switch { "--steps" => 3, "--save-steps" => 4, "--resume-steps" => 5, _ => 2 };
+    int inputStart = args[0] switch { "--inspect" => 5, "--debug" => 4, "--steps" => 3, "--save-steps" => 4, "--resume-steps" => 5, _ => 2 };
     if (args.Length < inputStart)
     {
+        Console.Error.WriteLine("Usage: --inspect file.obr line count new.html [inputs]");
+        Console.Error.WriteLine("Usage: --debug file.obr line count [inputs] (line 0 reports faults only)");
         Console.Error.WriteLine("Usage: --save-steps file.obr count new.obc [inputs] or --resume-steps file.obr count old.obc new.obc [inputs]");
         Console.Error.WriteLine("Usage: --script or --trace file.obr [number ...], --steps file.obr count [number ...] or --check file.obr [name/arity ...]");
         return 2;
@@ -258,12 +260,21 @@ if (args is ["--script" or "--trace" or "--check" or "--steps" or "--save-steps"
             Console.WriteLine($"Valid script. Inputs ({parsed.InputNames.Count}): {string.Join(", ", parsed.InputNames)}");
             return 0;
         }
-        var script = BrutalScript.Parse(source);
+        bool debug = args[0] is "--debug" or "--inspect";
+        var report = args[0] == "--inspect" ? new InspectionReport() : null;
+        void Capture(ScriptPause pause)
+        {
+            if (report != null) report.Add(pause);
+            else Console.Error.WriteLine(System.Text.Json.JsonSerializer.Serialize(pause));
+        }
+        var script = debug
+            ? BrutalScript.ParseDebug(source, int.Parse(args[2], CultureInfo.InvariantCulture), Capture)
+            : BrutalScript.Parse(source);
         bool step = inputStart > 2;
         var inputs = args.Skip(inputStart).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
         if (step)
         {
-            if (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count is < 1 or > 10000)
+            if (!int.TryParse(args[debug ? 3 : 2], NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count is < 1 or > 10000)
                 throw new ArgumentException("Step count must be between 1 and 10000.");
             var instance = script.CreateSession();
             if (args[0] == "--resume-steps")
@@ -275,8 +286,16 @@ if (args is ["--script" or "--trace" or "--check" or "--steps" or "--save-steps"
                 instance.Restore(bytes);
             }
             for (int i = 0; i < count; i++)
-                Console.WriteLine(instance.Step(inputs).ToString("R", CultureInfo.InvariantCulture));
-            if (inputStart >= 4)
+            {
+                double result = instance.Step(inputs);
+                if (report == null) Console.WriteLine(result.ToString("R", CultureInfo.InvariantCulture));
+            }
+            if (report != null)
+            {
+                report.Write(args[4], Path.GetFileName(args[1]), source);
+                Console.WriteLine($"Recorded {report.Count} breakpoint hits.");
+            }
+            if (args[0] is "--save-steps" or "--resume-steps")
             {
                 using var output = File.Open(args[inputStart - 1], FileMode.CreateNew, FileAccess.Write);
                 output.Write(instance.Save());
@@ -290,6 +309,13 @@ if (args is ["--script" or "--trace" or "--check" or "--steps" or "--save-steps"
         }
         else Console.WriteLine(script.Run(inputs).ToString("R", CultureInfo.InvariantCulture));
         return 0;
+    }
+    catch (ScriptRuntimeException fault)
+    {
+        Console.Error.WriteLine($"Tick {fault.Tick}: {fault.Message}");
+        foreach (var site in fault.Frames)
+            Console.Error.WriteLine($"  at {site.Function} ({args[1]}:{site.Line}:{site.Column})");
+        return 1;
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
         or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException or InvalidDataException)

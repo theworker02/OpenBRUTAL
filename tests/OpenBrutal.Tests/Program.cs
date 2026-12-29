@@ -19,6 +19,95 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("else-if evaluates only the selected arm and bounds deep chains", Sync(()=>{
+        var p=BrutalScript.Parse("""
+            input x;
+            if(x<0){ return -1; }
+            else if(x==0){return 0;}
+            else if(1/x>0){return 1;}
+            else {return 2;}
+            return 3;
+            """);
+        Eq(-1d,p.Run(-1));Eq(0d,p.Run(0));Eq(1d,p.Run(2));
+        Throws<FormatException>(()=>BrutalScript.Parse(string.Concat(Enumerable.Repeat("if(0){}else ",40))+"{}return 0;"));
+        Throws<FormatException>(()=>BrutalScript.Parse("if(0){}else repeat(1){}return 0;"));
+    })),
+    ("post-test loops run once and handle continue, break and return", Sync(()=>{
+        Eq(1d,BrutalScript.Parse("let n=0;do{n+=1;}while(false);return n;").Run());
+        Eq(3d,BrutalScript.Parse("let n=0;do{n+=1;continue;}while(n<3);return n;").Run());
+        Eq(4d,BrutalScript.Parse("do{break;}while(1/0);return 4;").Run());
+        Eq(5d,BrutalScript.Parse("do{return 5;}while(true);return 0;").Run());
+        Eq(7d,BrutalScript.Parse("let do=6;do+=1;return do;").Run());
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse("do{}while(1);return 0;").Run());
+        foreach(string bad in new[]{"do{}while(1)","do{}if(1);","do{let x=1;}while(x);","do{}while(0);state x=1;"})
+            Throws<FormatException>(()=>BrutalScript.Parse(bad+"return 0;"));
+    })),
+    ("line probes snapshot visible state, arrays and loop locals before execution", Sync(()=>{
+        var events=new List<ScriptPause>();
+        var s=BrutalScript.ParseDebug("""
+            input delta;
+            state values=[1,2];
+            for(i,v in values){
+                let n=delta+v;
+                values[i]=n;
+            }
+            return sum(values);
+            """,5,pause=>{
+                events.Add(pause);
+                pause.Variables["values"][0]=999;
+            }).CreateSession();
+        Eq(5d,s.Step([1]));Eq(9d,s.Step([2]));Eq(4,events.Count);
+        Eq(new ScriptLocation("<main>",5,5),events[0].Location);
+        Eq(1L,events[2].Tick);Eq(2d,events[0].Variables["n"][0]);
+        Eq(1d,events[1].Variables["i"][0]);Eq(2d,events[0].Variables["values"][1]);
+        Eq(4d,s.GetState("values"));
+    })),
+    ("debug sites distinguish expression parameters and same-line statements", Sync(()=>{
+        var hits=new List<ScriptPause>();
+        var p=BrutalScript.ParseDebug("fn add(x,y=1)=x+y;\nlet a=add(3); return a;",1,hits.Add);
+        Eq(4d,p.Run()); Eq("add",hits.Single().Location.Function);
+        Eq(3d,hits[0].Variables["x"][0]); Eq(1d,hits[0].Variables["y"][0]);
+        True(!hits[0].Variables.ContainsKey("a"));
+        hits.Clear();
+        Eq(4d,BrutalScript.ParseDebug("let a=4; return a;",1,hits.Add).Run());
+        Eq(2,hits.Count);Eq(0,hits[0].Variables.Count);Eq(10,hits[1].Location.Column);
+        Throws<ArgumentException>(()=>BrutalScript.ParseDebug("# comment\nreturn 0;",1,hits.Add));
+    })),
+    ("debug faults retain the original cause, tick and caller statements", Sync(()=>{
+        var s=BrutalScript.ParseDebug("""
+            input x;
+            state n=0;
+            fn divide(v)=1/v;
+            fn adjust(v){
+                if(v==0){return divide(v);}
+                return v;
+            }
+            n+=1;
+            return adjust(x);
+            """).CreateSession();
+        Eq(1d,s.Step([1]));
+        try {s.Step([0]);}
+        catch(ScriptRuntimeException fault)
+        {
+            True(fault.InnerException is ArithmeticException);
+            Eq(1L,fault.Tick);
+            Sequence(new[]{"divide","adjust","<main>"},fault.Frames.Select(f=>f.Function));
+            Sequence(new[]{3,5,9},fault.Frames.Select(f=>f.Line));
+            Eq(1L,s.Steps);Eq(1d,s.GetState("n"));
+            return;
+        }
+        throw new Exception("Expected a runtime fault.");
+    })),
+    ("breakpoint failures roll back and checkpoints work across debug modes", Sync(()=>{
+        const string source="state n=0;\nn+=1;\nreturn n;";
+        var normal=BrutalScript.Parse(source).CreateSession();normal.Step([]);
+        bool stop=true;
+        var debug=BrutalScript.ParseDebug(source,3,_=>{if(stop)throw new IOException();}).CreateSession();
+        debug.Restore(normal.Save());
+        Throws<ScriptRuntimeException>(()=>debug.Step([]));
+        Eq(1d,debug.GetState("n"));stop=false;Eq(2d,debug.Step([]));
+        normal.Restore(debug.Save());Eq(3d,normal.Step([]));
+    })),
     ("session clock and random streams advance only on successful steps", Sync(()=>{
         var script=BrutalScript.Parse("""
             input ok;

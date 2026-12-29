@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenBRUTAL · Script inspector</title>
+<style>
+:root{color-scheme:dark;--ink:#09101b;--rule:#283749;--faint:#97a9c0;--mint:#63e4d2;--hot:#ff794b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:#f2f6fa;font:15px system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:42px 4vw}
+header,.bar,.section{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding-bottom:20px;border-bottom:1px solid var(--rule)}
+strong{font-weight:900;letter-spacing:-.6px;font-size:21px}
+strong span{color:var(--hot)}
+small,.tag{font:600 12px ui-monospace,monospace;letter-spacing:1.6px;color:var(--faint);text-transform:uppercase}
+h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:28px 0 22px;overflow-wrap:anywhere}
+button{background:#162435;color:white;border:1px solid #36465a;border-radius:6px;padding:10px 16px;font:600 14px system-ui;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button:enabled:hover{border-color:var(--mint)}
+button:last-child{color:var(--mint)}
+#status{font:600 15px monospace;color:var(--mint)}
+.controls{display:flex;gap:8px}
+input{width:100%;margin:18px 0 25px;accent-color:var(--hot);cursor:pointer}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:20px}
+article{border:1px solid var(--rule);border-radius:9px;background:#101b29;overflow:hidden}
+.section{padding:16px 20px;background:#162334;border-bottom:1px solid var(--rule)}
+#source,#vars{overflow:auto;max-height:56vh;font:14px/1.85 Consolas,monospace;padding:14px 0}
+.line{white-space:pre;min-width:max-content;padding-right:18px;border-left:3px solid transparent}
+.line span{display:inline-block;text-align:right;width:44px;margin-right:20px;color:#738da8;user-select:none}
+.active{border-color:var(--hot);background:#42302d;color:#ffd5bc}
+.active span,#location{color:var(--hot)}
+#vars{padding:0 20px}
+.row{padding:14px 0;border-bottom:1px solid var(--rule);display:flex;gap:12px;justify-content:space-between;overflow-wrap:anywhere}
+.row:last-child{border:0}
+.value{text-align:right;color:var(--mint)}
+.was{display:block;font:12px/1.6 monospace;color:var(--faint)}
+footer{color:var(--faint);font-size:13px;margin-top:20px;line-height:1.7}
+@media(max-width:780px){main{padding:24px 4vw}.grid{grid-template-columns:1fr}.line span{width:28px;margin-right:10px}#source{font-size:12px;max-height:40vh}}
+</style>
+<main>
+<header><strong>Open<span>BRUTAL</span></strong><small>Script inspector / Recorded session</small></header>
+<h1 id="file"></h1>
+<div class="bar"><div id="status" aria-live="polite"></div>
+<div class="controls"><button id="prev">← Previous</button><button id="next">Next →</button></div></div>
+<input id="seek" type="range" min="0" value="0" aria-label="Breakpoint hit">
+<div class="grid">
+<article><div class="section"><span class="tag">Source</span><span id="location"></span></div><div id="source"></div></article>
+<article><div class="section"><span class="tag">Variables</span><span id="scope"></span></div><div id="vars"></div></article>
+</div>
+<footer>Values are captured before the highlighted statement. Changed values show the previous hit below them. Use ← and → to step through the recording.</footer>
+</main>
+<script id="data" type="application/json"><!--DATA--></script>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const {name: filename, source, hits} = JSON.parse(get('data').textContent);
+get('file').textContent = filename;
+const seek = get('seek'), panel = get('source');
+seek.max = hits.length - 1;
+function add(parent, className, text) {
+    const node = document.createElement('div');
+    node.className = className;
+    node.textContent = text;
+    parent.append(node);
+    return node;
+}
+const lines = source.split(/\r?\n/).map((text, i) => {
+    const row = add(panel, 'line', text);
+    const number = document.createElement('span');
+    number.textContent = i+1;
+    row.prepend(number);
+    return row;
+});
+let index = 0, active;
+function format(values) {
+    return values.length === 1 ? String(values[0]) : '[' + values.join(', ') + ']';
+}
+function show(requested) {
+    index = Math.max(0, Math.min(hits.length-1, requested));
+    const hit = hits[index], site = hit.Location;
+    seek.value = index;
+    get('prev').disabled = index === 0;
+    get('next').disabled = index === hits.length-1;
+    get('status').textContent = 'Hit ' + (index+1) + ' / ' + hits.length + '   ·   Tick ' + hit.Tick;
+    get('scope').textContent = site.Function;
+    get('location').textContent = 'Line ' + site.Line + '   ·   Column ' + site.Column;
+    if (active) active.classList.remove('active');
+    active = lines[site.Line-1];
+    active.classList.add('active');
+    panel.scrollTop = active.offsetTop - panel.offsetTop - panel.clientHeight/2;
+    const vars = get('vars');
+    vars.replaceChildren();
+    for (const [key, values] of Object.entries(hit.Variables)) {
+        const row = add(vars, 'row', key);
+        const value = add(row, 'value', format(values));
+        const previous = hits[index-1]?.Variables;
+        if (previous && Object.hasOwn(previous,key) && format(previous[key]) !== format(values))
+            add(value, 'was', 'was ' + format(previous[key]));
+    }
+    if (!vars.children.length) add(vars, 'row', 'No variables in scope');
+}
+get('prev').onclick = () => show(index-1);
+get('next').onclick = () => show(index+1);
+seek.oninput = () => show(Number(seek.value));
+document.addEventListener('keydown', event => {
+    if (event.target === seek) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        show(index + (event.key === 'ArrowLeft' ? -1 : 1));
+    }
+});
+show(0);
+</script>
+</html>

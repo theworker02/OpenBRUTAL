@@ -39,12 +39,15 @@ public sealed partial class BrutalScript
     public static BrutalScript Parse(string source) => Parse(source, []);
 
     /// <summary>Compile against explicit, trusted host callbacks. Bindings are fixed at parse time.</summary>
-    public static BrutalScript Parse(string source, params HostFunction[] bindings)
+    public static BrutalScript Parse(string source, params HostFunction[] bindings) =>
+        Compile(source, bindings, null);
+
+    private static BrutalScript Compile(string source, HostFunction[] bindings, DebugPlan? debug)
     {
         ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(source);
         if (source.Length > 65536) throw new FormatException("Source exceeds 65536 characters.");
-        var parser = new Parser(source);
+        var parser = new Parser(source, debug);
         foreach (var binding in bindings) parser.Bind(binding);
         var program = parser.Parse();
         program._identity = Identity(source, bindings);
@@ -95,7 +98,7 @@ public sealed partial class BrutalScript
             globals[_inputs[i]] = inputs[i];
         }
         // Function calls, loop iterations and trace statements have independent per-run budgets.
-        Span<int> calls = stackalloc int[] { 10000, 10000, 10000 };
+        Span<int> calls = stackalloc int[] { 10000, 10000, 10000, 1_000_000 };
         var frame = new Frame(globals, [], calls, 0, trace, tick);
         foreach (var (execute, once) in _statements)
         {
@@ -105,7 +108,7 @@ public sealed partial class BrutalScript
         return _result(frame);
     }
 
-    private sealed class Parser(string source)
+    private sealed partial class Parser(string source, DebugPlan? debug)
     {
         private readonly Dictionary<string, int> _globals = [];
         private readonly Dictionary<string, Function> _functions = new();
@@ -198,9 +201,10 @@ public sealed partial class BrutalScript
             while (true)
             {
                 string keyword = Name();
+                int position = _pos - keyword.Length;
                 if (keyword == "return")
                 {
-                    program._result = Conditional();
+                    program._result = DebugExpression(position, "<main>");
                     program._slotCount = _nextSlot;
                     Require(';');
                     Peek();
@@ -212,7 +216,7 @@ public sealed partial class BrutalScript
                     if (controlStarted) throw Error("Declare state before top-level control flow.");
                     var names = new List<string>();
                     int start = _nextSlot;
-                    program._statements.Add((ParseStatement("let", names), true));
+                    program._statements.Add((ParseStatement("let", names, position), true));
                     string stateName = names.Single();
                     program._state.Add(stateName, (start, _lengths.GetValueOrDefault(stateName, 1)));
                     continue;
@@ -256,13 +260,14 @@ public sealed partial class BrutalScript
                         continue;
                     }
                     Require('=');
-                    _functions.Add(name, new Function(_parameters.Count, Conditional(), signature));
+                    _functions.Add(name, new Function(_parameters.Count, DebugExpression(position, name), signature));
                     _parameters.Clear();
                 }
                 else
                 {
-                    if (keyword is "if" or "for" or "while" or "repeat") controlStarted = true;
-                    program._statements.Add((ParseStatement(keyword, null), false));
+                    if (keyword is "if" or "for" or "while" or "repeat" || (keyword == "do" && Peek() == '{'))
+                        controlStarted = true;
+                    program._statements.Add((ParseStatement(keyword, null, position), false));
                     continue;
                 }
                 Require(';');
@@ -280,7 +285,7 @@ public sealed partial class BrutalScript
             {
                 if (Peek() == '\0') throw Error("Expected '}'.");
                 last = Name();
-                statements.Add(ParseStatement(last, declared));
+                statements.Add(ParseStatement(last, declared, _pos - last.Length));
             }
             if (requireReturn && last != "return") throw Error("Function block must end with return.");
             foreach (string name in declared)
@@ -298,7 +303,22 @@ public sealed partial class BrutalScript
             };
         }
 
-        private Statement ParseStatement(string keyword, List<string>? declared)
+        private Statement ParseStatement(string keyword, List<string>? declared, int position)
+        {
+            if (debug == null) return StatementBody(keyword, declared);
+            var site = Site(debug, position, _functionName ?? "<main>");
+            var execute = StatementBody(keyword, declared);
+            return site.Wrap(execute);
+        }
+
+        private Expression DebugExpression(int position, string function)
+        {
+            if (debug == null) return Conditional();
+            var site = Site(debug, position, function);
+            return site.Wrap(Conditional());
+        }
+
+        private Statement StatementBody(string keyword, List<string>? declared)
         {
             if (keyword == "trace" && Take('('))
             {
@@ -343,6 +363,26 @@ public sealed partial class BrutalScript
                 return _ => control;
             }
             if (keyword == "for") return ForLoop();
+            if (keyword == "do" && Peek() == '{')
+            {
+                var body = LoopBody();
+                if (Name() != "while") throw Error("Expected while after do block.");
+                Require('(');
+                var test = Conditional();
+                Require(')');
+                Require(';');
+                return frame =>
+                {
+                    do
+                    {
+                        if (--frame.Calls[1] < 0) throw new InvalidOperationException("Loop iteration limit exceeded.");
+                        var outcome = body(frame);
+                        if (outcome.Flow == Flow.Break) break;
+                        if (outcome.Flow == Flow.Return) return outcome;
+                    } while (test(frame) != 0);
+                    return default;
+                };
+            }
             if (keyword is "input" or "fn") throw Error("Inputs and functions must be declared at top level.");
             if (keyword is "if" or "repeat" or "while")
             {
@@ -354,7 +394,17 @@ public sealed partial class BrutalScript
                 {
                     Statement? other = null;
                     int start = _pos;
-                    if (Peek() == 'e' && Name() == "else") other = Block();
+                    if (Peek() == 'e' && Name() == "else")
+                    {
+                        if (Peek() == '{') other = Block();
+                        else
+                        {
+                            if (Name() != "if") throw Error("Expected if or a block after else.");
+                            if (++_blockDepth > 32) throw Error("Conditional nesting limit exceeded.");
+                            other = ParseStatement("if", null, _pos - 2);
+                            _blockDepth--;
+                        }
+                    }
                     else _pos = start;
                     return frame => test(frame) != 0 ? body(frame) : other?.Invoke(frame) ?? default;
                 }

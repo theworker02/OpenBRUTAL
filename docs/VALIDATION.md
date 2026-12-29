@@ -148,3 +148,7 @@ Windows x64 Release passed 194/194 tests. New cases cover generated state arrays
 ## Session recovery and UDP receipts
 
 Windows x64 Release passed 200/200 tests. Two separate 240-step invocations produced the same 480 numeric outputs and final checkpoint bytes as one uninterrupted run. The local replay acknowledged 480 OBS1 datagrams and compared the final 240 script results bit for bit. Additional tests covered invalid checkpoint data, stale and duplicate snapshots, receipt gaps, cancellation and tick boundaries. No remote network, Linux host or Windows presentation surface was tested in this run.
+
+## Script breakpoints and branching
+
+The Windows x64 Release suite passed 206/206 tests. New tests cover post-test loop control, branch selection, scoped snapshots, exception frames, rollback and checkpoint exchange. The docking sample recorded 24 hits over six ticks. A local headless Chrome check exercised previous and next, keyboard navigation, slider seeking and the previous-value display. Linux and Windows presentation were not exercised locally.
