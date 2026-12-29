@@ -215,10 +215,9 @@ public sealed partial class BrutalScript
                 {
                     if (controlStarted) throw Error("Declare state before top-level control flow.");
                     var names = new List<string>();
-                    int start = _nextSlot;
                     program._statements.Add((ParseStatement("let", names, position), true));
                     string stateName = names.Single();
-                    program._state.Add(stateName, (start, _lengths.GetValueOrDefault(stateName, 1)));
+                    program._state.Add(stateName, (_globals[stateName], _lengths.GetValueOrDefault(stateName, 1)));
                     continue;
                 }
                 if (keyword == "input")
@@ -925,6 +924,9 @@ public sealed partial class BrutalScript
                 return _ => number;
             }
             string name = Name();
+            if ((name is "fold" or "any" or "all" or "findIndex" or "countWhere")
+                && Peek() == '(' && !_functions.ContainsKey(name))
+                return ArrayQuery(name);
             if (name == "match" && Peek() == '(' && !_functions.ContainsKey(name)) return Match();
             if ((name is "len" or "sum" or "mean" or "minOf" or "maxOf" or "argmin" or "argmax"
                 or "contains" or "indexOf" or "countOf" or "sample" or "sampleLoop" or "gradient")

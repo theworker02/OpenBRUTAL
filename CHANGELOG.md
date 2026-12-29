@@ -1,4 +1,11 @@
-# OpenBRUTAL 0.1.0-alpha.4
+# OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
+
+- Query arrays with `any`, `all`, `findIndex` and `countWhere`. Reduce them with `fold`.
+- Select multiple breakpoints or record every reached statement site. Navigate between ticks in the offline viewer.
+- Explore the Passages pathfinding example with a stable, bounded native priority queue.
+- Exercise route selection during packaging and test multi-line recording in CI.
+
+## OpenBRUTAL 0.1.0-alpha.4
 
 First packaged preview of the framework and Playground. APIs and binary formats may change.
 

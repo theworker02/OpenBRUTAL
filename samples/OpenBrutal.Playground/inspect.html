@@ -19,7 +19,7 @@ button:disabled{opacity:.4;cursor:default}
 button:enabled:hover{border-color:var(--mint)}
 button:last-child{color:var(--mint)}
 #status{font:600 15px monospace;color:var(--mint)}
-.controls{display:flex;gap:8px}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
 input{width:100%;margin:18px 0 25px;accent-color:var(--hot);cursor:pointer}
 .grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:20px}
 article{border:1px solid var(--rule);border-radius:9px;background:#101b29;overflow:hidden}
@@ -41,7 +41,7 @@ footer{color:var(--faint);font-size:13px;margin-top:20px;line-height:1.7}
 <header><strong>Open<span>BRUTAL</span></strong><small>Script inspector / Recorded session</small></header>
 <h1 id="file"></h1>
 <div class="bar"><div id="status" aria-live="polite"></div>
-<div class="controls"><button id="prev">← Previous</button><button id="next">Next →</button></div></div>
+<div class="controls"><button id="backTick">Previous tick</button><button id="prev">← Previous</button><button id="next">Next →</button><button id="forwardTick">Next tick</button></div></div>
 <input id="seek" type="range" min="0" value="0" aria-label="Breakpoint hit">
 <div class="grid">
 <article><div class="section"><span class="tag">Source</span><span id="location"></span></div><div id="source"></div></article>
@@ -79,6 +79,8 @@ function show(requested) {
     index = Math.max(0, Math.min(hits.length-1, requested));
     const hit = hits[index], site = hit.Location;
     seek.value = index;
+    get('backTick').disabled = hit.Tick === hits[0].Tick;
+    get('forwardTick').disabled = hit.Tick === hits[hits.length-1].Tick;
     get('prev').disabled = index === 0;
     get('next').disabled = index === hits.length-1;
     get('status').textContent = 'Hit ' + (index+1) + ' / ' + hits.length + '   ·   Tick ' + hit.Tick;
@@ -99,6 +101,15 @@ function show(requested) {
     }
     if (!vars.children.length) add(vars, 'row', 'No variables in scope');
 }
+function jumpTick(direction) {
+    let target = index;
+    while (hits[target]?.Tick === hits[index].Tick) target += direction;
+    if (!hits[target]) return;
+    while (target > 0 && hits[target-1].Tick === hits[target].Tick) target--;
+    show(target);
+}
+get('backTick').onclick = () => jumpTick(-1);
+get('forwardTick').onclick = () => jumpTick(1);
 get('prev').onclick = () => show(index-1);
 get('next').onclick = () => show(index+1);
 seek.oninput = () => show(Number(seek.value));

@@ -104,7 +104,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Save and restore script state, tick counters and repeatable simulation samples.
 - [x] Add post-test loops and chained conditional branches.
 - [x] Capture script line breakpoints, scoped variables and runtime call stacks with an offline inspector.
-- [ ] Support multiple simultaneous breakpoints and interactive stepping across statements.
+- [x] Support multiple breakpoints, statement capture and tick navigation in recorded sessions.
+- [x] Add bounded array predicates and folds, a stable native priority queue and scripted grid routing.
+- [ ] Add live debugger controls for pausing, resuming and stepping over calls.
 - [ ] Network reconnection and retransmission policies, streaming audio devices, remote diagnostics and plugin lifecycle.
 - [ ] Editor built as an optional consumer of public APIs, not a prerequisite.
 - [ ] Package distribution with API baseline, signing, SBOM, reproducible versioning and naming/licensing review.

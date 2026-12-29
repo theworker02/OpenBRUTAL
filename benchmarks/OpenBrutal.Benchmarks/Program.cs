@@ -16,6 +16,21 @@ const int trials=7;
 long checksum=0;
 var results=new List<object>();
 if(!ecsOnly){
+using var frontier = new NativePriorityQueue<int>(n);
+Measure("native-priority-roundtrip", () =>
+{
+    for (int i = 0; i < n; i++) frontier.TryEnqueue(i, i % 127);
+    long total = 0;
+    while (frontier.TryDequeue(out int value, out _)) total += value;
+    checksum = total;
+});
+var query = BrutalScript.Parse("input x; let a=[1,2,3,4]; return fold(a,x,s,v:s+v);");
+Measure("script-fold-four", () =>
+{
+    long total = 0;
+    for (int i = 0; i < n; i++) total += (long)query.Run(i);
+    checksum = total;
+});
 var rule = BrutalScript.Parse("input hp; input force; return force < 1 ? hp : max(0, hp - force * force);");
 Measure("impact-csharp", () =>
 {

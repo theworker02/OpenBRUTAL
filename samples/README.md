@@ -27,6 +27,8 @@ dotnet OpenBrutal.Playground.dll --script samples/scripts/health.obr 100 40 0.25
 
 ## Simulations and sound
 
+On the development build, try [Passages](scripts/passages.obr) with `--passages samples/scripts/passages.obr 3`. Compare with risk `0`. See the [map legend and cost rules](../README.md#scripted-pathfinding). This eighteenth script requires a build newer than alpha.4.
+
 | Script | Arguments | Result |
 | --- | --- | --- |
 | [Route](scripts/route.obr) | `--route samples/scripts/route.obr route.csv route.png` | Compare coordinates with a plotted route |

@@ -14,6 +14,8 @@ Expect `70` in the terminal. Open `docking.html` in a browser to explore the rec
 
 ## Keep exploring
 
-The [sample catalog](https://github.com/theworker02/OpenBRUTAL/blob/v0.1.0-alpha.4/samples/README.md) lists all scripts. In the [full guide](https://github.com/theworker02/OpenBRUTAL/tree/v0.1.0-alpha.4#readme), replace `dotnet run --project samples/OpenBrutal.Playground -c Release --no-build --` with `dotnet OpenBrutal.Playground.dll`. Keep the flag that follows it.
+Run `dotnet OpenBrutal.Playground.dll --passages samples/scripts/passages.obr 3` to plot a sheltered route. Compare with risk `0`.
+
+The [sample catalog](https://github.com/theworker02/OpenBRUTAL/blob/main/samples/README.md) lists all scripts. In the [full guide](https://github.com/theworker02/OpenBRUTAL/tree/main#readme), replace `dotnet run --project samples/OpenBrutal.Playground -c Release --no-build --` with `dotnet OpenBrutal.Playground.dll`. Keep the flag that follows it.
 
 Keep the DLLs, JSON files and samples directory together. The managed examples above need no GPU. See the guide for native dependencies before trying windowed, font or Vulkan examples.

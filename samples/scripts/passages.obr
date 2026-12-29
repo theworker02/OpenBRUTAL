@@ -1,0 +1,12 @@
+# The center crossing is shorter but exposed. A higher risk weight favors shelter.
+input x;
+input y;
+input risk;
+const barriers = [9, 19, 29];
+const gates = [2, 6, 10];
+let wall = any(barriers, b: b == x);
+let opening = findIndex(gates, g: g == y);
+if (wall && opening < 0) { return 0; }
+let exposure = [for b in barriers: max(0, 3 - abs(x - b))];
+let danger = fold(exposure, 0, total, v: total + v);
+return 1 + (y == 6 ? risk * danger : 0);

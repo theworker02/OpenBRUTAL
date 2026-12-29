@@ -4,6 +4,6 @@ message: If this framework is useful in research, cite the specific commit or re
 type: software
 authors:
   - name: OpenBRUTAL contributors
-version: 0.1.0-alpha.4
+version: 0.1.0-alpha.5-dev
 repository-code: "https://github.com/theworker02/OpenBRUTAL"
 license: Apache-2.0

@@ -24,6 +24,8 @@ try {
     if ($LASTEXITCODE -or "$result".Trim() -ne '70') { throw "Unexpected health result: $result" }
     dotnet OpenBrutal.Playground.dll --inspect samples/scripts/docking.obr 14 6 docking.html 6
     if ($LASTEXITCODE -or !(Test-Path docking.html)) { throw 'Inspector smoke test failed' }
+    $route = dotnet OpenBrutal.Playground.dll --passages samples/scripts/passages.obr 3
+    if ($LASTEXITCODE -or $route[-1] -ne 'Cost 46, 46 moves.') { throw 'Passages smoke test failed' }
     dotnet OpenBrutal.Playground.dll --texture samples/scripts/sundown.obr lake.png
     if ($LASTEXITCODE -or !(Test-Path lake.png)) { throw 'Texture smoke test failed' }
 } finally {

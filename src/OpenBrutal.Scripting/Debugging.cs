@@ -34,25 +34,55 @@ public sealed partial class BrutalScript
         ArgumentNullException.ThrowIfNull(source);
         if (line < 0) throw new ArgumentOutOfRangeException(nameof(line));
         if (line != 0) ArgumentNullException.ThrowIfNull(onPause);
+        return Instrument(source, line == 0 ? [] : [line], false, onPause, bindings);
+    }
+
+    /// <summary>Capture a set of one-based source lines. Repeated lines count once.</summary>
+    public static BrutalScript ParseBreakpoints(string source, ReadOnlySpan<int> lines, Action<ScriptPause> onPause,
+        params HostFunction[] bindings)
+    {
+        ArgumentNullException.ThrowIfNull(onPause);
+        if (lines.IsEmpty) throw new ArgumentException("Specify at least one breakpoint.", nameof(lines));
+        return Instrument(source, lines, false, onPause, bindings);
+    }
+
+    /// <summary>Capture every instrumented statement and expression-bodied function in execution order.</summary>
+    public static BrutalScript ParseStepping(string source, Action<ScriptPause> onPause, params HostFunction[] bindings)
+    {
+        ArgumentNullException.ThrowIfNull(onPause);
+        return Instrument(source, [], true, onPause, bindings);
+    }
+
+    private static BrutalScript Instrument(string source, ReadOnlySpan<int> lines, bool all,
+        Action<ScriptPause>? callback, HostFunction[] bindings)
+    {
+        ArgumentNullException.ThrowIfNull(source);
         if (source.Length > 65536) throw new FormatException("Source exceeds 65536 characters.");
-        var plan = new DebugPlan(source, line, onPause);
+        var plan = new DebugPlan(source, lines, all, callback);
         var script = Compile(source, bindings, plan);
-        if (line > 0 && !plan.Matched)
-            throw new ArgumentException($"No executable statement starts on line {line}.", nameof(line));
+        foreach (int line in plan.Requested)
+            if (!plan.Matched.Contains(line))
+                throw new ArgumentException($"No executable statement starts on line {line}.", nameof(lines));
         return script;
     }
 
     private sealed class DebugPlan
     {
         private readonly List<int> _lines = [0];
-        public readonly int Line;
+        public readonly HashSet<int> Requested = [];
+        public readonly HashSet<int> Matched = [];
+        public readonly bool All;
         public readonly Action<ScriptPause>? Callback;
-        public bool Matched;
         public int RemainingBindings = 65536;
 
-        public DebugPlan(string source, int line, Action<ScriptPause>? callback)
+        public DebugPlan(string source, ReadOnlySpan<int> lines, bool all, Action<ScriptPause>? callback)
         {
-            Line = line;
+            All = all;
+            foreach (int line in lines)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(line);
+                Requested.Add(line);
+            }
             Callback = callback;
             for (int i = 0; i < source.Length; i++)
                 if (source[i] == '\n') _lines.Add(i + 1);
@@ -105,10 +135,10 @@ public sealed partial class BrutalScript
         private DebugSite Site(DebugPlan plan, int position, string function)
         {
             var location = plan.Locate(position, function);
-            if (location.Line != plan.Line) return new(location, null, []);
-            plan.Matched = true;
+            if (!plan.All && !plan.Requested.Contains(location.Line)) return new(location, null, []);
+            plan.Matched.Add(location.Line);
             if ((plan.RemainingBindings -= _globals.Count + _parameters.Count) < 0)
-                throw Error("Too many breakpoint bindings on one line.");
+                throw Error("Too many breakpoint bindings across debug sites.");
             var bindings = new List<Binding>();
             foreach (var (name, slot) in _globals)
                 if (!_parameters.ContainsKey(name))

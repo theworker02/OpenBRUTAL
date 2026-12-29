@@ -68,6 +68,19 @@ jobs:
           grep -F '"limit":[0.25]' hits.jsonl
           dotnet "$cli" --inspect "$rule" 14 6 docking.html 6
           grep -q 'docking.obr' docking.html
+          dotnet "$cli" --debug "$rule" 12,14 6 6 > multi.txt 2> multi.jsonl
+          cmp normal.txt multi.txt
+          test "$(wc -l < multi.jsonl)" -eq 48
+          dotnet "$cli" --inspect "$rule" all 6 full.html 6
+          grep -q 'forwardTick' full.html
+      - name: Compare scripted terrain routes
+        shell: bash
+        run: |
+          cli=samples/OpenBrutal.Playground/bin/Release/net10.0/OpenBrutal.Playground.dll
+          dotnet "$cli" --passages samples/scripts/passages.obr 0 > direct.txt
+          dotnet "$cli" --passages samples/scripts/passages.obr 3 > sheltered.txt
+          grep -F 'Cost 38, 38 moves.' direct.txt
+          grep -F 'Cost 46, 46 moves.' sheltered.txt
       - name: Verify cross-process replay and snapshot receipts
         shell: bash
         run: |

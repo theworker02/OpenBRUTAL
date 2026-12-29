@@ -9,6 +9,23 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--passages", ..])
+{
+    try
+    {
+        if (args.Length != 3 || !int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out int risk))
+            throw new ArgumentException("Usage: --passages file.obr nonnegative-integer-risk");
+        Passages.Run(args[1], risk);
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+        or FormatException or InvalidOperationException or ArithmeticException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 2;
+    }
+}
+
 if (args is ["--bake-texture" or "--extract-texture" or "--bake-mesh" or "--render-mesh", ..])
 {
     if (args.Length != 3 && !(args[0] == "--extract-texture" && args.Length == 4))
@@ -238,8 +255,8 @@ if (args is ["--script" or "--debug" or "--inspect" or "--trace" or "--check" or
     int inputStart = args[0] switch { "--inspect" => 5, "--debug" => 4, "--steps" => 3, "--save-steps" => 4, "--resume-steps" => 5, _ => 2 };
     if (args.Length < inputStart)
     {
-        Console.Error.WriteLine("Usage: --inspect file.obr line count new.html [inputs]");
-        Console.Error.WriteLine("Usage: --debug file.obr line count [inputs] (line 0 reports faults only)");
+        Console.Error.WriteLine("Usage: --inspect file.obr lines|all count new.html [inputs]");
+        Console.Error.WriteLine("Usage: --debug file.obr lines|all count [inputs] (line 0 reports faults only)");
         Console.Error.WriteLine("Usage: --save-steps file.obr count new.obc [inputs] or --resume-steps file.obr count old.obc new.obc [inputs]");
         Console.Error.WriteLine("Usage: --script or --trace file.obr [number ...], --steps file.obr count [number ...] or --check file.obr [name/arity ...]");
         return 2;
@@ -267,9 +284,13 @@ if (args is ["--script" or "--debug" or "--inspect" or "--trace" or "--check" or
             if (report != null) report.Add(pause);
             else Console.Error.WriteLine(System.Text.Json.JsonSerializer.Serialize(pause));
         }
-        var script = debug
-            ? BrutalScript.ParseDebug(source, int.Parse(args[2], CultureInfo.InvariantCulture), Capture)
-            : BrutalScript.Parse(source);
+        var script = !debug ? BrutalScript.Parse(source) : args[2] switch
+        {
+            "all" => BrutalScript.ParseStepping(source, Capture),
+            "0" => BrutalScript.ParseDebug(source),
+            _ => BrutalScript.ParseBreakpoints(source, args[2].Split(',')
+                .Select(line => int.Parse(line, CultureInfo.InvariantCulture)).ToArray(), Capture)
+        };
         bool step = inputStart > 2;
         var inputs = args.Skip(inputStart).Select(s => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
         if (step)

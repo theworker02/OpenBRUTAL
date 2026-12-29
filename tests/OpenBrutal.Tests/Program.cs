@@ -19,6 +19,112 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("array queries short circuit, preserve order and return numeric predicates", Sync(()=>{
+        var script = BrutalScript.Parse("""
+            let a = [4,2,0];
+            assert(any(a, x: 1/x));
+            assert(!all(a, x: x == 2 ? 1/0 : x < 4));
+            assert(findIndex(a, x: 1/x > 0.3) == 1);
+            assert(findIndex(a, x: x < 0) == -1);
+            assert(!any(a, x: x < 0));
+            assert(all(a, x: x >= 0));
+            assert(countWhere(a, x: x) == 2);
+            return fold(a, 1, total, x: total*10 + x);
+            """);
+        Eq(1420d, script.Run());
+    })),
+    ("nested queries isolate bindings and evaluate the seed once", Sync(()=>{
+        int calls = 0;
+        var script = BrutalScript.Parse("""
+            let a = [1,2,3];
+            let b = [for x in a: countWhere(a, y: y <= x)];
+            return fold(b, seed(), s, x: s + fold(a, 0, t, y: t + x*y));
+            """, new HostFunction("seed", 0, _ => ++calls));
+        Eq(37d, script.Run());
+        Eq(1, calls);
+        Eq(7d, BrutalScript.Parse("fn any(x)=x;return any(7);").Run());
+    })),
+    ("query grammar rejects duplicate, missing and leaked bindings", Sync(()=>{
+        foreach (var bad in new[] { "any(a,a:a)", "fold(a,0,x,x:x)", "all(a,x:x)+x",
+            "fold(a,0,s,v:v)+s", "findIndex(missing,x:x)", "countWhere(a,x x)", "any(1,x:x)" })
+            Throws<FormatException>(()=>BrutalScript.Parse($"let a=[1];return {bad};"));
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse(
+            "let a=[for i in range(101):i];return countWhere(a,x:countWhere(a,y:y>x));").Run());
+    })),
+    ("query initializers persist real state instead of scratch slots", Sync(()=>{
+        const string source = """
+            let a = [2,3];
+            state n = fold(a, 1, s, v: s*v);
+            state b = [countWhere(a, x: x>1),findIndex(a, x: x==3)];
+            n += b[0];
+            b[1] += n;
+            return b[1];
+            """;
+        var first = BrutalScript.Parse(source).CreateSession();
+        Eq(9d,first.Step([]));
+        Eq(8d,first.GetState("n"));
+        var next = BrutalScript.ParseStepping(source,_=>{}).CreateSession();
+        next.Restore(first.Save());
+        Eq(19d,next.Step([]));
+        Eq(19d,next.GetState("b",1));
+    })),
+    ("multi-line probes reject missing sites and coalesce repeated lines", Sync(()=>{
+        const string source = "let a=2;\n# note\na+=3;\nreturn a;";
+        var hits = new List<ScriptPause>();
+        Eq(5d,BrutalScript.ParseBreakpoints(source,[4,3,3],hits.Add).Run());
+        Eq(2,hits.Count);
+        Eq(3,hits[0].Location.Line);
+        Eq(5d,hits[1].Variables["a"][0]);
+        Throws<ArgumentException>(()=>BrutalScript.ParseBreakpoints(source,[1,2],hits.Add));
+        Throws<ArgumentException>(()=>BrutalScript.ParseBreakpoints(source,[],hits.Add));
+        Throws<ArgumentOutOfRangeException>(()=>BrutalScript.ParseBreakpoints(source,[0,1],hits.Add));
+    })),
+    ("statement stepping crosses function frames and skips untaken branches", Sync(()=>{
+        var hits = new List<ScriptPause>();
+        var script = BrutalScript.ParseStepping("fn inc(x)=x+1;\nlet a=inc(2);\nif(0){a=9;}\nreturn a;",hits.Add);
+        Eq(3d,script.Run());
+        Eq("2,1,3,4",string.Join(",",hits.Select(h=>h.Location.Line)));
+        Eq(2d,hits[1].Variables["x"][0]);
+    })),
+    ("native priority queue matches a stable reference over mixed operations", Sync(()=>{
+        using var q = new NativePriorityQueue<int>(63);
+        var expected = new PriorityQueue<int,(long,int)>();
+        var random = new Random(183);
+        for (int i=0;i<10000;i++)
+        {
+            if (random.Next(2)==0)
+            {
+                long priority = random.Next(-3,4);
+                bool room = expected.Count < q.Capacity;
+                Eq(room,q.TryEnqueue(i,priority));
+                if (room) expected.Enqueue(i,(priority,i));
+            }
+            else
+            {
+                bool found = expected.TryDequeue(out int item,out var key);
+                Eq(found,q.TryPeek(out int peek,out long priority));
+                Eq(item,peek);
+                Eq(key.Item1,priority);
+                Eq(found,q.TryDequeue(out int value,out long removed));
+                Eq(item,value);
+                Eq(priority,removed);
+            }
+            Eq(expected.Count,q.Count);
+        }
+    })),
+    ("native priority queue handles extremes, capacity and disposal", Sync(()=>{
+        Throws<ArgumentOutOfRangeException>(()=>new NativePriorityQueue<int>(0));
+        using var q = new NativePriorityQueue<int>(2);
+        True(q.TryEnqueue(1,long.MaxValue));
+        True(q.TryEnqueue(2,long.MinValue));
+        True(!q.TryEnqueue(3,0));
+        True(q.TryDequeue(out int value,out _) && value==2);
+        True(q.TryDequeue(out value,out _) && value==1);
+        True(!q.TryDequeue(out _,out _));
+        q.Dispose();
+        Throws<ObjectDisposedException>(()=>q.TryEnqueue(1,0));
+        Throws<ObjectDisposedException>(()=>q.TryDequeue(out _,out _));
+    })),
     ("else-if evaluates only the selected arm and bounds deep chains", Sync(()=>{
         var p=BrutalScript.Parse("""
             input x;

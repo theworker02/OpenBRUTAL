@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The current project version is `0.1.0-alpha.4`. The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try the new features from source](#scripted-pathfinding). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,34 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Scripted pathfinding
+
+Build `main` as described above. The new [Passages rule](samples/scripts/passages.obr), array queries and multi-line debugger require the development build. They are absent from the published alpha.4 archives.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --passages samples/scripts/passages.obr 0
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --passages samples/scripts/passages.obr 3
+```
+
+The map has three barriers with three gates each. With risk set to zero, the route runs straight across the central gates in **38 moves**. At risk 3, the same search takes **46 moves** through a sheltered corridor. Follow `*` from `S` to `G`. Walls use `#`, ordinary floor uses `.` and expensive ground uses `~`.
+
+Change the `gates` array in the script and run the command again. The host evaluates `x`, `y` and `risk` for each cell of a 39 by 13 grid. Return zero for a wall or a positive 32-bit integer for the cost of entering that cell. The start is free. The solver explores four directions with a [stable native priority queue](src/OpenBrutal.Collections/NativePriorityQueue.cs). Equal-cost routes resolve in discovery order.
+
+### Array queries and reductions
+
+```text
+let costs = [1, 4, 7, 2];
+assert(any(costs, v: v > 6));
+assert(all(costs, v: v > 0));
+assert(findIndex(costs, v: v > 3) == 1);
+assert(countWhere(costs, v: v >= 4) == 2);
+return fold(costs, 0, total, v: total + v);
+```
+
+The result is `14`. Read `fold` from left to right. Begin at the seed `0`, bind the running result to `total` and the next item to `v`, then evaluate the expression after the colon. Each result becomes the next total. The seed runs once.
+
+`any` and `all` return numeric booleans. `findIndex` returns the first matching zero-based index or `-1`. All three stop as soon as the answer is known. `countWhere` visits every element and counts nonzero results. Each visit uses one iteration of the shared 10,000-iteration budget. Nested queries can read outer bindings. Give each temporary name a distinct spelling.
 
 ## Run the steering demo
 
@@ -390,6 +418,15 @@ Open `docking.html` locally. Select **Next** or use the arrow keys to visit the 
 The arguments after the script are the one-based source line, step count, optional report path for `--inspect`, then the script inputs. In this example the final `6` is the destination. The report embeds source and variable values. Review it before sharing.
 
 `--debug` prints one result per step on stdout and one JSON snapshot per hit on stderr. Use line `0` for runtime error locations and a script call stack without variable capture. See the [debugging API and limits](docs/runtime.md#script-debugging).
+
+### Follow multiple lines on main
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --inspect samples/scripts/docking.obr 12,14 6 pair.html 6
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --inspect samples/scripts/docking.obr all 6 steps.html 6
+```
+
+Open `pair.html` to compare the gap calculation with the position update across 48 hits. Open `steps.html` to follow the calls into `speed` as well. **Next** advances one recorded hit. **Next tick** jumps to the first hit of the following recorded tick. **Previous tick** jumps to the first hit of the preceding recorded tick. The same selectors work with `--debug` for JSON lines.
 
 ### Branches and post-test loops
 
@@ -950,7 +987,7 @@ Never retain an arena or buffer span beyond its owner's lifetime, reset or growt
 
 Run `pwsh -File tools/release/pack.ps1` from the repository root with PowerShell 7 and the .NET 10 SDK. The script reads the version from `Directory.Build.props` and publishes a framework-dependent build. It includes the scripts, sample configuration, license, notices and a [quick-start guide](tools/release/START-HERE.md).
 
-The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder and texture generator. After all three pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
+The script extracts the ZIP into a fresh directory and checks the health calculation, HTML recorder, pathfinding demo and texture generator. After all three pass, it copies the ZIP into `artifacts/release` and prints its SHA-256 digest. Pass `-OutputDirectory` to place it elsewhere. Intermediate files stay under the ignored `artifacts` directory. Windows and Linux CI run the same packaging checks.
 
 ### Work on the framework
 
