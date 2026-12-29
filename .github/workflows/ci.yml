@@ -80,8 +80,15 @@ jobs:
           dotnet "$cli" --horizon samples/scripts/horizon.obr serial.svg 1
           dotnet "$cli" --horizon samples/scripts/horizon.obr parallel.svg 4
           cmp serial.svg parallel.svg
-          grep -q '<title>OpenBRUTAL</title>' serial.svg
-          test "$(grep -c "<path stroke=" serial.svg)" -eq 32
+      - name: Validate Horizon structure and accessible labels
+        shell: pwsh
+        run: |
+          $svg = [xml](Get-Content serial.svg -Raw)
+          $root = $svg.DocumentElement
+          if ($root.LocalName -ne 'svg' -or $root.GetAttribute('aria-labelledby') -ne 'title desc') { throw 'Missing SVG labels' }
+          if ($root.SelectSingleNode("*[local-name()='title' and @id='title']").InnerText -ne 'OpenBRUTAL') { throw 'Missing title' }
+          if (!$root.SelectSingleNode("*[local-name()='desc' and @id='desc']").InnerText) { throw 'Missing description' }
+          if ($root.SelectNodes(".//*[local-name()='path' and @stroke and @d]").Count -ne 32) { throw 'Expected 32 contours' }
       - name: Compare scripted terrain routes
         shell: bash
         run: |
