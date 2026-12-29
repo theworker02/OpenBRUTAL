@@ -83,7 +83,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [ ] GPU integration tests on Windows WSI. Add display color management, trilinear filtering, a material system, point lights, shadows and PBR research.
 
 ## 0.3.0 — data-oriented engine services
-- [ ] Expand generalized ECS with deterministic iteration and parallel scheduling.
+- [x] Visit filtered components in slot order and stage parallel transforms with cancellation.
+- [x] Add array iteration, indexed iteration and search expressions to the language.
+- [ ] Schedule multiple ECS systems from declared component dependencies and benchmark staging costs.
 - [ ] SIMD math kernels with scalar reference and ULP/error analysis.
 - [ ] Extend asset import beyond OBJ, PNG and selected GLB primitives with full glTF, material metadata, versioned serialization, content hashing and incremental rebuild.
 - [x] Constrain rotating local anchors with 2D distance joints and measure drift in a scripted pendulum.

@@ -19,6 +19,89 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("array loops read live values, scope bindings and support control flow", Sync(()=>{
+        var p=BrutalScript.Parse("""
+            let values=[2,3,4,5];
+            let total=0;
+            for (i, v in values) {
+                if (i==0) { values[1]=7; continue; }
+                if (i==3) { break; }
+                total+=i*v;
+            }
+            for (v in values) { total+=v; }
+            return total;
+            """);
+        Eq(33d,p.Run());
+        Eq(6d,BrutalScript.Parse("fn f(){let a=[1,6];for(v in a){if(v>3){return v;}}return 0;}return f();").Run());
+        Eq(9d,BrutalScript.Parse("let range=[9];for(v in range){return v;}return 0;").Run());
+    })),
+    ("array loops reject invalid bindings and share the iteration budget", Sync(()=>{
+        foreach(string statement in new[]{"for(i,i in a){}","for(i,v in range(0,2)){}",
+            "for(i,v in a){i=2;}","for(v in a){v+=1;}","for(v in a){}let b=v;",
+            "for(a in a){}","for(v in missing){}","let n=1;for(v in n){}"})
+            Throws<FormatException>(()=>BrutalScript.Parse("let a=[1];"+statement+"return 0;"));
+        Throws<InvalidOperationException>(()=>BrutalScript.Parse("let a=[1,2];repeat(3334){for(v in a){}}return 0;").Run());
+    })),
+    ("array searches evaluate targets once and preserve host overrides", Sync(()=>{
+        int calls=0;
+        var p=BrutalScript.Parse("""
+            const a=[-1,2,2,0];
+            assert(contains(a,2) && !contains(a,4));
+            assert(indexOf(a,2)==1 && indexOf(a,8)==-1);
+            assert(countOf(a,9)==0);
+            return countOf(a,target());
+            """,new HostFunction("target",0,_=>{calls++;return 2;}));
+        Eq(2d,p.Run()); Eq(1,calls);
+        Eq(3d,BrutalScript.Parse("return contains(3);",new HostFunction("contains",1,a=>a[0])).Run());
+        Throws<FormatException>(()=>BrutalScript.Parse("let a=[0];return countOf(a);"));
+    })),
+    ("ordered ECS iteration survives migration, filtering and slot recycling", Sync(()=>{
+        var w=new ArchetypeWorld(2);
+        var ids=Enumerable.Range(0,8).Select(_=>w.Create()).ToArray();
+        foreach(var e in ids.Reverse()) w.Set(e,e.Slot);
+        w.Set(ids[2],true); w.Set(ids[6],true); w.Set(ids[1],1f);
+        w.Destroy(ids[3]); var replacement=w.Create(); w.Set(replacement,30);
+        var seen=new List<ArchetypeWorld.Entity>();
+        w.VisitOrdered<int>((ArchetypeWorld.Entity e,ref int n)=>{
+            seen.Add(e); n+=1; Throws<InvalidOperationException>(()=>w.Destroy(e));
+        }, ComponentFilter.All.Without<bool>());
+        Sequence(new[]{0,1,3,4,5,7},seen.Select(e=>e.Slot).ToArray());
+        Eq(replacement,seen[2]); True(w.TryGet<int>(replacement,out int n)&&n==31);
+        Throws<IOException>(()=>w.VisitOrdered<int>((ArchetypeWorld.Entity e,ref int value)=>throw new IOException()));
+        w.Destroy(replacement);
+    })),
+    ("parallel transforms read old values and match across worker limits", Sync(()=>{
+        foreach(int workers in new[]{1,4})
+        {
+            var w=new ArchetypeWorld(3);
+            var ids=Enumerable.Range(0,100).Select(_=>w.Create()).ToArray();
+            foreach(var e in ids){w.Set(e,e.Slot);if(e.Slot%3==0)w.Set(e,true);}
+            int changed=w.TransformParallel<int>((e,n)=>{
+                True(w.TryGet<int>(ids[(e.Slot+99)%100],out int previous));
+                return previous+n;
+            },workers,ComponentFilter.All.With<bool>());
+            Eq(34,changed);
+            foreach(var e in ids)
+            {
+                True(w.TryGet<int>(e,out int n));
+                Eq(e.Slot+(e.Slot%3==0?(e.Slot+99)%100:0),n);
+            }
+            Eq(0,w.TransformParallel<double>((_,n)=>n,workers));
+        }
+    })),
+    ("parallel failures and cancellation discard staged writes and unlock world", Sync(()=>{
+        var w=new ArchetypeWorld(2);
+        var ids=Enumerable.Range(0,32).Select(_=>w.Create()).ToArray();
+        foreach(var e in ids)w.Set(e,7);
+        Throws<ArgumentOutOfRangeException>(()=>w.TransformParallel<int>((_,n)=>n,0));
+        Throws<AggregateException>(()=>w.TransformParallel<int>((e,n)=>e.Slot==15?throw new IOException():8,4));
+        Throws<AggregateException>(()=>w.TransformParallel<int>((e,n)=>{w.Set(e,3);return 1;},2));
+        Throws<AggregateException>(()=>w.TransformParallel<int>((e,n)=>{w.Destroy(e);return 1;},2));
+        using var cts=new CancellationTokenSource();
+        Throws<OperationCanceledException>(()=>w.TransformParallel<int>((e,n)=>{cts.Cancel();return 1;},2,cancellationToken:cts.Token));
+        foreach(var e in ids)True(w.TryGet<int>(e,out int v)&&v==7);
+        Eq(32,w.TransformParallel<int>((e,n)=>n+1,2)); w.Destroy(ids[0]);
+    })),
     ("hex literals and RGBA channels round trip through numeric scripts", Sync(()=>{
         Eq((double)uint.MaxValue,BrutalScript.Parse("return 0Xffffffff;").Run());
         Eq(1d,BrutalScript.Parse("return match(0xAF){175:1,_:0};").Run());

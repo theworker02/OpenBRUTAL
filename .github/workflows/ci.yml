@@ -77,6 +77,13 @@ jobs:
           grep -F '60,1,6,5,0' route.csv
       - name: Check the lettering host signature without a native library
         run: dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --check samples/scripts/lettering.obr advance/1
+      - name: Compare serial and parallel particle output
+        shell: bash
+        run: |
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --current samples/scripts/current.obr one.png 1
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --current samples/scripts/current.obr four.png 4
+          test -s one.png
+          cmp one.png four.png
       - name: Render a scripted sRGB texture
         shell: bash
         run: |

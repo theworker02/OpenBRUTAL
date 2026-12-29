@@ -1,0 +1,18 @@
+# Return a direction in radians for a particle at (x, y).
+input x;
+input y;
+input tick;
+let centers = [0.27, 0.54, 0.76];
+let heights = [0.61, 0.32, 0.62];
+let clockwise = [1];
+let vx = 0.48;
+let vy = 0.07 * sin(9 * x + tick / 80);
+for (i, center in centers) {
+    let dx = (x - center) * 1.6;
+    let dy = y - heights[i];
+    let spin = contains(clockwise, i) ? 1 : -1;
+    let force = spin * 0.19 / (dx * dx + dy * dy + 0.006);
+    vx -= dy * force;
+    vy += dx * force;
+}
+return atan2(vy, vx);

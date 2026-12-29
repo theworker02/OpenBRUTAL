@@ -132,3 +132,7 @@ The Windows x64 Release run passed 173/173 tests. The 18-frame persistent Vulkan
 ## Script colors and sRGB textures
 
 Windows x64 Release passed 177/177 tests. The 19-frame offscreen Vulkan case checked that tagged RGB bytes (128, 188, 255) reached the linear target as approximately (55, 128, 255) on a Radeon RX 7800 XT. The suite compared 128 seeded pairs of RGBA pixels between script interpolation and mipmap reduction, tested PNG tag round trips and rejected duplicate and late declarations. Linux execution and Windows presentation were not exercised locally.
+
+## Ordered entities and array loops
+
+The Windows x64 Release suite passed 183/183 tests. Cases cover slot reuse, migration, mutable array reads, nested iteration budgets, filtering, worker failure, cancellation and reads of unchanged components. With the supplied script, 3,000 particles and 96 updates, worker limits of one and four produced identical PNG bytes on the same machine. This check does not establish cross-platform bitwise equality or a speedup.

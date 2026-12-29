@@ -133,6 +133,28 @@ Use `ComponentFilter.All.With<Active>().Without<Paused>()` with either `Visit<T>
 
 Record `Set`, `Remove` and `Destroy` through `world.CreateCommandBuffer()` while iterating. After the visitor returns, call `Playback()`. The buffer is single-threaded and tied to the creating world. It captures values by copy and allocates an action per command. Destruction prevents further commands for that entity. Playback validates all generations before applying any change. A failed preflight leaves the queue intact for inspection or `Clear()`. Once application begins, the queue is cleared even on failure. A later allocation error can leave earlier changes applied.
 
+## Ordered visits and parallel updates
+
+```csharp
+var world = new ArchetypeWorld();
+var entity = world.Create();
+world.Set(entity, 5);
+var active = ComponentFilter.All.Without<bool>();
+int updated = world.TransformParallel<int>((e, value) => value + 1, 4, active);
+world.VisitOrdered<int>((ArchetypeWorld.Entity e, ref int value) =>
+{
+    Console.WriteLine($"Slot {e.Slot} holds {value}");
+}, active);
+```
+
+`VisitOrdered<T>` scans live entities by ascending slot, independent of component migration or chunk compaction. Recycling a slot puts the new generation at that position. This is not creation-time ordering. The callback edits components directly. Edits made before an exception remain visible. Use a command buffer for structural changes after the visit.
+
+`TransformParallel<T>` returns the number of matching components. Its second argument is a positive concurrency limit. Supply an optional filter and `cancellationToken`. Each worker receives a handle and a copy of its component. Workers can call `TryGet` to read the unchanged world. Writes, nested visits and command playback are rejected. Keep command buffers and non-thread-safe callbacks out of worker code.
+
+The owner must exclude unrelated concurrent access until the method returns. Computation order is unspecified. Results commit in slot order only after successful completion and a final cancellation check. Cancellation during commit cannot interrupt that commit. A worker exception normally surfaces as `AggregateException`. Failure during computation discards staged component values. External effects cannot be rolled back.
+
+The ordered scan costs time proportional to allocated slots, including holes. Parallel transforms also allocate row references and result storage proportional to matches. Prefer ordinary chunk visitors for small updates that do not require ordering. The [current demo](../samples/OpenBrutal.Playground/CurrentDemo.cs) separates independent computation from order-sensitive compositing.
+
 ## Resource files and logs
 
 `MessageCatalog.ReadJson` loads a trusted UTF-8 resource stream with one object per culture. Each key maps to a .NET composite format string. See [recovery.json](../samples/OpenBrutal.Playground/recovery.json) for the invariant and French entries. A missing key falls back through parent cultures to the empty culture name. Duplicate culture or message keys and malformed templates are errors.

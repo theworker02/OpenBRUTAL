@@ -9,6 +9,33 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
+if (args is ["--current", ..])
+{
+    int limit = Math.Min(64, Environment.ProcessorCount);
+    if (args.Length is not (3 or 4) || (args.Length == 4 &&
+        (!int.TryParse(args[3], out limit) || limit is < 1 or > 64)))
+    {
+        Console.Error.WriteLine("Usage: --current file.obr new.png [workers 1-64]");
+        return 2;
+    }
+    try
+    {
+        CurrentDemo.Run(args[1], args[2], limit);
+        return 0;
+    }
+    catch (AggregateException ex)
+    {
+        Console.Error.WriteLine(ex.Flatten().InnerExceptions[0].Message);
+        return 1;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+        or ArithmeticException or ArgumentException or InvalidOperationException or NotSupportedException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args is ["--pendulum" or "--ricochet" or "--terrain" or "--texture", ..])
 {
     bool terrain = args[0] is "--terrain" or "--texture";

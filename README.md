@@ -246,6 +246,11 @@ return total;
 | `if (condition) { … } else { … }` | Runs one block. The else block is optional. |
 | `repeat (count) { … }` | Evaluates the count once. Requires a nonnegative integer. |
 | `for (i in range(0, n)) { … }` | Iterates from zero to n minus one |
+| `for (value in readings) { … }` | Visits each element in index order |
+| `for (i, value in readings) { … }` | Binds the zero-based index and current value |
+| `contains(a, x)` | Returns 1 for a match and 0 otherwise |
+| `indexOf(a, x)` | Returns the first matching index or −1 |
+| `countOf(a, x)` | Counts exact matches |
 | `break;` and `continue;` | Leave the nearest loop or skip to its next iteration |
 | `1.25e-3` | Scientific notation with an optional signed exponent |
 | `while (condition) { … }` | Tests before each iteration |
@@ -280,6 +285,36 @@ Declare names before use. Inputs and functions belong at the top level. Block va
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
 Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+
+## Simulate a current with 3,000 particles
+
+The [current script](samples/scripts/current.obr) uses three vortex centers and an array of indices to choose which vortices spin clockwise. The [host](samples/OpenBrutal.Playground/CurrentDemo.cs) updates particle positions in parallel, then draws trails in a consistent order. Run these commands from the repository root after a Release build. Choose unused output filenames.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --current samples/scripts/current.obr one.png 1
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --current samples/scripts/current.obr four.png 4
+```
+
+The last argument limits workers to a value between 1 and 64. Omit it to use the processor count capped at 64. Both commands use the same starting positions. Compare the PNGs, then change `let clockwise = [1];` to `let clockwise = [0, 2];` in a copy of the rule to reverse all three vortices.
+
+Here is a smaller example of the same array syntax.
+
+```text
+let readings = [3, 7, 3, 9];
+let ignored = [1, 3];
+let total = 0;
+for (i, value in readings) {
+    if (contains(ignored, i)) { continue; }
+    total += value;
+}
+assert(countOf(readings, 3) == 2);
+assert(indexOf(readings, 9) == 3);
+return total;
+```
+
+This returns `6`. Drop `i,` when you only need the value. Both loop bindings are read-only and scoped to the body. A loop reads each element when it reaches that index, so changing a later element of a mutable array affects a later iteration. Searches evaluate the target once and compare numbers exactly. All loops share the existing iteration budget.
+
+See [ordered visits and parallel updates](docs/runtime.md#ordered-visits-and-parallel-updates) for the C# API.
 
 ## Paint a texture in OpenBRUTAL
 
@@ -565,7 +600,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Interop | Dynamic native library loading, symbol resolution and scoped native calls |
 | Mathematics | SRT transforms, quaternion rotation and axis-aligned bounding boxes/ray tests |
 | Concurrency | Validated dependency DAG, dependency-driven ready queue, bounded workers, failure/cancellation propagation; wave baseline |
-| ECS | Generational entities, sparse sets, fixed SoA chunks, archetype migration, filtered visits and deferred component changes |
+| ECS | Generational entities, sparse sets, fixed SoA chunks, archetype migration, filtered and ordered visits, parallel transforms and deferred component changes |
 | Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ and GLB mesh import, PNG reading and writing, mesh compaction, CPU overlays, bitmap labels and trace plots |
 | Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 

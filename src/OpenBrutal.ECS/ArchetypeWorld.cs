@@ -1,6 +1,6 @@
 namespace OpenBrutal.ECS;
 
-/// <summary>Single-threaded generalized archetype ECS. A component-set signature determines an archetype;
+/// <summary>Single-owner generalized archetype ECS. A component-set signature determines an archetype;
 /// fixed-capacity chunks store typed arrays in SoA form. Adding/removing components migrates the row,
 /// keeping entity generations stable. Iteration forbids structural changes.</summary>
 public sealed partial class ArchetypeWorld
@@ -83,6 +83,7 @@ public sealed partial class ArchetypeWorld
     }
     public void Set<T>(Entity entity,T value) where T:unmanaged
     {
+        if (transforming) throw new InvalidOperationException("Cannot write during parallel computation.");
         var slot=GetSlot(entity);var a=slot.Archetype!;var c=Register<T>();
         if(!a.Columns.ContainsKey(c.Id))
         {

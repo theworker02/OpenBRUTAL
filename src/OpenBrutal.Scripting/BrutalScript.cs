@@ -427,11 +427,55 @@ public sealed partial class BrutalScript
             return body;
         }
 
+        private Statement ArrayLoop(string first, string? second, string array)
+        {
+            Require(')');
+            if (first == second) throw Error("Loop bindings must be distinct.");
+            if (_parameters.ContainsKey(array) || !_lengths.TryGetValue(array, out int length))
+                throw Error($"Expected array '{array}'.");
+            int start = _globals[array];
+            int slot = _nextSlot++;
+            _globals.Add(first, slot);
+            _constants.Add(first);
+            if (second != null)
+            {
+                _globals.Add(second, _nextSlot++);
+                _constants.Add(second);
+            }
+            var body = LoopBody();
+            _globals.Remove(first);
+            _constants.Remove(first);
+            if (second != null)
+            {
+                _globals.Remove(second);
+                _constants.Remove(second);
+            }
+            return frame =>
+            {
+                for (int i = 0; i < length; i++)
+                {
+                    if (--frame.Calls[1] < 0) throw new InvalidOperationException("Loop iteration limit exceeded.");
+                    double value = frame.Globals[start + i];
+                    frame.Globals[slot] = second == null ? value : i;
+                    if (second != null) frame.Globals[slot + 1] = value;
+                    var outcome = body(frame);
+                    if (outcome.Flow == Flow.Break) break;
+                    if (outcome.Flow == Flow.Return) return outcome;
+                }
+                return default;
+            };
+        }
+
         private Statement ForLoop()
         {
             Require('(');
             string counter = NewName();
-            if (Name() != "in" || Name() != "range") throw Error("Expected 'in range'.");
+            string? item = Take(',') ? NewName() : null;
+            if (Name() != "in") throw Error("Expected 'in'.");
+            string sourceName = Name();
+            if (sourceName != "range" || Peek() != '(')
+                return ArrayLoop(counter, item, sourceName);
+            if (item != null) throw Error("Range loops require one counter.");
             Require('(');
             var start = Conditional();
             Require(',');
@@ -693,20 +737,35 @@ public sealed partial class BrutalScript
             }
             string name = Name();
             if (name == "match" && Peek() == '(' && !_functions.ContainsKey(name)) return Match();
-            if ((name is "len" or "sum" or "mean" or "minOf" or "maxOf" or "argmin" or "argmax")
+            if ((name is "len" or "sum" or "mean" or "minOf" or "maxOf" or "argmin" or "argmax"
+                or "contains" or "indexOf" or "countOf")
                 && Peek() == '(' && !_functions.ContainsKey(name))
             {
                 Require('(');
                 string array = Name();
                 if (_parameters.ContainsKey(array) || !_lengths.TryGetValue(array, out int length))
                     throw Error($"Expected array '{array}'.");
+                Expression? needle = null;
+                if (name is "contains" or "indexOf" or "countOf")
+                {
+                    Require(',');
+                    needle = Conditional();
+                }
                 Require(')');
                 if (name == "len") return _ => length;
                 int start = _globals[array];
                 return frame =>
                 {
                     if (--frame.Calls[0] < 0) throw new InvalidOperationException("Function call limit exceeded.");
-                    return Reduce(name, frame.Globals.Slice(start, length));
+                    var values = frame.Globals.Slice(start, length);
+                    if (needle == null) return Reduce(name, values);
+                    double target = needle(frame);
+                    return name switch
+                    {
+                        "contains" => values.Contains(target) ? 1 : 0,
+                        "indexOf" => values.IndexOf(target),
+                        _ => values.Count(target)
+                    };
                 };
             }
             if (!Take('('))
