@@ -36,8 +36,17 @@ public sealed class SnapshotChannel : IDisposable
 
     /// <summary>Send up to 64 consecutive snapshots before waiting for receipts.
     /// Returns total datagrams sent. Only holes in the acknowledged window are retried.</summary>
-    public async ValueTask<int> SendWindowAsync(IReadOnlyList<Snapshot> updates, TimeSpan retryInterval,
-        int maxAttempts, CancellationToken cancellationToken = default)
+    public ValueTask<int> SendWindowAsync(IReadOnlyList<Snapshot> updates, TimeSpan retryInterval,
+        int maxAttempts, CancellationToken cancellationToken = default) =>
+        SendBatch(updates, retryInterval, maxAttempts, false, cancellationToken);
+
+    /// <summary>Send fixed-point positions at 1/1024 unit resolution over the same receipt window.</summary>
+    public ValueTask<int> SendCompactWindowAsync(IReadOnlyList<Snapshot> updates, TimeSpan retryInterval,
+        int maxAttempts, CancellationToken cancellationToken = default) =>
+        SendBatch(updates, retryInterval, maxAttempts, true, cancellationToken);
+
+    private async ValueTask<int> SendBatch(IReadOnlyList<Snapshot> updates, TimeSpan retryInterval,
+        int maxAttempts, bool compact, CancellationToken cancellationToken)
     {
         if (!_socket.Client.Connected) throw new InvalidOperationException("Connect a peer before sending.");
         if (maxAttempts is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
@@ -56,7 +65,7 @@ public sealed class SnapshotChannel : IDisposable
             if (update.Tick < first || update.Tick - first != (ulong)i)
                 throw new ArgumentException("Expected consecutive ticks.", nameof(updates));
             ArgumentNullException.ThrowIfNull(update.Poses);
-            packets[i] = Encode(update.Tick, update.Poses);
+            packets[i] = compact ? CompactSnapshot.Encode(update.Tick, update.Poses) : Encode(update.Tick, update.Poses);
         }
 
         _lastAttemptedTick = first + (ulong)(packets.Length - 1);
@@ -119,7 +128,7 @@ public sealed class SnapshotChannel : IDisposable
         {
             var packet = await _socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             if (SnapshotReceipt.TryDecode(packet.Buffer, out var receipt)) return new(null, receipt);
-            if (!TryDecode(packet.Buffer, out var snapshot)) continue;
+            if (!TryDecode(packet.Buffer, out var snapshot) && !CompactSnapshot.TryDecode(packet.Buffer, out snapshot)) continue;
             bool fresh = Received.Mask == 0 || snapshot.Tick > Received.Latest;
             var next = Received.Record(snapshot.Tick);
             if (includeLate) fresh = next.Contains(snapshot.Tick) && !Received.Contains(snapshot.Tick);

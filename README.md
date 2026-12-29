@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Lumen from source](#lumen-lighting-studio). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Forge from source](#forge-vulkan-lighting). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,55 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Forge Vulkan lighting
+
+![Forge rendered on Vulkan with copper, silver and violet materials, reflected emitters and a tiled floor](docs/gallery/forge.png)
+
+Build `main` and run this command from the repository root on a machine with a Vulkan driver. Forge uses local UDP sockets. The shader modules ship inside the assembly. You only need a shader compiler to change the GLSL.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --forge samples/scripts/forge.obr forge.png
+```
+
+Open `forge.png`. Three emissive spheres and two studio lights illuminate a textured floor and four solid spheres. The terminal reports **120 frames in five windows**, the detected Vulkan device, five lights and seven proxies. If Vulkan is unavailable, [Lumen](#lumen-lighting-studio) exercises the CPU rendering path.
+
+### Change a material or move a light
+
+Edit [forge.obr](samples/scripts/forge.obr) and choose a fresh PNG filename for each run.
+
+| Change | Effect |
+| --- | --- |
+| Lower the fifth gloss value from `0.91` to `0.30` | Broaden the silver sphere’s highlights and soften its reflected colors |
+| Change the amber hue from `21` to `105` | Move the warm light toward green and inspect the floor reflection |
+| Change the period of `oscillate` from `2.8` to `4` | Move the violet emitter by changing its spring target over time |
+| Reduce the return value for index `7` to `0.7` | Lower the exposure across the entire scene |
+
+The script returns packed colors for indices 0–6, exposure for 7, the spring target for 8 and material roughness for 9–15. Time is in seconds.
+
+```mermaid
+flowchart LR
+    A["Scripted spring"] --> B["Continuous disk solver"]
+    B --> C["Compact UDP windows"]
+    C --> D["Interpolated poses"]
+    D --> E["Sphere meshes and proxies"]
+    F["Scripted materials"] --> G["Vulkan mesh shader"]
+    E --> G
+    G --> H["Linear resolve and sRGB PNG"]
+```
+
+The GPU shades the actual triangle meshes. Shadow and reflection rays use a separate set of spheres to approximate the scene. A mesh without a proxy can receive shadows and reflections, but does not automatically appear in them. Read the [Vulkan lighting guide](docs/specifications/persistent-renderer.md#material-lighting) for limits and a C# example.
+
+### Optics and motion functions
+
+| Expression | Result |
+| --- | --- |
+| `reflectance(1.5)` | About 0.04 reflectance at normal incidence from air |
+| `iorFresnel(0, 1.5)` | 1 at grazing incidence using the Schlick approximation |
+| `roughness(0.9)` | About 0.1 from a gloss input in [0, 1], with a minimum roughness of 0.04 |
+| `oscillate(-2, 2, time, 4)` | A cosine cycle from −2 to 2 and back over four seconds |
+
+Index of refraction and period must be positive. The first argument to `iorFresnel` is the view cosine in [0, 1]. For the network format and spring units, see [Forge integration](docs/runtime.md#forge-integration).
 
 ## Lumen lighting studio
 

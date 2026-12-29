@@ -27,6 +27,13 @@ public sealed partial class BrutalScript
     private static double Luminance(uint color) =>
         .2126 * Linear(color, 24) + .7152 * Linear(color, 16) + .0722 * Linear(color, 8);
 
+    private static double Reflectance(double ior)
+    {
+        if (ior <= 0) throw new ArgumentOutOfRangeException(nameof(ior));
+        double r = (ior-1)/(ior+1);
+        return r*r;
+    }
+
     private static uint Hsv(double degrees, double saturation, double value)
     {
         if (saturation is < 0 or > 1 || value is < 0 or > 1)

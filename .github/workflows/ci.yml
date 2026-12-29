@@ -292,6 +292,13 @@ jobs:
           set -euo pipefail
           OPENBRUTAL_REQUIRE_WSI=1 xvfb-run -a dotnet run --project tests/OpenBrutal.Tests -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/vulkan-tests.log"
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/vulkan-tests.log"; then exit 1; fi
+      - name: Render Forge with scripted materials and compact UDP snapshots
+        run: |
+          set -euo pipefail
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --forge samples/scripts/forge.obr "$RUNNER_TEMP/forge.png" 2>&1 | tee "$RUNNER_TEMP/forge.log"
+          if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/forge.log"; then exit 1; fi
+          grep -F '5 lights, 7 proxies.' "$RUNNER_TEMP/forge.log"
+          test -s "$RUNNER_TEMP/forge.png"
       - name: Render received Relay snapshots with trilinear filtering
         run: |
           set -euo pipefail
@@ -312,6 +319,8 @@ jobs:
         with:
           name: vulkan-software-validation
           path: |
+            ${{ runner.temp }}/forge.png
+            ${{ runner.temp }}/forge.log
             ${{ runner.temp }}/relay.png
             ${{ runner.temp }}/triangle.ppm
             ${{ runner.temp }}/scene.ppm

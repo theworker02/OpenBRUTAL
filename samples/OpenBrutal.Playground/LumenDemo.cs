@@ -10,7 +10,7 @@ internal static class LumenDemo
     private const int Frames = 120, Batch = 24;
     private static readonly float[] Radii = [.48f,.56f,.36f,1.04f,1.26f,.74f,.62f];
 
-    public static async Task Run(string file, string output, int workers)
+    public static async Task Run(string file, string output, int workers, bool vulkan = false)
     {
         var rule = BrutalScript.Parse(File.ReadAllText(file));
         if (!rule.InputNames.SequenceEqual(new[] { "index", "time" }))
@@ -58,6 +58,12 @@ internal static class LumenDemo
                 var batch = new Snapshot[Batch];
                 for (int j=0;j<Batch;j++)
                 {
+                    if (vulkan)
+                    {
+                        double target = rule.Run(8,(start+j)/60d);
+                        if (Math.Abs(target)>4) throw new ArgumentException("Spring target outside arena.");
+                        world.ApplySpring(2,new((float)target,-2.6f),1.2f,.76f,1f/60);
+                    }
                     world.Step(1f/60,default);
                     if (world.SweepLimitReached) throw new InvalidOperationException("Impact budget exceeded.");
                     pairs += world.Impacts.Count(hit=>hit.Obstacle<Radii.Length);
@@ -69,7 +75,9 @@ internal static class LumenDemo
                     }
                     batch[j] = new((ulong)(start+j),poses);
                 }
-                sent += await tx.SendWindowAsync(batch,TimeSpan.FromMilliseconds(150),8,stop.Token);
+                var interval = TimeSpan.FromMilliseconds(150);
+                sent += vulkan ? await tx.SendCompactWindowAsync(batch,interval,8,stop.Token)
+                    : await tx.SendWindowAsync(batch,interval,8,stop.Token);
             }
         }
         finally
@@ -98,6 +106,11 @@ internal static class LumenDemo
                 lights.Add(new(p,color*30,Radii[i]*.8f));
             }
             else spheres[i] = new(p,Radii[i],color,i==4 ? .15f : .27f,i==5 ? .25f : .82f);
+        }
+        if (vulkan)
+        {
+            ForgeDemo.Render(output,rule,time,spheres,lights.ToArray());
+            return;
         }
         var studio = new LightStudio(spheres,lights.ToArray());
         var image = studio.Render(1200,720,new(3.5f,7.6f,10),new(.32f,.6f,0),.57f,workers,(float)rule.Run(7,time),.42f);

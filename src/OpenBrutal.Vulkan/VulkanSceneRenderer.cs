@@ -8,8 +8,14 @@ namespace OpenBrutal.Vulkan;
 
 public enum TextureFilter { Nearest, Bilinear, Trilinear }
 
-public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model);
-public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws);
+public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
+{
+    public SurfaceMaterial? Material { get; init; }
+}
+public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws)
+{
+    public SceneLighting? Lighting { get; init; }
+}
 public readonly record struct FrameTicket(long Renderer, ulong Serial, int Slot);
 public sealed record SceneImage(int Width,int Height,ReadOnlyMemory<byte> Rgba,double? GpuMilliseconds)
 {
@@ -45,6 +51,7 @@ public static unsafe partial class VulkanRuntime
         private ulong surface,serial,swapchainBuilds;
         private GeometryRange[] ranges=[];
         private ulong[] descriptorSets=[];
+        private BufferResource[] lightBuffers=[];
         private Slot[] slots=[];
         private bool disposed,faulted;
         private long geometryBytes;
@@ -52,12 +59,13 @@ public static unsafe partial class VulkanRuntime
         public string DeviceName {get;private set;}="";
         public int Width {get;}
         public int Height {get;}
-        public SceneRendererStats Stats=>new(serial,slots.Length,geometryBytes,ranges.Length,descriptorSets.Length,swapchainBuilds,textureMemoryBlocks,textureReservedBytes);
+        public SceneRendererStats Stats=>new(serial,slots.Length,geometryBytes,ranges.Length,descriptorSets.Length/slots.Length,swapchainBuilds,textureMemoryBlocks,textureReservedBytes);
         private readonly record struct GeometryRange(ulong VertexOffset,ulong IndexOffset,uint IndexCount);
         private readonly record struct BufferResource(ulong Buffer,ulong Memory,ulong Size);
         private readonly record struct ImageResource(ulong Image,ulong Memory,ulong View);
         private sealed class Slot
         {
+            internal int Index;
             internal ulong Pool,Fence,Framebuffer,QueryPool,Acquire,AcquireFence;
             internal nint Command;
             internal ImageResource Color,Depth;
@@ -181,9 +189,9 @@ public static unsafe partial class VulkanRuntime
             nint qu=0;D<vkGetDeviceQueue>()(device,family,0,&qu);queue=qu;
             if(queue==0)throw new InvalidOperationException("Null graphics queue.");
             VkPhysicalDeviceMemoryProperties memory=new();I<vkGetPhysicalDeviceMemoryProperties>()(physical,&memory);memoryProperties=memory;
-            CreateGeometry(meshes);CreateMaterials(textures);CreateRenderPassAndPipeline();
             slots=new Slot[frameSlots];
-            for(int i=0;i<slots.Length;i++)slots[i]=CreateSlot();
+            CreateGeometry(meshes);CreateMaterials(textures);CreateRenderPassAndPipeline();
+            for(int i=0;i<slots.Length;i++){slots[i]=CreateSlot();slots[i].Index=i;}
         }
         private BufferResource CreateBuffer(ulong size,uint usage)
         {
@@ -267,7 +275,10 @@ public static unsafe partial class VulkanRuntime
         private void CreateMaterials(TextureData[] textures)
         {
             VkDescriptorSetLayoutBinding b=new(){binding=0,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=1,pBindings=&b};
+            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[2];
+            bindings[0]=b;
+            bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
+            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=2,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
             int texel = Filter == TextureFilter.Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
             int mip = Filter == TextureFilter.Trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -276,17 +287,31 @@ public static unsafe partial class VulkanRuntime
             ulong s=0;Check(D<vkCreateSampler>()(device,&si,null,&s),"vkCreateSampler");sampler=Own(s,h=>D<vkDestroySampler>()(device,h,null));
             var images=CreateTextureImages(textures);
             for(int i=0;i<textures.Length;i++)UploadTexture(images[i],textures[i]);
-            VkDescriptorPoolSize size=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=(uint)textures.Length};
-            VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)textures.Length,poolSizeCount=1,pPoolSizes=&size};
+            int count = textures.Length * slots.Length;
+            lightBuffers = new BufferResource[slots.Length];
+            for (int i=0; i<slots.Length; i++)
+                lightBuffers[i] = Own(CreateBuffer(SceneLighting.Words*16, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), DestroyBuffer);
+            VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[2];
+            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=(uint)count};
+            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,descriptorCount=(uint)count};
+            VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=2,pPoolSizes=sizes};
             ulong p=0;Check(D<vkCreateDescriptorPool>()(device,&pi,null,&p),"vkCreateDescriptorPool");descriptorPool=Own(p,h=>D<vkDestroyDescriptorPool>()(device,h,null));
-            descriptorSets=new ulong[textures.Length];ulong[] layouts=Enumerable.Repeat(descriptorLayout,textures.Length).ToArray();
+            descriptorSets=new ulong[count];ulong[] layouts=Enumerable.Repeat(descriptorLayout,count).ToArray();
             fixed(ulong* l=layouts,sets=descriptorSets)
-            {VkDescriptorSetAllocateInfo ai=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,descriptorPool=descriptorPool,descriptorSetCount=(uint)textures.Length,pSetLayouts=l};
-                Check(D<vkAllocateDescriptorSets>()(device,&ai,sets),"vkAllocateDescriptorSets");}
-            for(int i=0;i<textures.Length;i++)
-            {VkDescriptorImageInfo image=new(){sampler=sampler,imageView=images[i].View,imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-                VkWriteDescriptorSet write=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=&image};
-                D<vkUpdateDescriptorSets>()(device,1,&write,0,null);}
+            {
+                VkDescriptorSetAllocateInfo ai=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,descriptorPool=descriptorPool,descriptorSetCount=(uint)count,pSetLayouts=l};
+                Check(D<vkAllocateDescriptorSets>()(device,&ai,sets),"vkAllocateDescriptorSets");
+            }
+            VkWriteDescriptorSet* writes = stackalloc VkWriteDescriptorSet[2];
+            for(int i=0;i<count;i++)
+            {
+                var lighting=lightBuffers[i/textures.Length];
+                VkDescriptorBufferInfo info=new(){buffer=lighting.Buffer,range=lighting.Size};
+                VkDescriptorImageInfo image=new(){sampler=sampler,imageView=images[i%textures.Length].View,imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                writes[0]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=&image};
+                writes[1]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],dstBinding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,pBufferInfo=&info};
+                D<vkUpdateDescriptorSets>()(device,2,writes,0,null);
+            }
         }
         // Pack only optimal-tiled, sampled RGBA images together. No mixed buffer/image
         // granularity classes, aliasing, sparse or external resources are supported.
@@ -429,24 +454,38 @@ public static unsafe partial class VulkanRuntime
             float.IsFinite(m.M21)&&float.IsFinite(m.M22)&&float.IsFinite(m.M23)&&float.IsFinite(m.M24)&&
             float.IsFinite(m.M31)&&float.IsFinite(m.M32)&&float.IsFinite(m.M33)&&float.IsFinite(m.M34)&&
             float.IsFinite(m.M41)&&float.IsFinite(m.M42)&&float.IsFinite(m.M43)&&float.IsFinite(m.M44);
-        private (MeshDraw Draw,Push Constants)[] Prepare(SceneFrame frame)
+        private readonly record struct Prepared((MeshDraw Draw,Push Constants)[] Draws, SceneLighting? Lighting);
+        private Prepared Prepare(SceneFrame frame)
         {
-            if(!Finite(frame.ViewProjection)||!float.IsFinite(frame.LightDirection.LengthSquared())||frame.LightDirection.LengthSquared()<1e-12f||
-                !float.IsFinite(frame.Ambient)||frame.Ambient<0||frame.Ambient>1||frame.Draws.Length>16384)throw new ArgumentException("Invalid scene frame.");
-            var draws=new (MeshDraw,Push)[frame.Draws.Length];Vector4 light=new(Vector3.Normalize(frame.LightDirection),frame.Ambient);
+            if(!Finite(frame.ViewProjection) || frame.Draws.Length>16384) throw new ArgumentException("Invalid scene frame.");
+            Vector4 light = default;
+            if (frame.Lighting == null)
+            {
+                if (!float.IsFinite(frame.LightDirection.LengthSquared()) || frame.LightDirection.LengthSquared()<1e-12f ||
+                    !(frame.Ambient is >= 0 and <= 1)) throw new ArgumentException("Invalid directional lighting.");
+                light = new(Vector3.Normalize(frame.LightDirection),frame.Ambient);
+            }
+            var draws=new (MeshDraw,Push)[frame.Draws.Length];
             for(int i=0;i<draws.Length;i++)
             {
                 var draw=frame.Draws.Span[i];var m=draw.Model;
-                if((uint)draw.Mesh>=(uint)ranges.Length||(uint)draw.Texture>=(uint)descriptorSets.Length||!Finite(m)||
+                if((uint)draw.Mesh>=(uint)ranges.Length||(uint)draw.Texture>=(uint)(descriptorSets.Length/slots.Length)||!Finite(m)||
                    m.M14!=0||m.M24!=0||m.M34!=0||m.M44!=1||!Matrix4x4.Invert(m,out var inverse)||!Finite(inverse))throw new ArgumentException("Invalid mesh, material or affine transform.");
                 Matrix4x4 normal=Matrix4x4.Transpose(inverse),mvp=m*frame.ViewProjection;
                 if(!Finite(mvp))throw new ArgumentException("Nonfinite MVP.");
-                draws[i]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,0),N1=new(normal.M21,normal.M22,normal.M23,0),N2=new(normal.M31,normal.M32,normal.M33,0),Light=light});
+                if (frame.Lighting == null && draw.Material != null)
+                    throw new ArgumentException("Surface materials require SceneLighting.");
+                draws[i]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,m.M41),
+                    N1=new(normal.M21,normal.M22,normal.M23,m.M42),N2=new(normal.M31,normal.M32,normal.M33,m.M43),
+                    Light=frame.Lighting?.Pack(draw.Material) ?? light});
             }
-            return draws;
+            return new(draws,frame.Lighting);
         }
-        private void RecordDraw(Slot s,(MeshDraw Draw,Push Constants)[] draws,bool readback)
+        private void RecordDraw(Slot s,Prepared prepared,bool readback)
         {
+            if (prepared.Lighting is { } scene)
+                WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(scene.Data.AsSpan()));
+            var draws = prepared.Draws;
             nint cmd=s.Command;
             Check(D<vkResetCommandPool>()(device,s.Pool,0),"vkResetCommandPool");ulong fence=s.Fence;Check(D<vkResetFences>()(device,1,&fence),"vkResetFences");
             Begin(cmd);
@@ -457,7 +496,7 @@ public static unsafe partial class VulkanRuntime
             D<vkCmdBeginRenderPass>()(cmd,&ri,VK_SUBPASS_CONTENTS_INLINE);D<vkCmdBindPipeline>()(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
             foreach(var draw in draws)
             {
-                var range=ranges[draw.Draw.Mesh];ulong buffer=geometry,offset=range.VertexOffset,set=descriptorSets[draw.Draw.Texture];Push push=draw.Constants;
+                var range=ranges[draw.Draw.Mesh];ulong buffer=geometry,offset=range.VertexOffset,set=descriptorSets[s.Index*(descriptorSets.Length/slots.Length)+draw.Draw.Texture];Push push=draw.Constants;
                 D<vkCmdBindVertexBuffers>()(cmd,0,1,&buffer,&offset);D<vkCmdBindIndexBuffer>()(cmd,geometry,range.IndexOffset,VK_INDEX_TYPE_UINT32);
                 D<vkCmdBindDescriptorSets>()(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout,0,1,&set,0,null);
                 D<vkCmdPushConstants>()(cmd,pipelineLayout,ShaderStages,0,128,&push);

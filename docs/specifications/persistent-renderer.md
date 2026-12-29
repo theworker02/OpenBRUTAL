@@ -1,4 +1,30 @@
-# Persistent Vulkan scene renderer (alpha.4)
+# Persistent Vulkan scene renderer (alpha.5 development)
+
+## Material lighting
+
+Attach `SceneLighting` to a `SceneFrame` to select the material shader. The example assumes `vp` and `eye` describe the same camera and the renderer has a unit sphere mesh and a white texture at index zero.
+
+```csharp
+var proxy = new LitSphere(Vector3.Zero, 1, Vector3.One);
+var lighting = new SceneLighting(eye, new Vector3(0.04f), 1.2f,
+    [new StudioLight(new Vector3(1, 3, 2), new Vector3(24, 18, 12), 0.4f)],
+    [proxy]);
+var draw = new MeshDraw(0, 0, Matrix4x4.Identity)
+{
+    Material = new SurfaceMaterial(0.22f, 0.8f, 0, 1)
+};
+var frame = new SceneFrame(vp, default, 0, new[] { draw }) { Lighting = lighting };
+var image = renderer.Render(frame);
+```
+
+- `SceneLighting` copies up to eight lights and sixteen sphere proxies. Power, ambient, proxy color and emission use linear RGB. Exposure is a positive multiplier up to 64.
+- `SurfaceMaterial` accepts roughness from 0.04 to 1, metallic fraction from 0 to 1 and emission from 0 to 1,000. The optional one-based proxy index suppresses self-intersections. Zero means no associated proxy. Omitted materials use roughness 0.5 and zero metallic fraction and emission.
+- The sampled texture supplies base color. An emissive surface needs an explicit light to illuminate nearby objects. Use a matching emissive proxy to make it appear in reflections. Proxy color and emission are independent of the draw texture.
+- Direct lighting uses GGX highlights, Smith masking and Schlick Fresnel. Light radius controls shadow penumbra and highlight spread. Shadows use projected spheres. Reflections select the closest sphere hit, approximate its diffuse illumination and blend toward a sky gradient with increasing roughness. There is no recursive ray tracing or automatic triangle-level visibility.
+- The frame uses a 784-byte std140 uniform buffer per slot. Descriptor sets pair each texture with a slot buffer. Slot fences protect uploads across simultaneous frames. The 128-byte push block retains the MVP, stores translation in the normal matrix padding and reuses the final vector for material controls. The vertex shader recovers world positions from the inverse-transpose normal transform.
+- The fragment shader tone maps into linear UNORM. For PNG export, resolve supersampling in linear space before `TextureData.ToSrgb()`. It preserves alpha and mip levels and leaves tagged textures unchanged.
+
+See [ForgeDemo](../../samples/OpenBrutal.Playground/ForgeDemo.cs) for a complete render.
 
 ## API and resource ownership
 
@@ -8,7 +34,7 @@ A single vertex/index buffer packs meshes into aligned ranges; each indexed draw
 
 ## Drawing and synchronization
 
-Each slot owns a command pool/buffer, fence, color and depth attachments, framebuffer, host-visible readback and, where supported, timestamp query pool. Explicit external render-pass dependencies order attachment transitions after earlier copy/blit reads and attachment writes, and order color writes before copy/blit reads. The pipeline is created once. A frame contains a view-projection matrix, light direction, ambient fraction and a list of mesh/texture/model selections. The vertex format is position/normal/UV (32 bytes), with 32-bit index values; the 128-byte push constant payload carries MVP, inverse-transpose normal matrix and light. The shader performs directional Lambert diffuse lighting with ambient, sampled texture color, and depth testing. The color attachment is RGBA8 UNORM, and supported D32 or D16 depth formats are selected during initialization. This is unlit-ambient plus directional shading, not physically based lighting.
+Each slot owns a command pool/buffer, fence, color and depth attachments, framebuffer, host-visible readback and, where supported, timestamp query pool. Explicit external render-pass dependencies order attachment transitions after earlier copy/blit reads and attachment writes, and order color writes before copy/blit reads. The pipeline is created once. A frame contains a view-projection matrix, light direction, ambient fraction and a list of mesh/texture/model selections. The vertex format is position/normal/UV (32 bytes), with 32-bit index values; the 128-byte push constant payload carries MVP, inverse-transpose normal matrix and light. The shader performs directional Lambert diffuse lighting with ambient, sampled texture color, and depth testing. The color attachment is RGBA8 UNORM, and supported D32 or D16 depth formats are selected during initialization. This directional path remains the default for existing callers.
 
 `SceneCamera.Perspective` uses System.Numerics row-vector conventions, a 0–1 clip depth and Vulkan Y inversion. Compose model transforms in that same convention. Draws are opaque and matrices must be finite and affine with invertible normal transforms.
 

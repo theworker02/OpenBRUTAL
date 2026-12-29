@@ -1,0 +1,13 @@
+# Three area emitters and four solid surfaces.
+input index;
+input time;
+if (index == 7) { return 1.45; }
+if (index == 8) { return oscillate(-2.6, 2.0, time, 2.8); }
+let gloss = [0.78, 0.78, 0.8, 0.74, 0.91, 0.58, 0.77];
+if (index >= 9) { return roughness(gloss[index - 9]); }
+let glass = reflectance(1.5);
+let rim = iorFresnel(0.22, 1.5);
+let palette = [hsv(178, 0.98, 1), hsv(21, 0.97, 1), hsv(267, 0.92, 1),
+               0xEA7637FF, 0xD8E6F2FF, mixColor(0x441C98FF, 0xFFFFFFFF, glass),
+               mixColor(0x007A84FF, 0x67EEDCFF, rim)];
+return palette[index];

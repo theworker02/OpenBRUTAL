@@ -9,10 +9,16 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--relay" or "--lumen", ..])
+if (args is ["--relay" or "--lumen" or "--forge", ..])
 {
     try
     {
+        if (args[0] == "--forge")
+        {
+            if (args.Length != 3) throw new ArgumentException("Usage: --forge file.obr new.png");
+            await LumenDemo.Run(args[1], args[2], 1, vulkan: true);
+            return 0;
+        }
         if (args[0] == "--lumen")
         {
             if (args.Length != 4 || !int.TryParse(args[3], out int workers) || workers is < 1 or > 128)

@@ -37,6 +37,22 @@ public sealed partial class TextureData
         return image;
     }
 
+    /// <summary>Convert a linear RGBA8 image to sRGB for display, preserving alpha and the mip chain.</summary>
+    public TextureData ToSrgb()
+    {
+        if (IsSrgb) return this;
+        var output = (byte[])pixels.Clone();
+        Span<byte> lut = stackalloc byte[256];
+        for (int i=0; i<lut.Length; i++) lut[i] = Srgb.Encode(i/255d);
+        for (int i=0; i<output.Length; i+=4)
+        {
+            output[i] = lut[output[i]];
+            output[i+1] = lut[output[i+1]];
+            output[i+2] = lut[output[i+2]];
+        }
+        return new(Width,Height,output,_next?.ToSrgb(),true,0);
+    }
+
     /// <summary>Build all levels to 1x1. Filter straight-alpha RGBA8 in linear light.</summary>
     public TextureData WithMipmaps() => _next != null || (Width == 1 && Height == 1)
         ? this : Build(Width, Height, pixels);

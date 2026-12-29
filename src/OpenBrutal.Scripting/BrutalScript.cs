@@ -990,7 +990,9 @@ public sealed partial class BrutalScript
                 "every" or "random" => 1,
                 "chance" or "step" or "noise2" or "over" => 2,
                 "rgb" or "mixColor" or "hsv" => 3,
-                "expose" or "addLight" or "fresnel" or "falloff" => 2,
+                "expose" or "addLight" or "fresnel" or "falloff" or "iorFresnel" => 2,
+                "roughness" or "reflectance" => 1,
+                "oscillate" => 4,
                 "rgba" => 4,
                 "triangle" or "ease" => 1,
                 "wrap" or "deltaAngle" => 2,
@@ -1056,6 +1058,13 @@ public sealed partial class BrutalScript
                         "mixAngle" => a + DeltaAngle(a, b) * c,
                         "inverseLerp" => InverseLerp(a, b, c),
                         "bezier" => double.Lerp(double.Lerp(a, b, d), double.Lerp(b, c, d), d),
+                        "reflectance" => Reflectance(a),
+                        "iorFresnel" => a is >= 0 and <= 1 ? double.Lerp(Reflectance(b), 1, Math.Pow(1-a,5))
+                            : throw new ArgumentOutOfRangeException("cosine"),
+                        "roughness" => a is >= 0 and <= 1 ? Math.Max(.04,1-a)
+                            : throw new ArgumentOutOfRangeException("gloss"),
+                        "oscillate" => d > 0 ? double.Lerp(a,b,.5-.5*Math.Cos(Math.Tau*(Wrap(c,d)/d)))
+                            : throw new ArgumentOutOfRangeException("period"),
                         "damp" => Damp(a, b, c, d),
                         "noise2" => Noise(a, b),
                         "radians" => double.DegreesToRadians(a),

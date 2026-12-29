@@ -11,7 +11,7 @@ python3 tools/vulkan/generate.py /path/to/Vulkan-Headers/registry/vk.xml
 python3 tools/vulkan/generate.py --verify /path/to/Vulkan-Headers/registry/vk.xml
 ```
 
-No registry download is required to build; generated C# and C fixtures are checked in. The intentionally narrow allowlist generates 78 core/KHR structs and unions, 92 delegates and 146 constants. Primitive aliases, handles, pointer nesting and fixed arrays and overlapping union fields are represented using C# unmanaged types; unneeded pointed-to structs are opaque void pointers. Unsupported by-value types and multi-dimensional arrays fail generation.
+No registry download is required to build; generated C# and C fixtures are checked in. The intentionally narrow allowlist generates 79 core/KHR structs and unions, 92 delegates and 151 constants. Primitive aliases, handles, pointer nesting and fixed arrays and overlapping union fields are represented using C# unmanaged types; unneeded pointed-to structs are opaque void pointers. Unsupported by-value types and multi-dimensional arrays fail generation.
 
 ## Native layout verification
 
@@ -23,7 +23,7 @@ gcc -I/path/to/Vulkan-Headers/include tools/vulkan/abi-layout.c -o /tmp/vulkan-l
 OPENBRUTAL_VULKAN_ABI_FIXTURE=/tmp/vulkan-abi.txt dotnet run --project tests/OpenBrutal.Tests -c Release
 ```
 
-The committed Linux x64 fixture contains 713 native sizes and offsets; tests compare C# marshaling layouts field-by-field. The same C fixture can be compiled on Windows with clang or MSVC and provided via the environment variable. Windows CI additionally compiles a native x64 fixture with Clang and runs the same comparisons; ARM64 verification is still outstanding.
+The committed Linux x64 fixture contains 717 native sizes and offsets; tests compare C# marshaling layouts field-by-field. The same C fixture can be compiled on Windows with clang or MSVC and provided via the environment variable. Windows CI additionally compiles a native x64 fixture with Clang and runs the same comparisons; ARM64 verification is still outstanding.
 
 ## Software Vulkan
 
@@ -32,7 +32,7 @@ Install a compatible Vulkan loader and Mesa Lavapipe (e.g. mesa-vulkan-drivers i
 
 ## Original shaders
 
-The committed SPIR-V words are generated from the four original GLSL sources with glslang 15.2.0:
+The committed SPIR-V words are generated from the four original GLSL sources with glslang 16.6.0. Use `--mesh-only` to limit generation or verification to the mesh pair.
 
 ```sh
 python3 tools/vulkan/compile-shaders.py --compiler glslangValidator

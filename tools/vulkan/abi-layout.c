@@ -689,6 +689,10 @@ int main(void) {
     printf("VkDescriptorImageInfo.sampler offset %zu\n", offsetof(VkDescriptorImageInfo, sampler));
     printf("VkDescriptorImageInfo.imageView offset %zu\n", offsetof(VkDescriptorImageInfo, imageView));
     printf("VkDescriptorImageInfo.imageLayout offset %zu\n", offsetof(VkDescriptorImageInfo, imageLayout));
+    printf("VkDescriptorBufferInfo size %zu\n", sizeof(VkDescriptorBufferInfo));
+    printf("VkDescriptorBufferInfo.buffer offset %zu\n", offsetof(VkDescriptorBufferInfo, buffer));
+    printf("VkDescriptorBufferInfo.offset offset %zu\n", offsetof(VkDescriptorBufferInfo, offset));
+    printf("VkDescriptorBufferInfo.range offset %zu\n", offsetof(VkDescriptorBufferInfo, range));
     printf("VkWriteDescriptorSet size %zu\n", sizeof(VkWriteDescriptorSet));
     printf("VkWriteDescriptorSet.sType offset %zu\n", offsetof(VkWriteDescriptorSet, sType));
     printf("VkWriteDescriptorSet.pNext offset %zu\n", offsetof(VkWriteDescriptorSet, pNext));

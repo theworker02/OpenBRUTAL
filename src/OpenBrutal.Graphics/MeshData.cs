@@ -33,6 +33,34 @@ public sealed class MeshData
         foreach(uint index in this.indices)if(index>=this.vertices.Length)throw new ArgumentException("Index outside vertex range.",nameof(indices));
     }
     private static bool Finite(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
+    /// <summary>Unit radius UV sphere with a duplicated texture seam and nondegenerate polar triangles.</summary>
+    public static MeshData Sphere(int segments = 48, int rings = 24)
+    {
+        if (segments is < 3 or > 512) throw new ArgumentOutOfRangeException(nameof(segments));
+        if (rings is < 2 or > 256) throw new ArgumentOutOfRangeException(nameof(rings));
+        var vertices = new MeshVertex[(segments+1)*(rings+1)];
+        var indices = new uint[6*segments*(rings-1)];
+        int cursor = 0;
+        for (int row=0; row<=rings; row++)
+        {
+            float v = (float)row / rings;
+            var (radius,y) = MathF.SinCos(v*MathF.PI);
+            for (int col=0; col<=segments; col++)
+            {
+                float u = (float)col / segments;
+                var (z,x) = MathF.SinCos(col == segments ? 0 : u*MathF.Tau);
+                Vector3 point = row == 0 ? Vector3.UnitY : row == rings ? -Vector3.UnitY : new(radius*x,y,radius*z);
+                uint a = (uint)(row*(segments+1)+col);
+                vertices[a] = new(point,point,new(u,v));
+                if (col == segments || row == rings) continue;
+                uint b = a+(uint)segments+1;
+                if (row > 0) { indices[cursor++]=a; indices[cursor++]=a+1; indices[cursor++]=b; }
+                if (row < rings-1) { indices[cursor++]=a+1; indices[cursor++]=b+1; indices[cursor++]=b; }
+            }
+        }
+        return new(vertices,indices);
+    }
+
     /// <summary>Closed cylinder centered on the Y axis, unit height and diameter, with a UV seam.</summary>
     public static MeshData Cylinder(int segments = 32)
     {

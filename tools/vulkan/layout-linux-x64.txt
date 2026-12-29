@@ -684,6 +684,10 @@ VkDescriptorImageInfo size 24
 VkDescriptorImageInfo.sampler offset 0
 VkDescriptorImageInfo.imageView offset 8
 VkDescriptorImageInfo.imageLayout offset 16
+VkDescriptorBufferInfo size 24
+VkDescriptorBufferInfo.buffer offset 0
+VkDescriptorBufferInfo.offset offset 8
+VkDescriptorBufferInfo.range offset 16
 VkWriteDescriptorSet size 64
 VkWriteDescriptorSet.sType offset 0
 VkWriteDescriptorSet.pNext offset 8

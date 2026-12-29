@@ -19,6 +19,136 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("script optics, gloss and cosine oscillation have defined limits", Sync(()=>{
+        Near(.04f,(float)BrutalScript.Parse("return reflectance(1.5);").Run());
+        Eq(1d,BrutalScript.Parse("return iorFresnel(0,1.5);").Run());
+        Near(.04f,(float)BrutalScript.Parse("return iorFresnel(1,1.5);").Run());
+        Eq(.04d,BrutalScript.Parse("return roughness(1);").Run());
+        Eq(1d,BrutalScript.Parse("return roughness(0);").Run());
+        Eq(7d,BrutalScript.Parse("return oscillate(2,7,-1,2);").Run());
+        Eq(2d,BrutalScript.Parse("return oscillate(2,7,4,2);").Run());
+        foreach(var expr in new[]{"roughness(2)","reflectance(0)","iorFresnel(-1,1)","oscillate(0,1,2,0)"})
+            Throws<ArgumentException>(()=>BrutalScript.Parse("return "+expr+";").Run());
+    })),
+    ("implicit spring control converges and resists stiff timesteps", Sync(()=>{
+        var w=new RigidWorld2D();
+        int id=w.AddCircle(new(default),.4f);
+        var target=new Vector2(2,1);
+        for(int i=0;i<120;i++)
+        {
+            w.ApplySpring(id,target,2,1,1f/60);
+            w.Step(1f/60,default);
+            True(w[id].Position.X<=2.00001f);
+        }
+        Near(0,Vector2.Distance(target,w[id].Position));
+        w.ApplySpring(id,default,10000,1,.5f);
+        w.Step(.5f,default);
+        True(w[id].Position.Length()<.001f);
+        var before=w[id];
+        Throws<ArgumentException>(()=>w.ApplySpring(id,new(float.NaN,0),1,1,1));
+        Throws<ArgumentOutOfRangeException>(()=>w.ApplySpring(id,default,1,-1,1));
+        Eq(before,w[id]);
+        int wall=w.AddBox(new(new(5,5)),Vector2.One,0);
+        Throws<ArgumentException>(()=>w.ApplySpring(wall,default,1,1,1));
+    })),
+    ("OBQ1 encodes the full compact pose range and rejects malformed updates", Sync(()=>{
+        var poses=Enumerable.Range(0,74).Select(i=>new Pose(i-37,new(-32,31.9990234375f,i/17f))).ToArray();
+        var bytes=CompactSnapshot.Encode(ulong.MaxValue,poses);
+        Eq(752,bytes.Length);
+        True(CompactSnapshot.TryDecode(bytes,out var copy));
+        Eq(ulong.MaxValue,copy.Tick);
+        for(int i=0;i<poses.Length;i++)
+        {
+            Eq(poses[i].Id,copy.Poses[i].Id);
+            True(Vector3.Distance(poses[i].Position,copy.Poses[i].Position)<=CompactSnapshot.Unit/2);
+        }
+        True(!SnapshotChannel.TryDecode(bytes,out _));
+        True(!CompactSnapshot.TryDecode(bytes.AsSpan(1),out _));
+        bytes.AsSpan(12,4).CopyTo(bytes.AsSpan(22));
+        True(!CompactSnapshot.TryDecode(bytes,out _));
+        Throws<ArgumentException>(()=>CompactSnapshot.Encode(1,[poses[0],poses[0]]));
+        foreach(float bad in new[]{32f,-32.1f,float.NaN,float.PositiveInfinity})
+            Throws<ArgumentOutOfRangeException>(()=>CompactSnapshot.Encode(0,[new(1,new(bad,0,0))]));
+    })),
+    ("compact windows preflight all poses and share the full precision receipt sequence",async ()=>{
+        using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        a.Connect(b.LocalEndpoint);
+        b.Connect(a.LocalEndpoint);
+        var interval=TimeSpan.FromMilliseconds(200);
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await ThrowsAsync<ArgumentOutOfRangeException>(()=>a.SendCompactWindowAsync(
+            [new(1,[]),new(2,[new(7,new(32,0,0))])],interval,2,stop.Token).AsTask());
+        var send=a.SendCompactWindowAsync([new(1,[new(7,new(.1234f,0,0))]),new(2,[])],interval,5,stop.Token);
+        var first=(await b.ReceiveWindowAsync(stop.Token)).Update!.Value;
+        True(Math.Abs(first.Poses.Single().Position.X-.1234f)<=CompactSnapshot.Unit/2);
+        Eq(2UL,(await b.ReceiveWindowAsync(stop.Token)).Update!.Value.Tick);
+        await send;
+        var last=a.SendConfirmedAsync(new(3,[]),interval,5,stop.Token);
+        Eq(3UL,(await b.ReceiveWindowAsync(stop.Token)).Update!.Value.Tick);
+        await last;
+        True(b.Received.Contains(1));
+    }),
+    ("sphere triangles face outwards and close their UV seam",Sync(()=>{
+        var sphere=MeshData.Sphere(12,6);
+        Eq(360,sphere.Indices.Length);
+        Eq(sphere.Vertices[13].Position,sphere.Vertices[25].Position);
+        for(int i=0;i<sphere.Indices.Length;i+=3)
+        {
+            var a=sphere.Vertices[(int)sphere.Indices[i]];
+            var b=sphere.Vertices[(int)sphere.Indices[i+1]];
+            var c=sphere.Vertices[(int)sphere.Indices[i+2]];
+            True(Vector3.Dot(a.Normal,Vector3.Cross(b.Position-a.Position,c.Position-a.Position))>0);
+        }
+        Throws<ArgumentOutOfRangeException>(()=>MeshData.Sphere(2,1));
+    })),
+    ("display conversion preserves alpha and sublevels",Sync(()=>{
+        var linear=new TextureData(2,1,[128,0,255,37,128,0,255,37]).WithMipmaps();
+        var display=linear.ToSrgb();
+        True(display.IsSrgb && ReferenceEquals(display,display.ToSrgb()));
+        Eq(2,display.MipCount);
+        Sequence(new byte[]{188,0,255,37},display.GetMipLevel(1).Rgba.ToArray());
+        Eq((byte)128,linear.Rgba[0]);
+    })),
+    ("lighting limits reject invalid inputs before GPU submission",Sync(()=>{
+        Throws<ArgumentException>(()=>new SceneLighting(default,default,1,new StudioLight[9],[]));
+        Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[],new LitSphere[17]));
+        Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[new(default,new(-1))],[]));
+        Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[],[new(default,0,default)]));
+    })),
+    ("Vulkan lit draws isolate in-flight lights and resolve proxy shadows and reflections",Sync(()=>{
+        var status=VulkanRuntime.SceneRenderer.TryCreate(96,96,[MeshData.Quad()],[TextureData.Solid(200,200,200)],
+            out var renderer,out var error);
+        if(status==VulkanSmokeStatus.Unavailable && Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")return;
+        if(renderer==null)throw new Exception(error);
+        using(renderer)
+        {
+            Eq(1,renderer.Stats.Textures);
+            SceneFrame Frame(Vector3 power, LitSphere[] proxies, SurfaceMaterial material) =>
+                new(Matrix4x4.Identity,default,0,new MeshDraw[]{
+                    new(0,0,Matrix4x4.CreateTranslation(0,0,.25f)){ Material=material }})
+                { Lighting=new SceneLighting(new(0,0,2),default,1,[new(new(0,0,1.25f),power,.1f)],proxies) };
+            int Value(SceneImage image,int channel=0)=>image.Rgba.Span[(48*96+48)*4+channel];
+            var matte=new SurfaceMaterial(.8f,0);
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(Vector3.One,[],new(.1f,1,0,1))));
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(Vector3.One,[],new(0,0))));
+            var red=renderer.SubmitFrame(Frame(4*Vector3.UnitX,[],matte));
+            var green=renderer.SubmitFrame(Frame(4*Vector3.UnitY,[],matte));
+            var g=renderer.Collect(green);
+            var r=renderer.Collect(red);
+            True(Value(g,1)>Value(g)+60 && Value(r)>Value(r,1)+60);
+            var occluder=new LitSphere(new(0,0,.75f),.22f,Vector3.Zero);
+            var dark=renderer.Render(Frame(4*Vector3.UnitX,[occluder],matte));
+            True(Value(dark)<Value(r)-50);
+            var mirror=new SurfaceMaterial(.1f,1);
+            var emissive=occluder with { Emission=new Vector3(0,0,4) };
+            var reflected=renderer.Render(Frame(default,[emissive],mirror));
+            var plain=renderer.Render(Frame(default,[],mirror));
+            True(Value(reflected,2)>Value(plain,2)+80);
+            var self=renderer.Render(Frame(default,[emissive],mirror with { Proxy=1 }));
+            Eq(Value(plain,2),Value(self,2));
+        }
+    })),
     ("light script functions use degree hue, linear exposure and bounded inputs", Sync(()=>{
         Eq(0xff0000ffu,(uint)BrutalScript.Parse("return hsv(360,1,1);").Run());
         Eq(0x00ff00ffu,(uint)BrutalScript.Parse("return hsv(120,1,1);").Run());
@@ -2574,7 +2704,7 @@ static void VerifyVulkanAbi()
         if(actual!=expected)throw new Exception($"{parts[0]} {parts[1]}: C {expected}, managed {actual}");
         checks++;
     }
-    True(checks>=713);Console.WriteLine($"  Verified {checks} native C layout values.");
+    True(checks>=717);Console.WriteLine($"  Verified {checks} native C layout values.");
 }
 static string CLibrary()=>OperatingSystem.IsWindows()?"ucrtbase.dll":"libc.so.6";
 

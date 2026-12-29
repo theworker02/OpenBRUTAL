@@ -112,6 +112,24 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { Velocity = velocity };
     }
 
+    /// <summary>Apply the implicit velocity update for a damped spring at the center of mass.
+    /// Call before Step with the same timestep. Frequency is in Hz, damping ratio 1 is critical.</summary>
+    public void ApplySpring(int id, Vector2 target, float hertz, float dampingRatio, float seconds)
+    {
+        var body = _bodies[id];
+        if (body.InvMass == 0) throw new ArgumentException("Spring requires a dynamic body.", nameof(id));
+        if (!Finite(target)) throw new ArgumentException("Invalid spring target.", nameof(target));
+        if (!(hertz is > 0 and <= 10000)) throw new ArgumentOutOfRangeException(nameof(hertz));
+        if (!(dampingRatio is >= 0 and <= 100)) throw new ArgumentOutOfRangeException(nameof(dampingRatio));
+        if (!float.IsFinite(seconds) || seconds <= 0) throw new ArgumentOutOfRangeException(nameof(seconds));
+        double omega = Math.Tau * hertz, phase = omega * seconds;
+        double inverse = 1 / (1 + phase * (2 * dampingRatio + phase));
+        var velocity = body.State.Velocity * (float)inverse +
+            (target-body.Center) * (float)(inverse * omega * phase);
+        if (!Finite(velocity)) throw new ArithmeticException("Spring velocity overflow.");
+        body.State = body.State with { Velocity = velocity };
+    }
+
     /// <summary>Apply a world-space impulse. Omitting the point applies it at the center.</summary>
     public void ApplyImpulse(int id, Vector2 impulse, Vector2? point = null)
     {

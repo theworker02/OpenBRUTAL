@@ -258,6 +258,27 @@ Bind two `SnapshotChannel` instances to loopback port zero. Connect each to the 
 
 The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then up to 74 records with a signed 32-bit ID and three finite 32-bit floating-point coordinates. Fields use little-endian order. The packet length determines record count. Maximum size is 1,196 bytes. Receivers discard invalid packets, duplicate IDs and updates at or below the last delivered tick. UDP can lose updates. This sample transport is for trusted peers and provides no authentication, encryption, discovery or session management.
 
+## Forge integration
+
+### Spring control
+
+Call `world.ApplySpring(id, target, hertz, dampingRatio, seconds)` once before each `Step` using the same timestep. The target is a world-space point. The implicit spring updates center velocity without applying torque. Its frequency is mass-independent. Damping ratio 1 is critical. Smaller ratios permit oscillation. Accepted frequency is greater than zero through 10,000 Hz and damping ranges from zero to 100. Only dynamic bodies accept spring control.
+
+### Compact UDP snapshots
+
+`SendCompactWindowAsync` uses the existing selective receipt and retry logic with an alternative OBQ1 payload. Keep increasing ticks across both compact and full-precision windows. A connected receiver running `ReceiveWindowAsync` accepts both. Use this format only when both endpoints support it. TCP snapshot streams continue to use OBS1.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 bytes | ASCII OBQ1 |
+| 4 | 8 bytes | Unsigned little-endian tick |
+| 12 + 10i | 4 bytes | Signed little-endian pose ID |
+| 16 + 10i | 6 bytes | Three signed little-endian 16-bit coordinates |
+
+Each coordinate represents 1/1024 of a world unit. Encoding rounds to the nearest integer with ties to even. Values outside [−32, 31.9990234375], nonfinite values and duplicate IDs fail before any packet in a batch is sent. The absolute error per axis is at most 1/2048. For larger worlds use full-precision snapshots. The limit remains 74 poses per packet.
+
+Forge sends seven poses in 82 bytes per tick compared with 124 bytes for OBS1. Counts exclude receipts, retries and network headers. The simulation keeps its full precision. The receiver uses the decoded values for rendering only. This trusted-peer demo uses loopback sockets without authentication or encryption.
+
 ## Lumen integration
 
 ### Shared collision times

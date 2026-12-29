@@ -82,7 +82,9 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Add hexadecimal literals, RGBA operations and a full-color texture host.
 - [x] Add Vulkan bilinear and trilinear texture sampling with fractional mip tests.
 - [x] Add a CPU lighting reference for sphere materials, colored lights, approximate soft shadows, reflections and bloom.
-- [ ] Add Windows WSI integration tests and bring point lights, material controls and shadowing to the Vulkan mesh renderer.
+- [x] Add Vulkan point lights, per-draw materials, proxy shadows and reflections with frame-local buffers.
+- [x] Drive a spring target from script and transfer fixed-point poses in selective UDP windows.
+- [ ] Add Windows WSI integration tests, triangle shadow maps and environment texture sampling.
 
 ## 0.3.0 — data-oriented engine services
 - [x] Visit filtered components in slot order and stage parallel transforms with cancellation.
