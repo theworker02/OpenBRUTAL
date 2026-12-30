@@ -17,7 +17,7 @@ This inventory follows the broad areas in the [public BRUTAL overview](https://g
 
 | Area | OpenBRUTAL coverage | Remaining work |
 |---|---|---|
-| Native interop and memory | Generated C# handles, fixed-address diagnostics, typed dynamic bindings, UTF-8 and handle marshalling, C ABI probes, native buffers, arenas and pools | Broader ABI fixtures and platform testing |
+| Native interop and memory | Clang-based C11 imports, generated C# handles, borrowed pointer views, fixed-address and local lifetime diagnostics, typed dynamic bindings, UTF-8 and handle marshalling, C ABI probes, native buffers, arenas and pools | Broader ABI fixtures and platform testing |
 | Math, collections and scheduling | Transforms, spatial tests, native collections including a stable priority queue and bounded job dispatch | SIMD comparisons and worker reuse |
 | Text, localization and logging | Bounded UTF-8 strings, JSON catalogs, culture fallback and JSON Lines logs | Pluralization and rotating file sinks |
 | Graphics and windows | Selected Vulkan and GLFW operations, SDL2 multi-window presentation and input events, separate SDL3 window and renderer adapters | High-DPI scaling, controller events and broader bindings |

@@ -217,6 +217,29 @@ owner.Dispose();
 
 The analyzer intersects facts at control-flow joins. It deliberately misses a release made on only one branch. Reassignment starts a new lifetime. Loops are analyzed to a stable state. It does not generally follow fields, captures, helper methods, range syntax, exceptions, automatic disposal or calls through interfaces. It drops facts across finally edges and ref/out reassignment. Dynamic zero lengths and untracked alias changes can produce false positives. Treat diagnostics as an aid to code review. Use try/finally or using to ensure cleanup even when no warning appears. The compiler test project checks both warning locations and safe paths.
 
+## Stage 14 · Borrowed pointers
+
+The adapter follows the public [Ptr](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Pointers/Ptr.cs) and [Ptr of T](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Pointers/PtrOfT.cs) signatures for raw pointer conversion, null tests, casting and span views. Typed offsets count elements. Untyped offsets count bytes.
+
+```csharp
+using Brutal;
+using Brutal.Pointers;
+
+int[] values = [10, 20, 30];
+unsafe
+{
+    fixed (int* start = values)
+    {
+        Ptr<int> typed = start;
+        Ptr raw = typed;
+        typed.Offset(new ElementCount(1)).Value = 25;
+        Console.WriteLine(raw.Offset(ByteSize.Of<int>()).Cast<int>().Value); // 25
+    }
+}
+```
+
+Keep the pointer and every derived span inside the fixed block. The adapter deliberately omits implicit conversions from managed spans and does not expose writable pointers from read-only spans. Pin managed arrays or spans explicitly. The fixed-address and lifetime analyzers cannot prove raw pointer safety. Null checks and checked address arithmetic on Offset and AsSpan cannot validate the allocation size, alignment or lifetime. A cast never allocates or transfers ownership.
+
 ## Remaining coverage
 
 The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover full upstream generation or analyzer parity, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.

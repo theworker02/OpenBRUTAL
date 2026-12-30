@@ -1,5 +1,6 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Import selected C11 functions through Clang, analyze local use after release and extend borrowed pointer conversions and span views.
 - Generate partial C# handles, check fixed-address annotations with Roslyn and marshal Bool8 and Bool32 through LibraryImport.
 - Add typed native bindings, UTF-8 and handle marshalling, a C ABI fixture and opt-in SDL3 window, event, rendering, image and font adapters.
 - Add a single-window C# GLFW adapter with managed key dispatch and reusable desktop initialization.
