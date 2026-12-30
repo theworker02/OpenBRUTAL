@@ -179,6 +179,17 @@ OBF001 warns when an argument or returned expression lacks evidence for a fixed-
 
 These checks trust annotations. They cannot pin memory, prove lifetimes, follow local aliases, check all assignments or guarantee safety across native callbacks. A local alias can trigger a warning even when safe. The IDs and coverage are specific to OpenBRUTAL. Run `dotnet run --project tests/OpenBrutal.CompilerTests -c Release` to exercise generated source and diagnostic locations in memory.
 
+## Stage 11 · Boolean ABI
+
+Use [Bool8](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Types/Bool8.cs) for an 8-bit integer flag and [Bool32](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Types/Bool32.cs) for a 32-bit flag. Both live in `Brutal` and convert implicitly to and from `bool`. Check the C header before choosing a width. These wrappers represent truth values. To preserve arbitrary flag bits use the underlying integer type instead.
+
+```csharp
+[LibraryImport("device", EntryPoint = "set_enabled")]
+internal static partial Bool32 SetEnabled(Bool8 enabled);
+```
+
+Declare this method inside a partial class with the interop and Brutal namespaces imported. The built-in marshallers send zero or one and accept any nonzero return as true. No per-argument attributes are needed. Character formatting on the wrappers uses True/False. UTF-8 formatting supports lowercase with `"l"`. Import `Brutal.Extensions` for the Boolean span formatting extensions. The C fixture exercises both widths, including noncanonical true values.
+
 ## Remaining coverage
 
 The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover full upstream generation or analyzer parity, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
