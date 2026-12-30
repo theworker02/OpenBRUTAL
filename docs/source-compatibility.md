@@ -203,6 +203,20 @@ Replace the two paths, function list, library and class name for a different hea
 
 The supported target is the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, aggregate arguments, custom calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eight fixture functions, including a callback and an in-place array operation.
 
+## Stage 13 · Local allocation lifetimes
+
+With the stage 9 compiler reference enabled, OBL001 flags use after release and OBL002 flags repeated explicit release. These independent OpenBRUTAL rules track local `Mem.AllocZeroed<T>` spans and `new PtrOwner<T>` instances, including direct local copies. Calling `Mem.Free` on a full allocation or `Dispose` on its owner invalidates those aliases. Keep the original span for cleanup. A view created with `.Slice(...)` expires with its source.
+
+```csharp
+var owner = new PtrOwner<int>(7);
+var alias = owner;
+owner.Dispose();
+// Console.WriteLine(alias.Value);  // OBL001
+// alias.Dispose();                // OBL002
+```
+
+The analyzer intersects facts at control-flow joins. It deliberately misses a release made on only one branch. Reassignment starts a new lifetime. Loops are analyzed to a stable state. It does not generally follow fields, captures, helper methods, range syntax, exceptions, automatic disposal or calls through interfaces. It drops facts across finally edges and ref/out reassignment. Dynamic zero lengths and untracked alias changes can produce false positives. Treat diagnostics as an aid to code review. Use try/finally or using to ensure cleanup even when no warning appears. The compiler test project checks both warning locations and safe paths.
+
 ## Remaining coverage
 
 The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover full upstream generation or analyzer parity, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
