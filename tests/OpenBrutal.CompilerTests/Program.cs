@@ -35,6 +35,44 @@ Handles("[InteropHandle] struct Bad : IInteropHandle<uint,Bad> { }", 0, "OBG001"
 
 var check = Compile("""
     using Brutal.Attributes;
+    using Brutal.Memory;
+    class Lifetimes
+    {
+        void Check(bool condition)
+        {
+            var values = Mem.AllocZeroed<int>(new Brutal.ElementCount(2));
+            var empty = Mem.AllocZeroed<int>(new Brutal.ElementCount(0));
+            Mem.Free(empty);
+            Mem.Free(empty);
+            var alias = values;
+            var tail = alias.Slice(1);
+            Mem.Free(alias);
+            _ = tail[0]; // OBL001
+            _ = values[0]; // OBL001
+            Mem.Free(values); // OBL002
+            values = Mem.AllocZeroed<int>(new Brutal.ElementCount(2));
+            _ = values[0];
+            _ = alias[0]; // OBL001
+            if (condition) Mem.Free(values);
+            _ = values.Length;
+            var first = new PtrOwner<int>(5);
+            var second = first;
+            if (condition) first.Dispose();
+            else second.Dispose();
+            _ = second.Value; // OBL001
+            first.Dispose(); // OBL002
+            second = new PtrOwner<int>(8);
+            _ = second.Value;
+            second.Dispose();
+            for (int i=0; i<3; i++)
+            {
+                var item = new PtrOwner<int>(i);
+                _ = item.Value;
+                item.Dispose();
+                _ = item.Value; // OBL001
+            }
+        }
+    }
     [Fixed] sealed class Stable { }
     class Ordinary { }
     class Consumer<T>
@@ -61,11 +99,11 @@ var check = Compile("""
         }
     }
     """);
-var result = await check.WithAnalyzers([new FixedAnalyzer()]).GetAllDiagnosticsAsync();
+var result = await check.WithAnalyzers([new FixedAnalyzer(), new LifetimeAnalyzer()]).GetAllDiagnosticsAsync();
 var lines = check.SyntaxTrees.Single().GetText().Lines;
-var expected = lines.Where(l => l.ToString().Contains("// OBF"))
+var expected = lines.Where(l => l.ToString().Contains("// OB"))
     .Select(l => (l.LineNumber, l.ToString().Split("// ")[1])).ToArray();
 var actual = result.Where(d => d.Severity >= DiagnosticSeverity.Warning)
     .Select(d => (d.Location.GetLineSpan().StartLinePosition.Line, d.Id)).Order().ToArray();
 if (!actual.SequenceEqual(expected)) throw new Exception(string.Join(Environment.NewLine, result));
-Console.WriteLine($"Generator contracts and {actual.Length} expected fixed-address diagnostics passed.");
+Console.WriteLine($"Generator contracts and {actual.Length} expected fixed-address and lifetime diagnostics passed.");

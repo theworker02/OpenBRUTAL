@@ -163,7 +163,7 @@ using Brutal.Interop;
 public readonly partial record struct TextureId : IInteropHandle<uint, TextureId>;
 ```
 
-This generates an init-only `Pointer`, a token constructor and a default-token `IsNull()`. Declare your own null test for other sentinels. An existing positional `Pointer` on a readonly record needs only the null test. A complete manual handle remains valid. OBG001 flags a missing or ambiguous self contract or an incomplete declaration outside the supported top-level, non-generic partial struct subset. C# checks the member signatures. Keep the explicit `MarshalUsing` declarations from stage 5. Generation supplies the managed type, and the SDK LibraryImport generator handles native calls. No native header parsing, ownership inference or binding discovery is performed.
+This generates an init-only `Pointer`, a token constructor and a default-token `IsNull()`. Declare your own null test for other sentinels. An existing positional `Pointer` on a readonly record needs only the null test. A complete manual handle remains valid. OBG001 flags a missing or ambiguous self contract or an incomplete declaration outside the supported top-level, non-generic partial struct subset. C# checks the member signatures. Keep the explicit `MarshalUsing` declarations from stage 5. Generation supplies the managed type, and the SDK LibraryImport generator handles native calls. For header parsing use the separate tool in stage 12.
 
 ## Stage 10 · Fixed-address checks
 
@@ -189,6 +189,56 @@ internal static partial Bool32 SetEnabled(Bool8 enabled);
 ```
 
 Declare this method inside a partial class with the interop and Brutal namespaces imported. The built-in marshallers send zero or one and accept any nonzero return as true. No per-argument attributes are needed. Character formatting on the wrappers uses True/False. UTF-8 formatting supports lowercase with `"l"`. Import `Brutal.Extensions` for the Boolean span formatting extensions. The C fixture exercises both widths, including noncanonical true values.
+
+## Stage 12 · C headers to native bindings
+
+Run Python 3.10+ and Clang on the target platform. This command regenerates the [checked-in declarations](../tests/OpenBrutal.Contracts/Probe.g.cs) from the [probe header](../tools/compatibility/interop-probe.h). Append `--verify` for a read-only comparison.
+
+```sh
+python tools/compatibility/bind.py tools/compatibility/interop-probe.h tests/OpenBrutal.Contracts/Probe.g.cs ob_bool8 ob_bool32 ob_pointer ob_token ob_length ob_borrowed ob_apply ob_scale --library openbrutal_contract_fixture --class-name ProbeNative
+python -B tools/compatibility/test_bind.py
+```
+
+Replace the two paths, function list, library and class name for a different header. Use a dedicated generated file as the command overwrites it. Pass `--clang PATH` to choose the compiler. The tool reads Clang's C11 syntax tree and emits only the requested declarations. The .NET SDK compiles the resulting LibraryImport methods. Consumers need unsafe compilation. Ordinary solution builds use the checked-in file without invoking Clang.
+
+The supported target is the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, aggregate arguments, custom calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eight fixture functions, including a callback and an in-place array operation.
+
+## Stage 13 · Local allocation lifetimes
+
+With the stage 9 compiler reference enabled, OBL001 flags use after release and OBL002 flags repeated explicit release. These independent OpenBRUTAL rules track local `Mem.AllocZeroed<T>` spans and `new PtrOwner<T>` instances, including direct local copies. Calling `Mem.Free` on a full allocation or `Dispose` on its owner invalidates those aliases. Keep the original span for cleanup. A view created with `.Slice(...)` expires with its source.
+
+```csharp
+var owner = new PtrOwner<int>(7);
+var alias = owner;
+owner.Dispose();
+// Console.WriteLine(alias.Value);  // OBL001
+// alias.Dispose();                // OBL002
+```
+
+The analyzer intersects facts at control-flow joins. It deliberately misses a release made on only one branch. Reassignment starts a new lifetime. Loops are analyzed to a stable state. It does not generally follow fields, captures, helper methods, range syntax, exceptions, automatic disposal or calls through interfaces. It drops facts across finally edges and ref/out reassignment. Dynamic zero lengths and untracked alias changes can produce false positives. Treat diagnostics as an aid to code review. Use try/finally or using to ensure cleanup even when no warning appears. The compiler test project checks both warning locations and safe paths.
+
+## Stage 14 · Borrowed pointers
+
+The adapter follows the public [Ptr](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Pointers/Ptr.cs) and [Ptr of T](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Pointers/PtrOfT.cs) signatures for raw pointer conversion, null tests, casting and span views. Typed offsets count elements. Untyped offsets count bytes.
+
+```csharp
+using Brutal;
+using Brutal.Pointers;
+
+int[] values = [10, 20, 30];
+unsafe
+{
+    fixed (int* start = values)
+    {
+        Ptr<int> typed = start;
+        Ptr raw = typed;
+        typed.Offset(new ElementCount(1)).Value = 25;
+        Console.WriteLine(raw.Offset(ByteSize.Of<int>()).Cast<int>().Value); // 25
+    }
+}
+```
+
+Keep the pointer and every derived span inside the fixed block. The adapter deliberately omits implicit conversions from managed spans and does not expose writable pointers from read-only spans. Pin managed arrays or spans explicitly. The fixed-address and lifetime analyzers cannot prove raw pointer safety. Null checks and checked address arithmetic on Offset and AsSpan cannot validate the allocation size, alignment or lifetime. A cast never allocates or transfers ownership.
 
 ## Remaining coverage
 

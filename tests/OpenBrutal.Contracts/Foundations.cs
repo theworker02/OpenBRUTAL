@@ -12,9 +12,23 @@ static partial class Checks
         Throws<ArgumentOutOfRangeException>(()=>new ElementCount(-1));
         Throws<OverflowException>(()=>_ = new ByteSize(nuint.MaxValue)*new ElementCount(2));
         int* storage=stackalloc int[3];
+        storage[0]=6;
         Ptr<int> cursor=storage;
         cursor.Offset(2).Value=41;
         Require(cursor[2]==41,"pointer elements");
+        Ptr raw=cursor;
+        var tail=cursor.Offset(new ElementCount(2));
+        Require(raw.Offset(ByteSize.Of<int>(2))==tail.AsPtr() && tail.Offset(-2).Pointer==storage,"pointer units");
+        int* typed=cursor;
+        void* erased=cursor;
+        Require(typed==erased && (Ptr)(nint)raw==raw && ((Ptr<int>)(nint)cursor).Pointer==typed,"pointer conversions");
+        raw.AsSpan<int>(new(3))[1]=17;
+        Require(cursor.AsSpan(new(3))[1]==17 && raw.Cast<int>().Value==storage[0],"span views");
+        Require(cursor.Cast<byte>().Pointer==(byte*)storage && raw.IsNotNull() &&
+            default(Ptr<int>).IsNull() && default(Ptr).AsSpan<byte>(new(0)).IsEmpty,"borrowed address");
+        Throws<InvalidOperationException>(()=>default(Ptr<int>).AsSpan(new(1)));
+        Throws<OverflowException>(()=>((Ptr)(nint)(-1)).Offset(new ByteSize(1)));
+        Throws<OverflowException>(()=>((Ptr)(nint)(-1)).AsSpan<int>(new(1)));
         var numbers=Mem.AllocZeroed<int>(new ElementCount(4));
         try
         {
