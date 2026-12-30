@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 
 namespace OpenBrutal.Graphics;
-/// <summary>Reads 2D uncompressed RGBA8 KTX 1 textures. Metadata is not retained; pixel order is preserved. KTX 2, arrays, cubemaps, 3D and compressed formats are unsupported.</summary>
+/// <summary>Reads 2D uncompressed RGB8 and RGBA8 KTX 1 textures. Metadata is not retained; pixel order is preserved. KTX 2, arrays, cubemaps, 3D and compressed formats are unsupported.</summary>
 public static class KtxTexture
 {
     private const int MaxDimension = 4096, MaxMetadataBytes = 16 * 1024 * 1024;
@@ -17,9 +17,12 @@ public static class KtxTexture
         uint type = U32(header[16..20], little), typeSize = U32(header[20..24], little);
         uint format = U32(header[24..28], little), internalFormat = U32(header[28..32], little);
         uint baseFormat = U32(header[32..36], little);
-        if (type != 0x1401 || typeSize != 1 || format != 0x1908 || baseFormat != 0x1908 ||
-            (internalFormat != 0x1908 && internalFormat != 0x8058 && internalFormat != 0x8C43))
-            throw new InvalidDataException("Only unsigned-byte RGBA8 KTX is supported.");
+        bool rgb = format == 0x1907;
+        bool rgba = format == 0x1908;
+        bool supported = (rgb && (internalFormat == 0x1907 || internalFormat == 0x8051 || internalFormat == 0x8C41))
+            || (rgba && (internalFormat == 0x1908 || internalFormat == 0x8058 || internalFormat == 0x8C43));
+        if (type != 0x1401 || typeSize != 1 || baseFormat != format || !supported)
+            throw new InvalidDataException("Only unsigned-byte RGB8 or RGBA8 KTX is supported.");
         uint width = U32(header[36..40], little), height = U32(header[40..44], little);
         if (width is 0 or > MaxDimension || height is 0 or > MaxDimension ||
             U32(header[44..48], little) != 0 || U32(header[48..52], little) != 0 || U32(header[52..56], little) != 1)
@@ -39,14 +42,30 @@ public static class KtxTexture
         Span<byte> sizeBytes = stackalloc byte[4];
         for (int i = 0; i < count; i++)
         {
-            int size = (int)(Math.Max(1u, width >> i) * Math.Max(1u, height >> i) * 4);
+            int w = (int)Math.Max(1u, width >> i), h = (int)Math.Max(1u, height >> i);
+            int size = ((w * (rgb ? 3 : 4) + 3) & ~3) * h;
             ReadExactly(input, sizeBytes);
             if (U32(sizeBytes, little) != size) throw new InvalidDataException("Invalid KTX image size.");
-            levels[i] = new byte[size];
-            ReadExactly(input, levels[i]);
-        }
-        var result = TextureData.FromArchive((int)width, (int)height, levels, internalFormat == 0x8C43, 0);
+            levels[i] = new byte[w * h * 4];
+            if (rgb) ReadRgb(input, levels[i], w, h);
+            else ReadExactly(input, levels[i]);
+                }
+        var result = TextureData.FromArchive((int)width, (int)height, levels, internalFormat is 0x8C43 or 0x8C41, 0);
         return declaredLevels == 0 ? result.WithMipmaps() : result;
+    }
+    private static void ReadRgb(Stream input, byte[] rgba, int width, int height)
+    {
+        byte[] row = new byte[(width * 3 + 3) & ~3];
+        for (int y = 0; y < height; y++)
+        {
+            ReadExactly(input, row);
+            for (int x = 0; x < width; x++)
+            {
+                int source = x * 3, target = (y * width + x) * 4;
+                row.AsSpan(source, 3).CopyTo(rgba.AsSpan(target, 3));
+                rgba[target + 3] = 255;
+            }
+        }
     }
     private static void ValidateMetadata(byte[] data, bool little)
     {
