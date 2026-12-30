@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+<defs>
+<radialGradient id="room"><stop stop-color="#182543"/><stop offset="1" stop-color="#080d1d"/></radialGradient>
+<radialGradient id="ball" cx=".32" cy=".24" r=".77"><stop stop-color="white" stop-opacity=".95"/><stop offset=".22" stop-color="white" stop-opacity=".4"/><stop offset=".6" stop-opacity="0"/><stop offset=".94" stop-color="#09092f" stop-opacity=".72"/><stop offset="1" stop-color="white" stop-opacity=".32"/></radialGradient>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" stroke="#97baef" stroke-opacity=".14" fill="none"/></pattern>
+<circle id="sphere" r="30"/>
+</defs>
+<rect width="960" height="540" fill="#070b16"/>
+<rect x="32" y="64" width="896" height="432" fill="url(#room)"/>
+<rect x="32" y="64" width="896" height="432" fill="url(#grid)" stroke="#344668"/>
+<g font-family="monospace" font-weight="bold"><text x="32" y="41" fill="#ebfaff" font-size="21">OPEN<tspan fill="#42ebdb">BRUTAL</tspan></text><text x="928" y="40" text-anchor="end" fill="#a7b6d4" font-size="14" letter-spacing="2">SCRIPTED MOTION  /  120 HZ</text></g>

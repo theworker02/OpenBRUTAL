@@ -1,0 +1,5 @@
+# Ignore glancing contacts, then apply quadratic impact damage.
+input health;
+input impulse;
+fn damage(force) = force < 1 ? 0 : min(100, pow(force, 2));
+return max(0, health - damage(impulse));

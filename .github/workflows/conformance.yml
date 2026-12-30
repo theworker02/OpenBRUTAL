@@ -1,0 +1,26 @@
+name: Rust conformance
+on:
+  push:
+    branches: [rust]
+  pull_request:
+    branches: [rust]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test runtime, collision replay and packet compatibility
+        shell: bash
+        run: |
+          cargo build --release --locked --offline
+          cargo test --locked --offline
+          cargo run --quiet --release --locked --offline -- --script samples/health.obr 100 40 0.25
+          cargo run --quiet --release --locked --offline -- --scene samples/photon.obr 360 replay.svg
+          cmp preview.svg replay.svg
