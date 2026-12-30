@@ -10,7 +10,10 @@ root = pathlib.Path(__file__).resolve().parents[2]
 for module in ("TriangleShaders", "MeshShaders"):
     source = (root / f"src/OpenBrutal.Vulkan/Generated/{module}.g.cs").read_text()
     with tempfile.TemporaryDirectory() as tmp:
-        for name in ("Vertex", "Fragment"):
+        stages = ["Vertex", "Fragment"]
+        if module == "MeshShaders":
+            stages.append("QueryFragment")
+        for name in stages:
             match = re.search(rf"\b{name}\s*=>\s*\[(.*?)\];", source, re.S)
             if not match:
                 raise SystemExit(f"Missing embedded module {module}.{name}")
@@ -19,5 +22,5 @@ for module in ("TriangleShaders", "MeshShaders"):
                 raise SystemExit(f"Invalid SPIR-V module {module}.{name}")
             path = pathlib.Path(tmp) / f"{name}.spv"
             path.write_bytes(struct.pack(f"<{len(words)}I", *words))
-            subprocess.run(["spirv-val", "--target-env", "vulkan1.0", str(path)], check=True)
+            subprocess.run(["spirv-val", "--target-env", "vulkan1.2" if name == "QueryFragment" else "vulkan1.0", str(path)], check=True)
             print(f"Validated embedded {module}.{name} SPIR-V ({len(words)} words)")

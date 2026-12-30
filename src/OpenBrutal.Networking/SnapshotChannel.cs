@@ -27,6 +27,9 @@ public sealed class SnapshotChannel : IDisposable
 
     public void Send(ulong tick, ReadOnlySpan<Pose> poses) => _socket.Send(Encode(tick, poses));
 
+    /// <summary>Send one compact pose set without waiting for a receipt.</summary>
+    public void SendCompact(ulong tick, ReadOnlySpan<Pose> poses) => _socket.Send(CompactSnapshot.Encode(tick,poses));
+
     /// <summary>Stop-and-wait delivery on a dedicated outbound channel. Returns attempts used.
     /// The peer must keep pumping ReceiveEventAsync(true, ...) to acknowledge retries.
     /// Use unique increasing ticks and a single caller. This method owns the receive loop.</summary>

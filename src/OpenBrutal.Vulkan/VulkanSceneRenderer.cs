@@ -6,6 +6,8 @@ using static OpenBrutal.Vulkan.Generated.VkConstants;
 
 namespace OpenBrutal.Vulkan;
 
+public enum RayBackend { Portable, PreferHardware, RequireHardware }
+
 public enum TextureFilter { Nearest, Bilinear, Trilinear }
 
 [Flags]
@@ -21,6 +23,8 @@ public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws)
 {
     public int ReflectionBounces { get; init; } = 1;
+    public int PathDepth { get; init; } = 1;
+    public int SampleSeed { get; init; }
     public int IndirectSamples { get; init; }
     public float IndirectStrength { get; init; } = 1;
     public int ShadowSamples { get; init; } = 1;
@@ -103,8 +107,9 @@ public static unsafe partial class VulkanRuntime
             => TryCreate(width,height,meshes,textures,TextureFilter.Nearest,out renderer,out error,frameSlots,window);
 
         public static VulkanSmokeStatus TryCreate(int width,int height,IReadOnlyList<MeshData> meshes,IReadOnlyList<TextureData> textures,
-            TextureFilter filter,out SceneRenderer? renderer,out string? error,int frameSlots=2,GlfwWindow? window=null)
+            TextureFilter filter,out SceneRenderer? renderer,out string? error,int frameSlots=2,GlfwWindow? window=null,RayBackend backend=RayBackend.Portable)
         {
+            if (!Enum.IsDefined(backend)) throw new ArgumentOutOfRangeException(nameof(backend));
             if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
             ArgumentNullException.ThrowIfNull(meshes);ArgumentNullException.ThrowIfNull(textures);
             if(width is <16 or >4096||height is <16 or >4096)throw new ArgumentOutOfRangeException(nameof(width));
@@ -115,9 +120,16 @@ public static unsafe partial class VulkanRuntime
             if(meshSnapshot.Sum(x=>(long)x.Vertices.Length*32+x.Indices.Length*4L)>256L*1024*1024 ||
                textureSnapshot.Sum(x=>(long)x.ByteLength)>256L*1024*1024)throw new ArgumentException("Asset upload budget exceeded.");
             renderer=null;error=null;
-            var candidate=new SceneRenderer(width,height,window) { Filter = filter };
+            var candidate=new SceneRenderer(width,height,window) { Filter = filter, HardwareQueries = backend != RayBackend.Portable };
             try { candidate.Initialize(meshSnapshot,textureSnapshot,frameSlots);renderer=candidate;return VulkanSmokeStatus.Succeeded; }
-            catch(VulkanUnavailableException ex){error=ex.Message;candidate.Dispose();return VulkanSmokeStatus.Unavailable;}
+            catch(VulkanUnavailableException ex)
+            {
+                candidate.Dispose();
+                if (backend == RayBackend.PreferHardware)
+                    return TryCreate(width,height,meshSnapshot,textureSnapshot,filter,out renderer,out error,frameSlots,window);
+                error=ex.Message;
+                return VulkanSmokeStatus.Unavailable;
+            }
             catch(Exception ex) when(ex is InvalidOperationException or EntryPointNotFoundException or DllNotFoundException)
             {error=ex.Message;candidate.Dispose();return VulkanSmokeStatus.Failed;}
             catch{candidate.Dispose();throw;}
@@ -137,7 +149,7 @@ public static unsafe partial class VulkanRuntime
                 throw new VulkanUnavailableException("Vulkan loader not found.");
             Own(library,NativeLibrary.Free);
             get=Marshal.GetDelegateForFunctionPointer<vkGetInstanceProcAddr>(NativeLibrary.GetExport(library,"vkGetInstanceProcAddr"));
-            VkApplicationInfo app=new(){sType=VK_STRUCTURE_TYPE_APPLICATION_INFO,apiVersion=1u<<22};
+            VkApplicationInfo app=new(){sType=VK_STRUCTURE_TYPE_APPLICATION_INFO,apiVersion=HardwareQueries ? Vulkan12 : 1u<<22};
             VkInstanceCreateInfo ici=new(){sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,pApplicationInfo=&app};
             if(window is not null)
             {
@@ -178,7 +190,9 @@ public static unsafe partial class VulkanRuntime
                 var families=d.Info.QueueFamilies.Where(q=>{uint supported=0;Check(I<vkGetPhysicalDeviceSurfaceSupportKHR>()(d.Handle,q.Index,surface,&supported),"vkGetPhysicalDeviceSurfaceSupportKHR");return supported!=0;}).ToArray();
                 candidates.Add(d with {Info=d.Info with{QueueFamilies=families}});
             }
-            var selected=VulkanDeviceSelector.Select(candidates.Select(c=>c.Info),VulkanQueueCapabilities.Graphics);
+            var requiredQueues=HardwareQueries ? VulkanQueueCapabilities.Graphics|VulkanQueueCapabilities.Compute
+                : VulkanQueueCapabilities.Graphics;
+            var selected=VulkanDeviceSelector.Select(candidates.Select(c=>c.Info),requiredQueues);
             if(selected is null)throw new VulkanUnavailableException("No suitable graphics queue/color/depth formats.");
             var chosen=candidates.Single(c=>c.Info.Index==selected.Value.DeviceIndex);physical=chosen.Handle;family=selected.Value.QueueFamilyIndex;DeviceName=chosen.Info.Name;
             VkFormatProperties dp=new();formatQuery(physical,VK_FORMAT_D32_SFLOAT,&dp);
@@ -192,22 +206,19 @@ public static unsafe partial class VulkanRuntime
             timestampBits=qarray[family].timestampValidBits;
             float priority=1;VkDeviceQueueCreateInfo q=new(){sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,queueFamilyIndex=family,queueCount=1,pQueuePriorities=&priority};
             VkDeviceCreateInfo dci=new(){sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,queueCreateInfoCount=1,pQueueCreateInfos=&q};
-            byte[] extension="VK_KHR_swapchain\0"u8.ToArray();
-            nint dev=0;fixed(byte* p=extension)
-            {
-                byte** names=stackalloc byte*[1];names[0]=p;
-                if(window is not null){dci.enabledExtensionCount=1;dci.ppEnabledExtensionNames=names;}
-                Check(I<vkCreateDevice>()(physical,&dci,null,&dev),"vkCreateDevice(scene)");
-            }
+            if (HardwareQueries) CheckQuerySupport(physicalProps,qarray[family]);
+            nint dev=CreateSceneDevice(dci);
             device=dev;deviceGet=I<vkGetDeviceProcAddr>();Own(dev,h=>I<vkDestroyDevice>()(h,null));
             nint qu=0;D<vkGetDeviceQueue>()(device,family,0,&qu);queue=qu;
             if(queue==0)throw new InvalidOperationException("Null graphics queue.");
             VkPhysicalDeviceMemoryProperties memory=new();I<vkGetPhysicalDeviceMemoryProperties>()(physical,&memory);memoryProperties=memory;
             slots=new Slot[frameSlots];
-            CreateGeometry(meshes);CreateMaterials(textures);CreateRenderPassAndPipeline();
+            CreateGeometry(meshes);
+            if (HardwareQueries) InitializeQueries();
+            CreateMaterials(textures);CreateRenderPassAndPipeline();
             for(int i=0;i<slots.Length;i++){slots[i]=CreateSlot();slots[i].Index=i;}
         }
-        private BufferResource CreateBuffer(ulong size,uint usage)
+        private BufferResource CreateBuffer(ulong size,uint usage,bool local=false)
         {
             ulong buffer=0,memory=0;
             try
@@ -215,7 +226,9 @@ public static unsafe partial class VulkanRuntime
                 VkBufferCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,size=size,usage=usage,sharingMode=VK_SHARING_MODE_EXCLUSIVE};
                 Check(D<vkCreateBuffer>()(device,&info,null,&buffer),"vkCreateBuffer(scene)");
                 VkMemoryRequirements requirements=new();D<vkGetBufferMemoryRequirements>()(device,buffer,&requirements);
-                VkMemoryAllocateInfo ai=new(){sType=VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,allocationSize=requirements.size,memoryTypeIndex=SelectMemoryType(memoryProperties,requirements.memoryTypeBits)};
+                VkMemoryAllocateInfo ai=new(){sType=VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,allocationSize=requirements.size,memoryTypeIndex=local ? SelectImageMemory(memoryProperties,requirements.memoryTypeBits) : SelectMemoryType(memoryProperties,requirements.memoryTypeBits)};
+                VkMemoryAllocateFlagsInfo flags=new(){sType=VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,flags=VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
+                if ((usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)!=0) ai.pNext=&flags;
                 Check(D<vkAllocateMemory>()(device,&ai,null,&memory),"vkAllocateMemory(buffer)");
                 Check(D<vkBindBufferMemory>()(device,buffer,memory,0),"vkBindBufferMemory(scene)");
                 return new(buffer,memory,size);
@@ -255,7 +268,10 @@ public static unsafe partial class VulkanRuntime
             ranges=new GeometryRange[meshes.Length];ulong total=0;
             for(int i=0;i<meshes.Length;i++)
             {ulong vb=total;total+=checked((ulong)meshes[i].Vertices.Length*32);ulong ib=total;total+=checked((ulong)meshes[i].Indices.Length*4);ranges[i]=new(vb,ib,(uint)meshes[i].Indices.Length);}
-            var buffer=Own(CreateBuffer(total,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT),DestroyBuffer);geometry=buffer.Buffer;geometryBytes=(long)total;
+            if (HardwareQueries && total>MaxRayBufferBytes)
+                throw new VulkanUnavailableException("The packed mesh buffer exceeds the ray query storage range.");
+            var buffer=Own(CreateBuffer(total,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT|(HardwareQueries ? BuildInput|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0)),DestroyBuffer);geometry=buffer.Buffer;geometryBytes=(long)total;
+            if (HardwareQueries) geometryAddress=Address(buffer);
             for(int i=0;i<meshes.Length;i++){WriteBuffer(buffer,MemoryMarshal.AsBytes(meshes[i].Vertices),ranges[i].VertexOffset);WriteBuffer(buffer,MemoryMarshal.AsBytes(meshes[i].Indices),ranges[i].IndexOffset);}
         }
         private (ulong Pool,nint Command) CreateCommand()
@@ -291,11 +307,13 @@ public static unsafe partial class VulkanRuntime
         private void CreateMaterials(TextureData[] textures)
         {
             VkDescriptorSetLayoutBinding b=new(){binding=0,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[3];
+            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[5];
             bindings[0]=b;
             bindings[2]=b; bindings[2].binding=2;
             bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=3,pBindings=bindings};
+            bindings[3]=new(){binding=3,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
+            bindings[4]=bindings[1]; bindings[4].binding=4;
+            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=HardwareQueries ? 5u : 3u,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
             int texel = Filter == TextureFilter.Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
             int mip = Filter == TextureFilter.Trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -314,10 +332,11 @@ public static unsafe partial class VulkanRuntime
                 lightBuffers[i] = CreateBuffer(HeaderWords*16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 cleanup.Push(() => DestroyBuffer(lightBuffers[index]));
             }
-            VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[2];
+            VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[3];
             sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=2*(uint)count};
-            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=(uint)count};
-            VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=2,pPoolSizes=sizes};
+            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=(HardwareQueries ? 2u : 1u)*(uint)count};
+            sizes[2]=new(){type=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,descriptorCount=(uint)count};
+            VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=HardwareQueries ? 3u : 2u,pPoolSizes=sizes};
             ulong p=0;Check(D<vkCreateDescriptorPool>()(device,&pi,null,&p),"vkCreateDescriptorPool");descriptorPool=Own(p,h=>D<vkDestroyDescriptorPool>()(device,h,null));
             descriptorSets=new ulong[count];ulong[] layouts=Enumerable.Repeat(descriptorLayout,count).ToArray();
             fixed(ulong* l=layouts,sets=descriptorSets)
@@ -334,6 +353,13 @@ public static unsafe partial class VulkanRuntime
                 writes[0]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=&image};
                 writes[1]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],dstBinding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,pBufferInfo=&info};
                 D<vkUpdateDescriptorSets>()(device,2,writes,0,null);
+                if (HardwareQueries)
+                {
+                    info.buffer=geometry;
+                    info.range=(ulong)geometryBytes;
+                    writes[1].dstBinding=4;
+                    D<vkUpdateDescriptorSets>()(device,1,writes+1,0,null);
+                }
                 image.imageView=views[0];
                 writes[0].dstBinding=2;
                 D<vkUpdateDescriptorSets>()(device,1,writes,0,null);
@@ -440,7 +466,7 @@ public static unsafe partial class VulkanRuntime
             VkPipelineLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,setLayoutCount=1,pSetLayouts=&descriptor,pushConstantRangeCount=1,pPushConstantRanges=&range};
             ulong pl=0;Check(D<vkCreatePipelineLayout>()(device,&li,null,&pl),"vkCreatePipelineLayout");pipelineLayout=Own(pl,h=>D<vkDestroyPipelineLayout>()(device,h,null));
             ulong vert=Own(CreateShader(device,D<vkCreateShaderModule>(),MeshShaders.Vertex),h=>D<vkDestroyShaderModule>()(device,h,null));
-            ulong frag=Own(CreateShader(device,D<vkCreateShaderModule>(),MeshShaders.Fragment),h=>D<vkDestroyShaderModule>()(device,h,null));
+            ulong frag=Own(CreateShader(device,D<vkCreateShaderModule>(),HardwareQueries ? MeshShaders.QueryFragment : MeshShaders.Fragment),h=>D<vkDestroyShaderModule>()(device,h,null));
             byte* main=stackalloc byte[]{(byte)'m',(byte)'a',(byte)'i',(byte)'n',0};
             VkPipelineShaderStageCreateInfo* stages=stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0]=new(){sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,stage=(int)VK_SHADER_STAGE_VERTEX_BIT,module=vert,pName=main};
@@ -497,6 +523,8 @@ public static unsafe partial class VulkanRuntime
                 throw new ArgumentException("Invalid environment or missing scene lighting.");
             if (frame.ReflectionBounces is < 1 or > 8 || frame.ShadowSamples is < 1 or > 16)
                 throw new ArgumentException("Expected 1-8 reflection bounces and 1-16 shadow samples.");
+            if (frame.PathDepth is < 1 or > 8)
+                throw new ArgumentException("Expected a path depth between one and eight.");
             if (frame.IndirectSamples != 0 && frame.Lighting == null)
                 throw new ArgumentException("Indirect light requires SceneLighting.");
             if (frame.IndirectSamples is < 0 or > 16 || !(frame.IndirectStrength is >= 0 and <= 8))
@@ -535,11 +563,12 @@ public static unsafe partial class VulkanRuntime
             Vector4[]? data = null;
             if (frame.Lighting != null)
             {
-                data = UpdateTree(rays.AsSpan(0,cursor));
+                data = HardwareQueries ? UpdateInstances(rays.AsSpan(0,cursor)) : UpdateTree(rays.AsSpan(0,cursor));
                 frame.Lighting.Data.CopyTo(data,0);
                 data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords);
                 data[2].Z = frame.EnvironmentTexture.HasValue ? mipCounts[env] : 0;
                 data[2].W = frame.EnvironmentRotation;
+                data[SceneLighting.Words+1] = new(frame.PathDepth,BitConverter.Int32BitsToSingle(frame.SampleSeed),0,0);
                 data[SceneLighting.Words] = new(frame.ReflectionBounces,frame.ShadowSamples,
                     frame.IndirectSamples,frame.IndirectStrength);
             }
@@ -560,6 +589,7 @@ public static unsafe partial class VulkanRuntime
             nint cmd=s.Command;
             Check(D<vkResetCommandPool>()(device,s.Pool,0),"vkResetCommandPool");ulong fence=s.Fence;Check(D<vkResetFences>()(device,1,&fence),"vkResetFences");
             Begin(cmd);
+            if (HardwareQueries) RecordAcceleration(cmd,s.Index);
             if(s.QueryPool!=0){D<vkCmdResetQueryPool>()(cmd,s.QueryPool,0,2);D<vkCmdWriteTimestamp>()(cmd,(int)VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,s.QueryPool,0);}
             VkClearValue* clear=stackalloc VkClearValue[2];clear[0]=new();clear[0].color.float32[0]=.025f;clear[0].color.float32[1]=.04f;clear[0].color.float32[2]=.07f;clear[0].color.float32[3]=1;
             clear[1]=new();clear[1].depthStencil.depth=1;

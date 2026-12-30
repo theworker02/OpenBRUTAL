@@ -262,6 +262,17 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Spring control
 
+### Photon motion and live packets
+
+`ApplyDrag(id, linearRate, angularRate, seconds)` scales linear velocity and spin independently by exp(−rate × seconds). Rates must be finite and nonnegative. Use a positive timestep and a dynamic body. Photon combines this with local thrust, spring steering and a motor.
+
+`SnapshotChannel.SendCompact(tick, poses)` sends one OBQ1 datagram without retries. The trusted loopback demo keeps one asynchronous receive pending. `TryPredictPlanar(id, lead, out pose)` accepts 0–2 ticks of lead and uses the two newest adjacent observations. It follows the shortest angular arc. If prediction fails, use zero lead to hold the latest pose. Live playback caps catch-up at six fixed steps after a stall.
+
+| Script function | Meaning |
+| --- | --- |
+| `pingPong(time, extent)` | Triangle wave from zero to extent and back. Negative time wraps. The positive extent must have a finite doubled period. |
+| `decay(value, rate, seconds)` | Exponential decay with nonnegative rate and elapsed time. |
+
 ### Radiance motion
 
 - `world.ApplyThruster(id, force, nozzle, seconds)` converts body-local force and nozzle offset to a world impulse. Apply it before stepping a dynamic body with the same timestep. Offset nozzles also produce torque.

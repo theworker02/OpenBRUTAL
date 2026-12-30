@@ -1,5 +1,8 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Add Photon with optional Vulkan 1.2 KHR ray queries, shared mesh acceleration structures and up to eight secondary path visits.
+- Add live compact UDP updates, bounded planar prediction, exponential drag and the `pingPong` and `decay` script functions.
+- Use a graphics or compute queue for Vulkan 1.0 buffer fill verification.
 - Add Radiance with one diffuse bounce, live GLFW playback, a 60-frame benchmark and supersampled PNG export.
 - Refit moving geometry, reuse static BVHs and allow caller-owned Vulkan readback storage.
 - Add offset thrusters, smooth planar snapshot interpolation and the `smootherstep` and `hermite` script functions.

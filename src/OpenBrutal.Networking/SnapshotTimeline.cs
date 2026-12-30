@@ -60,6 +60,21 @@ public sealed class SnapshotTimeline
     public bool TrySamplePlanar(int id, ulong tick, double fraction, out Vector3 pose, ulong maxGap = 1) =>
         Sample(id,tick,fraction,out pose,maxGap,true);
 
+    /// <summary>Predict from the newest adjacent pair for up to two ticks, using the shortest angular velocity.</summary>
+    public bool TryPredictPlanar(int id, double lead, out Vector3 pose)
+    {
+        if (!(lead >= 0 && lead <= 2)) throw new ArgumentOutOfRangeException(nameof(lead));
+        pose = default;
+        if (Count == 0 || !Find(At(0),id,out var b)) return false;
+        if (lead == 0) { pose = b; return true; }
+        if (Count < 2 || At(0).Tick-At(1).Tick != 1 || !Find(At(1),id,out var a)) return false;
+        var result = new Vector3((float)(b.X+lead*((double)b.X-a.X)),(float)(b.Y+lead*((double)b.Y-a.Y)),
+            (float)Math.IEEERemainder(b.Z+lead*Math.IEEERemainder((double)b.Z-a.Z,Math.Tau),Math.Tau));
+        if (!float.IsFinite(result.X) || !float.IsFinite(result.Y)) return false;
+        pose = result;
+        return true;
+    }
+
     /// <summary>Monotone cubic interpolation between adjacent planar updates. Falls back to linear at boundaries.</summary>
     public bool TrySampleSmoothPlanar(int id, ulong tick, double fraction, out Vector3 pose) =>
         Sample(id,tick,fraction,out pose,1,true,true);

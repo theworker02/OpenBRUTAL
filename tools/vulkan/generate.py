@@ -105,6 +105,45 @@ PRIMITIVES = {
     "uint64_t": "ulong", "int64_t": "long", "float": "float", "double": "double", "size_t": "nuint"
 }
 FIXED_TYPES = set(PRIMITIVES.values()) - {"void", "nuint"}
+STRUCTS += """
+VkPhysicalDeviceFeatures2 VkPhysicalDeviceProperties2 VkPhysicalDeviceAccelerationStructurePropertiesKHR
+VkPhysicalDeviceAccelerationStructureFeaturesKHR VkPhysicalDeviceRayQueryFeaturesKHR
+VkPhysicalDeviceBufferDeviceAddressFeatures VkMemoryAllocateFlagsInfo VkBufferDeviceAddressInfo
+VkDeviceOrHostAddressKHR VkDeviceOrHostAddressConstKHR VkAccelerationStructureGeometryTrianglesDataKHR
+VkAccelerationStructureGeometryAabbsDataKHR VkAccelerationStructureGeometryInstancesDataKHR
+VkAccelerationStructureGeometryDataKHR VkAccelerationStructureGeometryKHR VkAccelerationStructureBuildGeometryInfoKHR
+VkAccelerationStructureBuildSizesInfoKHR VkAccelerationStructureCreateInfoKHR VkAccelerationStructureBuildRangeInfoKHR
+VkAccelerationStructureDeviceAddressInfoKHR VkWriteDescriptorSetAccelerationStructureKHR VkMemoryBarrier
+""".split()
+
+COMMANDS += """
+vkGetPhysicalDeviceFeatures2 vkGetPhysicalDeviceProperties2 vkGetBufferDeviceAddress
+vkGetAccelerationStructureBuildSizesKHR vkCreateAccelerationStructureKHR vkDestroyAccelerationStructureKHR
+vkCmdBuildAccelerationStructuresKHR vkGetAccelerationStructureDeviceAddressKHR
+""".split()
+
+CONSTANTS += """
+VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
+VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR
+VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
+VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO
+VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
+VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
+VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR VK_STRUCTURE_TYPE_MEMORY_BARRIER
+VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT
+VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR
+VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR
+VK_GEOMETRY_TYPE_TRIANGLES_KHR VK_GEOMETRY_TYPE_INSTANCES_KHR VK_GEOMETRY_OPAQUE_BIT_KHR
+VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
+VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR
+VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+""".split()
+CONSTANTS = list(dict.fromkeys(CONSTANTS))
+
 def api_supported(node):
     return not node.get("api") or "vulkan" in node.get("api").split(",")
 
@@ -132,6 +171,13 @@ def main():
                 enum.set("value", str(-value if enum.get("dir") == "-" else value))
             if enum.get("value") is not None or enum.get("bitpos") is not None:
                 enumerants[enum.get("name")] = enum
+    for enum in tree.findall("./feature/require/enum"):
+        if not api_supported(enum) or enum.get("alias"):
+            continue
+        if enum.get("offset") and enum.get("extnumber"):
+            enum.set("value",str(1000000000 + (int(enum.get("extnumber"))-1)*1000 + int(enum.get("offset"))))
+        if enum.get("value") or enum.get("bitpos"):
+            enumerants[enum.get("name")] = enum
     commands = {n.findtext("proto/name"): n for n in tree.findall("./commands/command") if api_supported(n)}
     selected = set(STRUCTS)
 

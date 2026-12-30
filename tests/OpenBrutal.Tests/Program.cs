@@ -70,6 +70,37 @@ var tests = new (string Name, Func<Task> Run)[]
         foreach(float bad in new[]{32f,-32.1f,float.NaN,float.PositiveInfinity})
             Throws<ArgumentOutOfRangeException>(()=>CompactSnapshot.Encode(0,[new(1,new(bad,0,0))]));
     })),
+    ("Photon live compact packets predict motion only across consecutive ticks",async ()=>{
+        using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
+        a.Connect(b.LocalEndpoint);
+        b.Connect(a.LocalEndpoint);
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var timeline=new SnapshotTimeline();
+        a.SendCompact(8,[new(1,new(1,3,3.1f))]);
+        timeline.Append(await b.ReceiveAsync(stop.Token));
+        True(!timeline.TryPredictPlanar(1,.5,out _));
+        a.SendCompact(9,[new(1,new(2,5,-3.1f))]);
+        timeline.Append(await b.ReceiveAsync(stop.Token));
+        True(timeline.TryPredictPlanar(1,.5,out var predicted));
+        True(predicted.X==2.5f && predicted.Y==6 && Math.Abs(predicted.Z+3.058)<.002);
+        Throws<ArgumentOutOfRangeException>(()=>timeline.TryPredictPlanar(1,2.1,out _));
+        timeline.Append(new(11,[new(1,Vector3.Zero)]));
+        True(!timeline.TryPredictPlanar(1,.25,out _));
+    }),
+    ("Photon drag is timestep independent and script ping-pong wraps negative time",Sync(()=>{
+        var world=new RigidWorld2D();
+        int a=world.AddCircle(new(default,Vector2.One,0,2),1);
+        int b=world.AddCircle(new(new(4,0),Vector2.One,0,2),1);
+        world.ApplyDrag(a,.3f,.8f,1);
+        for(int i=0;i<10;i++) world.ApplyDrag(b,.3f,.8f,.1f);
+        True(Vector2.Distance(world[a].Velocity,world[b].Velocity)<1e-5f);
+        True(Math.Abs(world[a].AngularVelocity-world[b].AngularVelocity)<1e-5f);
+        Throws<ArgumentOutOfRangeException>(()=>world.ApplyDrag(a,float.NaN,0,1));
+        Eq(1d,BrutalScript.Parse("return pingPong(-3,2);").Run());
+        Eq(Math.Exp(-2),BrutalScript.Parse("return decay(1,4,0.5);").Run());
+        Throws<ArgumentException>(()=>BrutalScript.Parse("return decay(1,-1,0.5);").Run());
+    })),
     ("compact windows preflight all poses and share the full precision receipt sequence",async ()=>{
         using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
         using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
@@ -198,6 +229,47 @@ var tests = new (string Name, Func<Task> Run)[]
         True(history.TrySamplePlanar(id,8,0,out var pose,2));
         True(pose.X==2 && Math.Abs(Math.Abs(pose.Z)-Math.PI)<1e-5);
         True(history.TrySample(id,8,0,out var xyz,2) && xyz.Z==0);
+    })),
+    ("Photon second bounce reaches a hidden emitter on portable and available KHR devices",Sync(()=>{
+        bool required=Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_RAY_QUERY")=="1";
+        foreach(var backend in new[]{RayBackend.Portable,required ? RayBackend.RequireHardware : RayBackend.PreferHardware})
+        {
+            var status=VulkanRuntime.SceneRenderer.TryCreate(64,64,[MeshData.Quad()],
+                [TextureData.Solid(255,255,255),TextureData.Solid(0,0,0)],TextureFilter.Nearest,
+                out var renderer,out var error,backend:backend);
+            if(status==VulkanSmokeStatus.Unavailable && !required &&
+                Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1") return;
+            if(renderer==null)throw new Exception(error);
+            using(renderer)
+            {
+                if (backend==RayBackend.RequireHardware) True(renderer.HardwareQueries);
+                MeshDraw Panel(float z, Vector3 color,float glow=0) =>
+                    new(0,0,Matrix4x4.CreateScale(40)*Matrix4x4.CreateTranslation(0,0,z))
+                    { Material=new(.9f,0,glow),Visibility=MeshVisibility.Reflection,ReflectionColor=color };
+                MeshDraw[] draws=[new(0,0,Matrix4x4.CreateTranslation(0,0,.25f)){Material=new(1,0)},
+                    Panel(.75f,Vector3.One),Panel(-.1f,Vector3.UnitY,2)];
+                var frame=new SceneFrame(Matrix4x4.Identity,default,0,draws){
+                    Lighting=new SceneLighting(new(0,0,2),default,1,[],[]), EnvironmentTexture=1,
+                    IndirectSamples=8, PathDepth=2, SampleSeed=42 };
+                int Value(SceneImage image,int channel)=>image.Rgba.Span[(32*64+32)*4+channel];
+                Throws<ArgumentException>(()=>renderer.Render(frame with {PathDepth=9}));
+                var single=renderer.SubmitFrame(frame with {PathDepth=1});
+                var twice=renderer.SubmitFrame(frame);
+                True(Value(renderer.Collect(twice),1)>120);
+                True(Value(renderer.Collect(single),1)==0);
+                draws[2]=Panel(-.1f,Vector3.UnitX,2);
+                True(Value(renderer.Render(frame),0)>120);
+                if(renderer.HardwareQueries)
+                {
+                    Eq(1,renderer.BottomLevelBuilds);
+                    Eq(2,renderer.TopLevelBuilds);
+                }
+                draws[1]=draws[1] with {Model=Matrix4x4.CreateTranslation(12,0,.75f)};
+                True(Value(renderer.Render(frame),0)==0);
+                draws[1]=draws[2]=draws[2] with {Visibility=MeshVisibility.None};
+                True(Value(renderer.Render(frame),0)==0);
+            }
+        }
     })),
     ("Vulkan trace flags, transforms, panorama slots, BVH growth and mirror paths",Sync(()=>{
         var tri=new MeshData([

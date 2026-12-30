@@ -1,4 +1,9 @@
-#version 450
+#version 460
+#ifdef HARDWARE
+#extension GL_EXT_ray_query : require
+layout(set=0,binding=3) uniform accelerationStructureEXT world;
+layout(std430,set=0,binding=4) readonly buffer Geometry { uint words[]; } mesh;
+#endif
 layout(location=0) in vec3 worldNormal;
 layout(location=1) in vec2 texCoord;
 layout(set=0,binding=0) uniform sampler2D surfaceTexture;
@@ -22,6 +27,7 @@ layout(std430,set=0,binding=1) readonly buffer Lighting {
     Light lights[8];
     Proxy spheres[16];
     vec4 settings;
+    vec4 path;
     vec4 tree[];
 } scene;
 
@@ -36,6 +42,34 @@ vec3 environment(vec3 ray, float rough) {
     return textureLod(panorama,uv,lod).rgb;
 }
 
+#ifdef HARDWARE
+vec3 vertexAt(uint start, uint index) {
+    uint base = start+8*index;
+    return uintBitsToFloat(uvec3(mesh.words[base],mesh.words[base+1],mesh.words[base+2]));
+}
+
+bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
+    if (hit.t <= 0.001) return false;
+    rayQueryEXT query;
+    uint mode = flag==2 ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+    rayQueryInitializeEXT(query,world,mode,uint(flag),p,0.001,ray,hit.t);
+    while (rayQueryProceedEXT(query)) {}
+    if (rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) return false;
+    if (flag==2) return true;
+    int slot = 2*rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);
+    vec4 surface = scene.tree[slot+1];
+    uint start = floatBitsToUint(surface.x);
+    uint first = floatBitsToUint(surface.y)+3u*uint(rayQueryGetIntersectionPrimitiveIndexEXT(query,true));
+    vec3 a = vertexAt(start,mesh.words[first]);
+    vec3 b = vertexAt(start,mesh.words[first+1]);
+    vec3 c = vertexAt(start,mesh.words[first+2]);
+    mat3 inverseModel = mat3(rayQueryGetIntersectionWorldToObjectEXT(query,true));
+    vec3 normal = normalize(transpose(inverseModel)*cross(b-a,c-a));
+    hit = Hit(rayQueryGetIntersectionTEXT(query,true),normal,scene.tree[slot].rgb,
+              surface.z,surface.w,scene.tree[slot].w);
+    return true;
+}
+#else
 // Two-sided Moller-Trumbore intersections after a world-space slab test.
 bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     bool found = false;
@@ -73,6 +107,8 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     }
     return found;
 }
+
+#endif
 
 float visibility(vec3 p, vec3 l, float distanceToLight, Light source, int self) {
     float visible = 1.0;
@@ -134,6 +170,21 @@ bool closest(vec3 p, vec3 ray, float rough, int self, out Hit hit, out int spher
     return hit.t < 1e20;
 }
 
+// Per-pixel sampler. An explicit seed keeps repeated renders reproducible.
+float random01(inout uint state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return float(state >> 8)*(1.0/16777216.0);
+}
+
+vec3 cosineDirection(vec3 n, inout uint state) {
+    vec3 u = normalize(cross(n,abs(n.y)<0.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    float r2 = random01(state);
+    float phi = random01(state)*6.2831853;
+    return sqrt(r2)*(cos(phi)*u+sin(phi)*cross(n,u))+sqrt(1-r2)*n;
+}
+
 // Cosine-weighted hemisphere quadrature. A diffuse secondary hit sees the direct lights.
 vec3 indirect(vec3 p, vec3 n, int self) {
     int samples = int(scene.settings.z);
@@ -142,37 +193,58 @@ vec3 indirect(vec3 p, vec3 n, int self) {
     vec3 total = vec3(0);
     // Stable screen-space rotations break up aligned hemisphere sample boundaries.
     float rotation = 6.2831853*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+    uint state = (uint(gl_FragCoord.x)+4096u*uint(gl_FragCoord.y)+1u)*747796405u;
+    state = (state ^ floatBitsToUint(scene.path.y)) | 1u;
+    if (scene.path.x > 1) rotation += random01(state)*6.2831853;
     for (int i=0; i<samples; ++i) {
         float r2 = (i+0.5)/samples;
         float angle = rotation+i*2.399963;
         vec3 ray = sqrt(r2)*(u*cos(angle)+v*sin(angle)) + n*sqrt(1-r2);
-        Hit hit;
-        int sphere;
-        float coverage;
-        if (!closest(p,ray,1,self,hit,sphere,coverage)) {
-            total += environment(ray,0.55);
-            continue;
+        vec3 origin = p;
+        vec3 throughput = vec3(1);
+        int skip = self;
+        for (int depth=0; depth<int(scene.path.x); ++depth) {
+            Hit hit;
+            int sphere;
+            float coverage;
+            if (!closest(origin,ray,1,skip,hit,sphere,coverage)) {
+                total += throughput*environment(ray,depth==0 ? 0.55 : 0.0);
+                break;
+            }
+            if (sphere >= 0 && hit.emission > 0) {
+                total += throughput*hit.tint;
+                break;
+            }
+            origin += ray*hit.t;
+            vec3 normal = faceforward(hit.normal,ray,hit.normal);
+            vec3 irradiance = vec3(0);
+            for (int j=0; j<int(scene.ambientCount.w); ++j) {
+                Light source = scene.lights[j];
+                vec3 delta = source.centerRadius.xyz-origin;
+                float d = max(length(delta),0.001);
+                vec3 l = delta/d;
+                float cosine = dot(normal,l);
+                if (cosine <= 0) continue;
+                float radius = source.centerRadius.w;
+                source.centerRadius.w = 0;
+                float visible = visibility(origin,l,d,source,sphere);
+                irradiance += source.power.rgb * (visible*cosine/(3.14159265*(d*d+radius*radius)));
+            }
+            total += throughput*hit.tint*(hit.emission+(1-hit.mirror)*irradiance);
+            if (depth+1 >= int(scene.path.x)) break;
+            // Sample a mixture of ideal mirror and Lambertian scattering.
+            throughput *= clamp(hit.tint,vec3(0),vec3(1));
+            float peak = max(throughput.r,max(throughput.g,throughput.b));
+            if (peak <= 0.0) break;
+            if (depth >= 1) {
+                float survival = clamp(peak,0.05,0.95);
+                if (random01(state) >= survival) break;
+                throughput /= survival;
+            }
+            if (random01(state) < hit.mirror) ray = reflect(ray,normal);
+            else ray = cosineDirection(normal,state);
+            skip = sphere;
         }
-        if (sphere >= 0 && hit.emission > 0) {
-            total += hit.tint;
-            continue;
-        }
-        vec3 at = p+ray*hit.t;
-        vec3 normal = faceforward(hit.normal,ray,hit.normal);
-        vec3 irradiance = vec3(0);
-        for (int j=0; j<int(scene.ambientCount.w); ++j) {
-            Light source = scene.lights[j];
-            vec3 delta = source.centerRadius.xyz-at;
-            float d = max(length(delta),0.001);
-            vec3 l = delta/d;
-            float cosine = dot(normal,l);
-            if (cosine <= 0) continue;
-            float radius = source.centerRadius.w;
-            source.centerRadius.w = 0; // one shadow query per secondary light
-            float visible = visibility(at,l,d,source,sphere);
-            irradiance += source.power.rgb * (visible*cosine/(3.14159265*(d*d+radius*radius)));
-        }
-        total += hit.tint*(hit.emission+(1-hit.mirror)*irradiance);
     }
     return total*(scene.settings.w/float(samples));
 }

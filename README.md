@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Radiance from source](#radiance). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Photon from source](#photon). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,52 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Photon
+
+![Photon on a Radeon RX 7800 XT. Amber and violet emitters surround a polished ring and three spheres.](docs/gallery/photon.png)
+
+Photon connects a fixed-step rigid-body simulation to Vulkan through compact UDP updates. The GPU rasterizes the visible surfaces, then traces shadow rays, mirror reflections and stochastic light paths from those surfaces. The same shader logic runs with Vulkan KHR ray queries or with portable triangle traversal.
+
+### Run the scene
+
+Use .NET 10, a Vulkan driver and local UDP. From the repository root, run the following commands. Choose an unused filename for the still.
+
+```sh
+dotnet build OpenBrutal.sln -c Release
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --photon samples/scripts/photon.obr photon.png
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --photon samples/scripts/photon.obr --bench auto
+```
+
+To open the live window, install GLFW 3 on the native library path and run the command below. Escape closes the window. Append a frame count after `auto` to stop after a fixed number of presentations.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --photon samples/scripts/photon.obr --live auto
+```
+
+| Backend | Selection |
+| --- | --- |
+| `auto` | Try KHR ray queries first and fall back when capabilities are unavailable. This is the Photon default. |
+| `hardware` | Require the Vulkan 1.2 ray-query feature set. Check the printed device name to identify the implementation. |
+| `portable` | Use the Vulkan 1.0 shader and CPU-built acceleration tree. |
+
+### Follow a frame
+
+1. [photon.obr](samples/scripts/photon.obr) supplies two thruster forces, a motor speed, indirect light strength and path depth. Set the final return value to 1 to compare against one-bounce lighting.
+2. In live mode the host advances physics at 60 Hz, applies drag and sends new poses over loopback UDP. The display samples the newest received pose and predicts at most two ticks ahead. After a gap it holds the last pose until consecutive samples arrive.
+3. The hardware backend builds one bottom-level acceleration structure per unique ray mesh. The three luminous rings share geometry. Each frame slot owns a top-level instance structure and refreshes it when transforms or membership change.
+4. At each secondary surface the shader samples direct lights and chooses between a mirror and a diffuse continuation. The scene uses three secondary visits by default. The [renderer guide](docs/specifications/persistent-renderer.md#ray-query-backend) explains path limits and sampling noise.
+
+### Compare the backends
+
+Replace `auto` in the benchmark with `hardware` and then `portable`. Both use the same 120-tick capture and 60 measured 640×360 offscreen frames, two indirect samples per pixel and three reflection bounces. The timer includes GPU readback and excludes startup, UDP capture, warmup and desktop presentation.
+
+| Radeon RX 7800 XT, Windows x64, Release | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| KHR ray queries | 158.6 fps | 155.0 fps | 159.9 fps |
+| Portable traversal | 45.9 fps | 45.9 fps | 45.8 fps |
+
+These measurements describe this scene on one machine. PNG export uses a separate quality preset with 16 indirect samples, six shadow samples and a 1920×1080 render resolved to 960×540.
 
 ## Radiance
 
@@ -1116,7 +1162,7 @@ Console.WriteLine(Utf8Z.Read(label[..bytes]));
 | Graphics | Versioned graph validation, typed synchronization, deferred destruction, immutable mesh/texture data, OBJ and GLB mesh import, PNG reading and writing, mesh compaction, CPU overlays, bitmap labels and trace plots |
 | Vulkan | Generated ABI, persistent indexed 3D renderer, sampled textures, directional lighting, depth, frame tickets, GPU timestamps and GLFW presentation |
 
-The Vulkan backend runs a real Vulkan 1.0 graphics pipeline using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures with optional mipmaps, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.
+The Vulkan backend supports a portable Vulkan 1.0 pipeline and optional Vulkan 1.2 KHR ray queries using original GLSL compiled to SPIR-V. In addition to the scoped triangle reference, a persistent scene renderer retains the device, pipeline, geometry, texture descriptors and frame resources across submissions. It supports indexed 3D meshes, per-draw transforms, depth testing, sampled RGBA textures with optional mipmaps, directional diffuse lighting, fence-backed frame tickets, optional GPU timestamps and an optional GLFW FIFO swapchain. Linux software Vulkan and synchronization validation exercise both rendering paths. This is an experimental renderer, not a full engine or a compatibility implementation of BRUTAL.
 
 ## Run the engine examples
 

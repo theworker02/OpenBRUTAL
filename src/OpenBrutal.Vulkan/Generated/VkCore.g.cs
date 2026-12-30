@@ -162,6 +162,40 @@ internal static class VkConstants
     internal const uint VK_QUERY_RESULT_64_BIT = 1;
     internal const int VK_TIMEOUT = 2;
     internal const int VK_NOT_READY = 1;
+    internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 = 1000059000;
+    internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 = 1000059001;
+    internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR = 1000150014;
+    internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR = 1000150013;
+    internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR = 1000348013;
+    internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES = 1000257000;
+    internal const int VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO = 1000060000;
+    internal const int VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO = 1000244001;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR = 1000150005;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR = 1000150004;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR = 1000150006;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR = 1000150000;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR = 1000150020;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR = 1000150017;
+    internal const int VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR = 1000150002;
+    internal const int VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR = 1000150007;
+    internal const int VK_STRUCTURE_TYPE_MEMORY_BARRIER = 46;
+    internal const uint VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT = 131072;
+    internal const uint VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR = 524288;
+    internal const uint VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR = 1048576;
+    internal const uint VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT = 2;
+    internal const int VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR = 1;
+    internal const int VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR = 0;
+    internal const uint VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR = 536870912;
+    internal const int VK_GEOMETRY_TYPE_TRIANGLES_KHR = 0;
+    internal const int VK_GEOMETRY_TYPE_INSTANCES_KHR = 2;
+    internal const uint VK_GEOMETRY_OPAQUE_BIT_KHR = 1;
+    internal const int VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR = 1;
+    internal const int VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR = 0;
+    internal const uint VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR = 4;
+    internal const int VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR = 1000150000;
+    internal const uint VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR = 2097152;
+    internal const uint VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR = 4194304;
+    internal const uint VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR = 33554432;
     internal const uint VK_QUEUE_FAMILY_IGNORED = uint.MaxValue;
 }
 
@@ -1227,6 +1261,229 @@ internal unsafe struct VkQueryPoolCreateInfo
     public uint @pipelineStatistics;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPhysicalDeviceFeatures2
+{
+    public int @sType;
+    public void* @pNext;
+    public VkPhysicalDeviceFeatures @features;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPhysicalDeviceProperties2
+{
+    public int @sType;
+    public void* @pNext;
+    public VkPhysicalDeviceProperties @properties;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPhysicalDeviceAccelerationStructurePropertiesKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @maxGeometryCount;
+    public ulong @maxInstanceCount;
+    public ulong @maxPrimitiveCount;
+    public uint @maxPerStageDescriptorAccelerationStructures;
+    public uint @maxPerStageDescriptorUpdateAfterBindAccelerationStructures;
+    public uint @maxDescriptorSetAccelerationStructures;
+    public uint @maxDescriptorSetUpdateAfterBindAccelerationStructures;
+    public uint @minAccelerationStructureScratchOffsetAlignment;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPhysicalDeviceAccelerationStructureFeaturesKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @accelerationStructure;
+    public uint @accelerationStructureCaptureReplay;
+    public uint @accelerationStructureIndirectBuild;
+    public uint @accelerationStructureHostCommands;
+    public uint @descriptorBindingAccelerationStructureUpdateAfterBind;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPhysicalDeviceRayQueryFeaturesKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @rayQuery;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkPhysicalDeviceBufferDeviceAddressFeatures
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @bufferDeviceAddress;
+    public uint @bufferDeviceAddressCaptureReplay;
+    public uint @bufferDeviceAddressMultiDevice;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkMemoryAllocateFlagsInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public uint @deviceMask;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkBufferDeviceAddressInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @buffer;
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct VkDeviceOrHostAddressKHR
+{
+    [FieldOffset(0)]
+    public ulong @deviceAddress;
+    [FieldOffset(0)]
+    public void* @hostAddress;
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct VkDeviceOrHostAddressConstKHR
+{
+    [FieldOffset(0)]
+    public ulong @deviceAddress;
+    [FieldOffset(0)]
+    public void* @hostAddress;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureGeometryTrianglesDataKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public int @vertexFormat;
+    public VkDeviceOrHostAddressConstKHR @vertexData;
+    public ulong @vertexStride;
+    public uint @maxVertex;
+    public int @indexType;
+    public VkDeviceOrHostAddressConstKHR @indexData;
+    public VkDeviceOrHostAddressConstKHR @transformData;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureGeometryAabbsDataKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public VkDeviceOrHostAddressConstKHR @data;
+    public ulong @stride;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureGeometryInstancesDataKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @arrayOfPointers;
+    public VkDeviceOrHostAddressConstKHR @data;
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct VkAccelerationStructureGeometryDataKHR
+{
+    [FieldOffset(0)]
+    public VkAccelerationStructureGeometryTrianglesDataKHR @triangles;
+    [FieldOffset(0)]
+    public VkAccelerationStructureGeometryAabbsDataKHR @aabbs;
+    [FieldOffset(0)]
+    public VkAccelerationStructureGeometryInstancesDataKHR @instances;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureGeometryKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public int @geometryType;
+    public VkAccelerationStructureGeometryDataKHR @geometry;
+    public uint @flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureBuildGeometryInfoKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public int @type;
+    public uint @flags;
+    public int @mode;
+    public ulong @srcAccelerationStructure;
+    public ulong @dstAccelerationStructure;
+    public uint @geometryCount;
+    public VkAccelerationStructureGeometryKHR* @pGeometries;
+    public VkAccelerationStructureGeometryKHR** @ppGeometries;
+    public VkDeviceOrHostAddressKHR @scratchData;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureBuildSizesInfoKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @accelerationStructureSize;
+    public ulong @updateScratchSize;
+    public ulong @buildScratchSize;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureCreateInfoKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @createFlags;
+    public ulong @buffer;
+    public ulong @offset;
+    public ulong @size;
+    public int @type;
+    public ulong @deviceAddress;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureBuildRangeInfoKHR
+{
+    public uint @primitiveCount;
+    public uint @primitiveOffset;
+    public uint @firstVertex;
+    public uint @transformOffset;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkAccelerationStructureDeviceAddressInfoKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public ulong @accelerationStructure;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkWriteDescriptorSetAccelerationStructureKHR
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @accelerationStructureCount;
+    public ulong* @pAccelerationStructures;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkMemoryBarrier
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @srcAccessMask;
+    public uint @dstAccessMask;
+}
+
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate nint vkGetInstanceProcAddr(nint @instance, byte* @pName);
 
@@ -1315,7 +1572,7 @@ internal unsafe delegate int vkEndCommandBuffer(nint @commandBuffer);
 internal unsafe delegate void vkCmdFillBuffer(nint @commandBuffer, ulong @dstBuffer, ulong @dstOffset, ulong @size, uint @data);
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-internal unsafe delegate void vkCmdPipelineBarrier(nint @commandBuffer, uint @srcStageMask, uint @dstStageMask, uint @dependencyFlags, uint @memoryBarrierCount, void* @pMemoryBarriers, uint @bufferMemoryBarrierCount, VkBufferMemoryBarrier* @pBufferMemoryBarriers, uint @imageMemoryBarrierCount, VkImageMemoryBarrier* @pImageMemoryBarriers);
+internal unsafe delegate void vkCmdPipelineBarrier(nint @commandBuffer, uint @srcStageMask, uint @dstStageMask, uint @dependencyFlags, uint @memoryBarrierCount, VkMemoryBarrier* @pMemoryBarriers, uint @bufferMemoryBarrierCount, VkBufferMemoryBarrier* @pBufferMemoryBarriers, uint @imageMemoryBarrierCount, VkImageMemoryBarrier* @pImageMemoryBarriers);
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate int vkCreateFence(nint @device, VkFenceCreateInfo* @pCreateInfo, void* @pAllocator, ulong* @pFence);
@@ -1502,3 +1759,27 @@ internal unsafe delegate void vkCmdWriteTimestamp(nint @commandBuffer, int @pipe
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate int vkGetQueryPoolResults(nint @device, ulong @queryPool, uint @firstQuery, uint @queryCount, nuint @dataSize, void* @pData, ulong @stride, uint @flags);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkGetPhysicalDeviceFeatures2(nint @physicalDevice, VkPhysicalDeviceFeatures2* @pFeatures);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkGetPhysicalDeviceProperties2(nint @physicalDevice, VkPhysicalDeviceProperties2* @pProperties);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate ulong vkGetBufferDeviceAddress(nint @device, VkBufferDeviceAddressInfo* @pInfo);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkGetAccelerationStructureBuildSizesKHR(nint @device, int @buildType, VkAccelerationStructureBuildGeometryInfoKHR* @pBuildInfo, uint* @pMaxPrimitiveCounts, VkAccelerationStructureBuildSizesInfoKHR* @pSizeInfo);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateAccelerationStructureKHR(nint @device, VkAccelerationStructureCreateInfoKHR* @pCreateInfo, void* @pAllocator, ulong* @pAccelerationStructure);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkDestroyAccelerationStructureKHR(nint @device, ulong @accelerationStructure, void* @pAllocator);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdBuildAccelerationStructuresKHR(nint @commandBuffer, uint @infoCount, VkAccelerationStructureBuildGeometryInfoKHR* @pInfos, VkAccelerationStructureBuildRangeInfoKHR** @ppBuildRangeInfos);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate ulong vkGetAccelerationStructureDeviceAddressKHR(nint @device, VkAccelerationStructureDeviceAddressInfoKHR* @pInfo);

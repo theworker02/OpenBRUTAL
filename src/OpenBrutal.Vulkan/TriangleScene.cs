@@ -9,7 +9,7 @@ public static unsafe partial class VulkanRuntime
 {
     public sealed unsafe partial class SceneRenderer
     {
-        private const int HeaderWords = SceneLighting.Words + 1, LeafSize = 6;
+        private const int HeaderWords = SceneLighting.Words + 2, LeafSize = 6;
         public uint MaxRayBufferBytes { get; private set; }
 
         private readonly record struct RayTriangle(Vector3 A, Vector3 B, Vector3 C,

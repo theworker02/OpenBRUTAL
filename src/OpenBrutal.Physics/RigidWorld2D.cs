@@ -163,6 +163,20 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { AngularVelocity = spin };
     }
 
+    /// <summary>Exponential linear and spin damping. Rates are inverse seconds.</summary>
+    public void ApplyDrag(int id, float linearRate, float angularRate, float seconds)
+    {
+        var body = _bodies[id];
+        if (body.InvMass == 0) throw new ArgumentException("Drag requires a dynamic body.",nameof(id));
+        if (!(seconds > 0 && float.IsFinite(seconds))) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (!(linearRate >= 0 && float.IsFinite(linearRate))) throw new ArgumentOutOfRangeException(nameof(linearRate));
+        if (!(angularRate >= 0 && float.IsFinite(angularRate))) throw new ArgumentOutOfRangeException(nameof(angularRate));
+        body.State = body.State with {
+            Velocity = body.State.Velocity*MathF.Exp(-linearRate*seconds),
+            AngularVelocity = body.State.AngularVelocity*MathF.Exp(-angularRate*seconds)
+        };
+    }
+
     /// <summary>Integrate body-local force for a timestep. An offset nozzle also generates torque.</summary>
     public void ApplyThruster(int id, Vector2 force, Vector2 nozzle, float seconds)
     {

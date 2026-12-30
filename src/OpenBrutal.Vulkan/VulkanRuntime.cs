@@ -106,8 +106,10 @@ public static unsafe partial class VulkanRuntime
                     WithInstance<VulkanBufferFillResult>(get, instance =>
                     {
                         var devices = GetDevices(get, instance);
-                        var selection = VulkanDeviceSelector.Select(devices.Select(d => d.Info), VulkanQueueCapabilities.Transfer);
-                        if (selection is null) return new(VulkanSmokeStatus.Unavailable, null, null, 0, pattern, "No usable transfer queue.");
+                        // Vulkan 1.0 without maintenance1 restricts vkCmdFillBuffer to graphics or compute pools.
+                        var selection = VulkanDeviceSelector.Select(devices.Select(d => d.Info), VulkanQueueCapabilities.Graphics)
+                            ?? VulkanDeviceSelector.Select(devices.Select(d => d.Info), VulkanQueueCapabilities.Compute);
+                        if (selection is null) return new(VulkanSmokeStatus.Unavailable, null, null, 0, pattern, "No graphics or compute queue for buffer fill.");
                         var selected = devices.Single(d => d.Info.Index == selection.Value.DeviceIndex);
                         deviceName = selected.Info.Name;
                         queueIndex = selection.Value.QueueFamilyIndex;
