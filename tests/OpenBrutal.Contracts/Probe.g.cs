@@ -4,6 +4,24 @@ using System.Runtime.InteropServices;
 
 internal static unsafe partial class @ProbeNative
 {
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct @ob_packet
+    {
+        public byte @tag;
+        public @ob_word @data;
+        public fixed ushort @codes[3];
+        public nuint @cookie;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct @ob_word
+    {
+        [FieldOffset(0)]
+        public uint @bits;
+        [FieldOffset(0)]
+        public float @scalar;
+    }
+
     [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_bool8")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial byte @ob_bool8(byte arg0);
@@ -35,5 +53,17 @@ internal static unsafe partial class @ProbeNative
     [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_scale")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int @ob_scale(float* arg0, nuint arg1, float arg2);
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_layout")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nuint @ob_layout(int arg0);
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_adjust")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial @ob_packet @ob_adjust(@ob_packet arg0, float arg1);
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_reverse")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial @ob_word @ob_reverse(@ob_word arg0);
 
 }

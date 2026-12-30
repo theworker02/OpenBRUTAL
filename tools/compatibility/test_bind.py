@@ -21,11 +21,29 @@ class Bindings(unittest.TestCase):
         self.assertIn("void @sample(ushort arg0, float* arg1, delegate* unmanaged[Cdecl]<int, int> arg2)", text)
         self.assertNotIn("ignored", text)
 
+    def test_recursive_record(self):
+        text = self.render("""
+            typedef struct Node { struct Node *next; int value; } Node;
+            struct Ignored { int bits:2; };
+            void sample(Node *p);
+        """)
+        self.assertEqual(text.count("internal struct @Node"), 1)
+        self.assertIn("public @Node* @next;", text)
+        self.assertNotIn("Ignored", text)
+
+    def test_packed(self):
+        text = self.render("struct __attribute__((packed)) S { char bytes[5]; int x; }; void sample(struct S *p);")
+        self.assertIn("Pack = 1", text)
+        self.assertIn("fixed byte @bytes[5]", text)
+
     def test_unsupported(self):
         for source in ["int other(void);", "int sample(int x, ...);", "long sample(void);",
-                       "struct Item { int a; }; struct Item sample(void);",
+                       "struct Item { int a:3; }; struct Item sample(void);",
                        "static inline int sample(void) { return 1; }", "int sample();",
-                       "int sample(void); int sample(void);", "int sample(_Bool value);"]:
+                       "int sample(void); int sample(void);", "int sample(_Bool value);",
+                       "struct S { int n; char tail[]; }; void sample(struct S *s);",
+                       "struct S { _Alignas(8) int a; }; void sample(struct S *s);",
+                       "#pragma pack(2)\nstruct S { int a; }; void sample(struct S *s);"]:
             with self.subTest(source=source), self.assertRaises(ValueError):
                 self.render(source)
 

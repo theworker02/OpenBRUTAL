@@ -195,13 +195,13 @@ Declare this method inside a partial class with the interop and Brutal namespace
 Run Python 3.10+ and Clang on the target platform. This command regenerates the [checked-in declarations](../tests/OpenBrutal.Contracts/Probe.g.cs) from the [probe header](../tools/compatibility/interop-probe.h). Append `--verify` for a read-only comparison.
 
 ```sh
-python tools/compatibility/bind.py tools/compatibility/interop-probe.h tests/OpenBrutal.Contracts/Probe.g.cs ob_bool8 ob_bool32 ob_pointer ob_token ob_length ob_borrowed ob_apply ob_scale --library openbrutal_contract_fixture --class-name ProbeNative
+python tools/compatibility/bind.py tools/compatibility/interop-probe.h tests/OpenBrutal.Contracts/Probe.g.cs ob_bool8 ob_bool32 ob_pointer ob_token ob_length ob_borrowed ob_apply ob_scale ob_layout ob_adjust ob_reverse --library openbrutal_contract_fixture --class-name ProbeNative
 python -B tools/compatibility/test_bind.py
 ```
 
 Replace the two paths, function list, library and class name for a different header. Use a dedicated generated file as the command overwrites it. Pass `--clang PATH` to choose the compiler. The tool reads Clang's C11 syntax tree and emits only the requested declarations. The .NET SDK compiles the resulting LibraryImport methods. Consumers need unsafe compilation. Ordinary solution builds use the checked-in file without invoking Clang.
 
-The supported target is the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, aggregate arguments, custom calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eight fixture functions, including a callback and an in-place array operation.
+The supported target is the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, unsupported aggregates, custom calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eleven portable fixture functions, including a callback and an in-place array operation.
 
 ## Stage 13 · Local allocation lifetimes
 
@@ -239,6 +239,12 @@ unsafe
 ```
 
 Keep the pointer and every derived span inside the fixed block. The adapter deliberately omits implicit conversions from managed spans and does not expose writable pointers from read-only spans. Pin managed arrays or spans explicitly. The fixed-address and lifetime analyzers cannot prove raw pointer safety. Null checks and checked address arithmetic on Offset and AsSpan cannot validate the allocation size, alignment or lifetime. A cast never allocates or transfers ownership.
+
+## Stage 15 · C structs and unions
+
+The stage 12 command follows records reachable from selected functions. Each becomes a nested type on the generated class. Named tags and anonymous structures with typedef names are supported. The generator uses sequential layout for structs, explicit offset zero for union members and fixed buffers for one-dimensional arrays of supported numeric primitives. Named self-referential pointers are allowed. The Clang packed attribute selects Pack = 1. Bitfields, flexible arrays, pragma pack overrides, field alignment overrides and anonymous embedded members are unsupported.
+
+For example, `ProbeNative.ob_packet` contains a byte tag, an `ob_word` union overlaying a float and unsigned integer, three unsigned short codes and a native-width cookie. The native contracts compare two sizes and four offsets with the C compiler and exercise both by-value calls and returns. See [the native implementation](../tools/compatibility/interop-probe.c) and [the C# assertions](../tests/OpenBrutal.Contracts/NativeInterop.cs). Repeat these checks for each new ABI. An overlapping field does not tell you which union member is active.
 
 ## Remaining coverage
 

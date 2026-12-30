@@ -8,6 +8,27 @@
 
 #include "interop-probe.h"
 
+API size_t ob_layout(int index)
+{
+    const size_t layout[] = { sizeof(ob_packet), sizeof(ob_word), offsetof(ob_packet, data),
+        offsetof(ob_packet, codes), offsetof(ob_packet, cookie), offsetof(ob_word, scalar) };
+    return (unsigned)index < sizeof(layout)/sizeof(layout[0]) ? layout[index] : SIZE_MAX;
+}
+
+API ob_packet ob_adjust(ob_packet packet, float delta)
+{
+    packet.data.scalar += delta;
+    packet.codes[2] += packet.tag;
+    packet.cookie ^= 1;
+    return packet;
+}
+
+API ob_word ob_reverse(ob_word input)
+{
+    input.bits = ~input.bits;
+    return input;
+}
+
 API uint8_t ob_bool8(uint8_t value) { return value == 1 ? UINT8_MAX : 0; }
 API uint32_t ob_bool32(uint32_t value) { return value == 1 ? UINT32_C(0x80000000) : 0; }
 API int ob_scale(float *values, size_t count, float factor)
