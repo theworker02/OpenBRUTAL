@@ -62,7 +62,8 @@ public static class GlbMesh
         int size = Int(buffers[0], "byteLength");
         if (size <= 0 || binary.Length - size is < 0 or > 3) throw new FormatException("Invalid binary length.");
         var primitive = root.GetProperty("meshes")[meshIndex].GetProperty("primitives")[primitiveIndex];
-        if (Int(primitive, "mode", 4) != 4) throw new FormatException("Expected TRIANGLES.");
+        int mode = Int(primitive, "mode", 4);
+        if (mode is not (4 or 5 or 6)) throw new FormatException("Expected triangle primitive.");
         var attributes = primitive.GetProperty("attributes");
 
         Accessor Get(JsonElement index, string type, int elements, bool normalizedUv = false)
@@ -100,7 +101,7 @@ public static class GlbMesh
             throw new FormatException("Mismatched vertex counts.");
         var ids = primitive.TryGetProperty("indices", out var index) ? Get(index, "SCALAR", 1) : default;
         int count = ids.Count == 0 ? positions.Count : ids.Count;
-        if (count % 3 != 0) throw new FormatException("Incomplete triangle.");
+        if (mode == 4 ? count % 3 != 0 : count < 3 || (long)(count - 2) * 3 > 12_000_000) throw new FormatException("Invalid triangle count.");
         var indices = new uint[count];
         for (int i = 0; i < count; i++)
         {
@@ -113,6 +114,17 @@ public static class GlbMesh
             if (indices[i] >= positions.Count) throw new FormatException("Invalid vertex index.");
         }
 
+        if (mode != 4)
+        {
+            var triangles = new uint[(count - 2) * 3];
+            for (int i = 0; i < count - 2; i++)
+            {
+                triangles[3 * i] = mode == 6 ? indices[0] : indices[i + (i & 1)];
+                triangles[3 * i + 1] = mode == 6 ? indices[i + 1] : indices[i + 1 - (i & 1)];
+                triangles[3 * i + 2] = indices[i + 2];
+            }
+            indices = triangles;
+        }
         var vertices = new MeshVertex[positions.Count];
         for (int i = 0; i < vertices.Length; i++)
         {
