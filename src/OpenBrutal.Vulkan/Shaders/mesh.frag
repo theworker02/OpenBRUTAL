@@ -11,6 +11,8 @@ layout(push_constant) uniform Draw {
     vec4 light;
 } drawData;
 layout(location=2) in vec3 worldPosition;
+layout(set=0,binding=2) uniform sampler2D panorama;
+struct Group { vec4 lowFirst; vec4 highCount; vec4 tintFlags; };
 struct Light { vec4 centerRadius; vec4 power; };
 struct Proxy { vec4 centerRadius; vec4 colorEmitter; };
 layout(std140,set=0,binding=1) uniform Lighting {
@@ -19,9 +21,60 @@ layout(std140,set=0,binding=1) uniform Lighting {
     vec4 counts;
     Light lights[8];
     Proxy spheres[16];
+    Group groups[32];
+    vec4 vertices[864];
 } scene;
 
+vec3 environment(vec3 ray, float rough) {
+    if (scene.counts.z == 0)
+        return mix(vec3(0.012,0.023,0.05),vec3(0.32,0.46,0.70),max(ray.y,0.0));
+    float longitude = dot(ray.xz,ray.xz) < 1e-12 ? 0 : atan(ray.z,ray.x);
+    float lod = rough*(scene.counts.z-1);
+    float margin = 0.5/float(textureSize(panorama,int(ceil(lod))).y);
+    vec2 uv = vec2(0.5+(longitude+scene.counts.w)/6.2831853,
+                   clamp(acos(clamp(ray.y,-1.0,1.0))/3.14159265,margin,1.0-margin));
+    return textureLod(panorama,uv,lod).rgb;
+}
+
+// Two-sided Moller-Trumbore intersections after a world-space slab test.
+bool traceMeshes(vec3 p, vec3 ray, int flag, float limit, out vec3 tint) {
+    bool found = false;
+    vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
+    for (int i=0; i<int(scene.counts.y); ++i) {
+        Group g = scene.groups[i];
+        if ((int(g.tintFlags.w) & flag) == 0) continue;
+        vec3 a = (g.lowFirst.xyz-0.00001-p)*inv;
+        vec3 b = (g.highCount.xyz+0.00001-p)*inv;
+        vec3 lo = min(a,b), hi = max(a,b);
+        if (max(max(lo.x,lo.y),max(lo.z,0.0)) > min(min(hi.x,hi.y),min(hi.z,limit))) continue;
+        int start = 3*int(g.lowFirst.w);
+        for (int j=start; j<start+3*int(g.highCount.w); j+=3) {
+            vec3 origin = scene.vertices[j].xyz;
+            vec3 e = scene.vertices[j+1].xyz-origin;
+            vec3 f = scene.vertices[j+2].xyz-origin;
+            vec3 h = cross(ray,f);
+            float det = dot(e,h);
+            if (abs(det)<1e-8) continue;
+            vec3 offset = p-origin;
+            float u = dot(offset,h)/det;
+            if (u<0 || u>1) continue;
+            vec3 q = cross(offset,e);
+            float v = dot(ray,q)/det;
+            if (v<0 || u+v>1) continue;
+            float t = dot(f,q)/det;
+            if (t<=0.001 || t>=limit) continue;
+            tint = g.tintFlags.rgb;
+            if (flag == 2) return true;
+            limit = t;
+            found = true;
+        }
+    }
+    return found;
+}
+
 float visibility(vec3 p, vec3 l, float distanceToLight, Light source, int self) {
+    vec3 ignored;
+    if (traceMeshes(p,l,2,distanceToLight,ignored)) return 0;
     float visible = 1.0;
     for (int i=0; i<int(scene.counts.x); ++i) {
         if (i == self) continue;
@@ -40,7 +93,7 @@ float visibility(vec3 p, vec3 l, float distanceToLight, Light source, int self) 
 }
 
 vec3 reflection(vec3 p, vec3 ray, float rough, int self) {
-    vec3 sky = mix(vec3(0.012,0.023,0.05),vec3(0.32,0.46,0.70),max(ray.y,0.0));
+    vec3 sky = environment(ray,rough);
     vec3 result = sky;
     float nearest = 1e20;
     for (int i=0; i<int(scene.counts.x); ++i) {
@@ -71,6 +124,8 @@ vec3 reflection(vec3 p, vec3 ray, float rough, int self) {
         }
         result = mix(sky,bounce,smoothstep(0.0,rough,disc/(r*r)));
     }
+    vec3 tint;
+    if (traceMeshes(p,ray,4,nearest,tint)) result = tint;
     return mix(result,sky,rough*rough);
 }
 
@@ -93,6 +148,10 @@ void main() {
     }
     vec3 p = worldPosition;
     vec3 v = direction(scene.eyeExposure.xyz-p);
+    if (drawData.light.w == -100) {
+        color = vec4(environment(-v,0),1);
+        return;
+    }
     float rough = drawData.light.x;
     float metal = drawData.light.y;
     int self = int(-drawData.light.w)-2;

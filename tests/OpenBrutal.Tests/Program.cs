@@ -116,6 +116,75 @@ var tests = new (string Name, Func<Task> Run)[]
         Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[new(default,new(-1))],[]));
         Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[],[new(default,0,default)]));
     })),
+    ("Solstice script projects directions and wraps radians",Sync(()=>{
+        Eq(5d,BrutalScript.Parse("return meshMask(1,0,1);").Run());
+        Eq(.25,BrutalScript.Parse("return panoramaU(0,-1);").Run());
+        Eq(0d,BrutalScript.Parse("return panoramaV(1.01);").Run());
+        Eq(.5,BrutalScript.Parse("return panoramaV(0);").Run());
+        True(Math.Abs(BrutalScript.Parse("return angleWrap(6.38);").Run()-.09681469)<1e-6);
+    })),
+    ("Angular springs and planar snapshots cross the pi seam",Sync(()=>{
+        var w=new RigidWorld2D();
+        int id=w.AddBox(new(default,Angle:3.1f),Vector2.One);
+        int wall=w.AddBox(new(new(4,4)),Vector2.One,0);
+        Throws<ArgumentException>(()=>w.ApplyAngularSpring(wall,0,1,1,.01f));
+        Throws<ArgumentOutOfRangeException>(()=>w.ApplyAngularSpring(id,float.NaN,1,1,.01f));
+        for(int i=0;i<120;i++)
+        {
+            w.ApplyAngularSpring(id,-3.1f,2,1,1f/60);
+            w.Step(1f/60,default);
+            True(Math.Abs(w[id].Angle)>3);
+        }
+        True(Math.Abs(w[id].Angle+3.1f)<.001f);
+        var history=new SnapshotTimeline();
+        history.Append(new(7,[new(id,new(1,0,3.1f))]));
+        history.Append(new(9,[new(id,new(3,0,-3.1f))]));
+        True(!history.TrySamplePlanar(id,8,0,out _));
+        True(history.TrySamplePlanar(id,8,0,out var pose,2));
+        True(pose.X==2 && Math.Abs(Math.Abs(pose.Z)-Math.PI)<1e-5);
+        True(history.TrySample(id,8,0,out var xyz,2) && xyz.Z==0);
+    })),
+    ("Vulkan trace flags, transforms, panorama slots and triangle budgets",Sync(()=>{
+        var tri=new MeshData([
+            new(new(-.3f,-.3f,0),Vector3.UnitZ,default),
+            new(new(.3f,-.3f,0),Vector3.UnitZ,default),
+            new(new(0,.3f,0),Vector3.UnitZ,default)],[0,1,2]);
+        var status=VulkanRuntime.SceneRenderer.TryCreate(96,96,[MeshData.Quad(),tri,MeshData.Sphere()],
+            [TextureData.Solid(255,255,255),TextureData.Solid(255,0,0),TextureData.Solid(0,255,0)],
+            out var renderer,out var error);
+        if(status==VulkanSmokeStatus.Unavailable && Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")return;
+        if(renderer==null)throw new Exception(error);
+        using(renderer)
+        {
+            SceneFrame Frame(MeshVisibility flags,int env=1,float x=0,int mesh=1,bool mirror=false) =>
+                new(Matrix4x4.Identity,default,0,new MeshDraw[]{
+                    new(0,0,Matrix4x4.CreateTranslation(0,0,.25f)){ Material=mirror ? new(.05f,1) : new(.85f,0) },
+                    new(mesh,0,Matrix4x4.CreateTranslation(x,0,.75f)){ Visibility=flags,ReflectionColor=Vector3.UnitZ }})
+                { Lighting=new SceneLighting(new(0,0,2),default,1,mirror ? [] : [new(new(0,0,1.25f),new(3),.1f)],[]),
+                  EnvironmentTexture=env };
+            int Pixel(SceneImage image,int c=0)=>image.Rgba.Span[(48*96+48)*4+c];
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.All,mesh:2)));
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.None,3)));
+            var a=renderer.SubmitFrame(Frame(MeshVisibility.None,1,mirror:true));
+            var b=renderer.SubmitFrame(Frame(MeshVisibility.None,2,mirror:true));
+            var green=renderer.Collect(b);
+            var red=renderer.Collect(a);
+            True(Pixel(red)>100 && Pixel(green,1)>100 && Pixel(red,1)==0 && Pixel(green)==0);
+            var blue=renderer.Render(Frame(MeshVisibility.Reflection,2,mirror:true));
+            True(Pixel(blue,2)>100 && Pixel(blue,1)<10);
+            var dark=renderer.Render(Frame(MeshVisibility.Shadow));
+            var moved=renderer.Render(Frame(MeshVisibility.Shadow,x:1.5f));
+            var hidden=renderer.Render(Frame(MeshVisibility.None));
+            // Inside the blocker bounds but beyond its sloping edge.
+            var edge=renderer.Render(Frame(MeshVisibility.Shadow,x:.23f));
+            True(Pixel(edge)==Pixel(hidden));
+            var beyond=Frame(MeshVisibility.Shadow);
+            var shifted=beyond.Draws.ToArray();
+            shifted[1]=shifted[1] with { Model=Matrix4x4.CreateTranslation(0,0,1.5f) };
+            True(Pixel(renderer.Render(beyond with { Draws=shifted }))==Pixel(hidden));
+            True(Pixel(dark)+60<Pixel(moved) && Pixel(moved)==Pixel(hidden));
+        }
+    })),
     ("Vulkan lit draws isolate in-flight lights and resolve proxy shadows and reflections",Sync(()=>{
         var status=VulkanRuntime.SceneRenderer.TryCreate(96,96,[MeshData.Quad()],[TextureData.Solid(200,200,200)],
             out var renderer,out var error);

@@ -41,6 +41,8 @@ On the development build, try [Passages](scripts/passages.obr) with `--passages 
 
 ## Images, meshes and type
 
+Run [Solstice](scripts/solstice.obr) with `--solstice samples/scripts/solstice.obr solstice.png` on a Vulkan machine with UDP loopback. Inspect the pillars in the floor reflection, then change the script's visibility mask and render to another filename.
+
 Run [Forge](scripts/forge.obr) with `--forge samples/scripts/forge.obr forge.png` using the development build and a Vulkan driver. The [material guide](../README.md#forge-vulkan-lighting) explains the light colors, spring target and per-sphere gloss controls.
 
 Run [Lumen](scripts/lumen.obr) with `--lumen samples/scripts/lumen.obr lumen.png 4` from the development build. The [lighting tutorial](../README.md#lumen-lighting-studio) shows how to adjust the scene. This sample needs UDP loopback and runs without a GPU.

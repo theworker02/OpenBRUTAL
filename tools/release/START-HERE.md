@@ -18,6 +18,8 @@ Run `dotnet OpenBrutal.Playground.dll --horizon samples/scripts/horizon.obr hori
 
 ## Render a Vulkan material study
 
+For triangle shadows and a scripted panorama, run `dotnet OpenBrutal.Playground.dll --solstice samples/scripts/solstice.obr solstice.png`. This needs Vulkan and UDP loopback. Choose a fresh filename on each run.
+
 With a Vulkan driver installed, run `dotnet OpenBrutal.Playground.dll --forge samples/scripts/forge.obr forge.png`. Change a gloss value or the spring period in the script and try another output filename. Forge uses compact UDP updates on loopback.
 
 ## Light a scene from received positions

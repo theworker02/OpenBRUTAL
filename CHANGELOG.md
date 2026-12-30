@@ -1,5 +1,7 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Add Solstice with per-frame mesh visibility, camera culling, hard triangle shadows, single-bounce triangle colors and equirectangular environments.
+- Add angular springs, planar snapshot sampling and script functions `angleWrap`, `panoramaU`, `panoramaV` and `meshMask`.
 - Shade textured Vulkan meshes with point lights, per-draw materials, soft proxy shadows and one-bounce sphere reflections.
 - Drive Forge with an implicit spring, compact UDP windows and four new optics and motion functions.
 - Simulate continuous disk pairs at shared collision times and deliver 64-tick UDP windows with selective retries.

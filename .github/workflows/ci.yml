@@ -299,6 +299,13 @@ jobs:
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/forge.log"; then exit 1; fi
           grep -F '5 lights, 7 proxies.' "$RUNNER_TEMP/forge.log"
           test -s "$RUNNER_TEMP/forge.png"
+      - name: Render Solstice with triangle visibility and compact UDP snapshots
+        run: |
+          set -euo pipefail
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --solstice samples/scripts/solstice.obr "$RUNNER_TEMP/solstice.png" 2>&1 | tee "$RUNNER_TEMP/solstice.log"
+          if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/solstice.log"; then exit 1; fi
+          grep -F 'ray triangles.' "$RUNNER_TEMP/solstice.log"
+          test -s "$RUNNER_TEMP/solstice.png"
       - name: Render received Relay snapshots with trilinear filtering
         run: |
           set -euo pipefail
@@ -320,6 +327,8 @@ jobs:
           name: vulkan-software-validation
           path: |
             ${{ runner.temp }}/forge.png
+            ${{ runner.temp }}/solstice.png
+            ${{ runner.temp }}/solstice.log
             ${{ runner.temp }}/forge.log
             ${{ runner.temp }}/relay.png
             ${{ runner.temp }}/triangle.ppm

@@ -9,10 +9,16 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--relay" or "--lumen" or "--forge", ..])
+if (args is ["--relay" or "--lumen" or "--forge" or "--solstice", ..])
 {
     try
     {
+        if (args[0] == "--solstice")
+        {
+            if (args.Length != 3) throw new ArgumentException("Usage: --solstice file.obr new.png");
+            await SolsticeDemo.Run(args[1], args[2]);
+            return 0;
+        }
         if (args[0] == "--forge")
         {
             if (args.Length != 3) throw new ArgumentException("Usage: --forge file.obr new.png");

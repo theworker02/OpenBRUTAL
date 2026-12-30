@@ -82,6 +82,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Add hexadecimal literals, RGBA operations and a full-color texture host.
 - [x] Add Vulkan bilinear and trilinear texture sampling with fractional mip tests.
 - [x] Add a CPU lighting reference for sphere materials, colored lights, approximate soft shadows, reflections and bloom.
+- [x] Trace indexed triangles, switch panorama maps and drive mesh visibility from replicated planar motion.
 - [x] Add Vulkan point lights, per-draw materials, proxy shadows and reflections with frame-local buffers.
 - [x] Drive a spring target from script and transfer fixed-point poses in selective UDP windows.
 - [ ] Add Windows WSI integration tests, triangle shadow maps and environment texture sampling.

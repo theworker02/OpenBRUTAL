@@ -119,15 +119,34 @@ public sealed partial class RigidWorld2D
         var body = _bodies[id];
         if (body.InvMass == 0) throw new ArgumentException("Spring requires a dynamic body.", nameof(id));
         if (!Finite(target)) throw new ArgumentException("Invalid spring target.", nameof(target));
+        var (retain, pull) = SpringFactors(hertz,dampingRatio,seconds);
+        var velocity = body.State.Velocity * retain +
+            (target-body.Center) * pull;
+        if (!Finite(velocity)) throw new ArithmeticException("Spring velocity overflow.");
+        body.State = body.State with { Velocity = velocity };
+    }
+
+    private static (float Retain,float Pull) SpringFactors(float hertz, float dampingRatio, float seconds)
+    {
         if (!(hertz is > 0 and <= 10000)) throw new ArgumentOutOfRangeException(nameof(hertz));
         if (!(dampingRatio is >= 0 and <= 100)) throw new ArgumentOutOfRangeException(nameof(dampingRatio));
         if (!float.IsFinite(seconds) || seconds <= 0) throw new ArgumentOutOfRangeException(nameof(seconds));
         double omega = Math.Tau * hertz, phase = omega * seconds;
         double inverse = 1 / (1 + phase * (2 * dampingRatio + phase));
-        var velocity = body.State.Velocity * (float)inverse +
-            (target-body.Center) * (float)(inverse * omega * phase);
-        if (!Finite(velocity)) throw new ArithmeticException("Spring velocity overflow.");
-        body.State = body.State with { Velocity = velocity };
+        return ((float)inverse,(float)(inverse * omega * phase));
+    }
+
+    /// <summary>Steer toward the nearest equivalent angle before Step. Target is in radians.</summary>
+    public void ApplyAngularSpring(int id, float target, float hertz, float dampingRatio, float seconds)
+    {
+        var body = _bodies[id];
+        if (body.InvMass == 0) throw new ArgumentException("Spring requires a dynamic body.", nameof(id));
+        if (!float.IsFinite(target)) throw new ArgumentOutOfRangeException(nameof(target));
+        var (retain,pull) = SpringFactors(hertz,dampingRatio,seconds);
+        double arc = Math.IEEERemainder((double)target-body.State.Angle,Math.Tau);
+        float spin = body.State.AngularVelocity*retain + (float)arc*pull;
+        if (!float.IsFinite(spin)) throw new ArithmeticException("Spring velocity overflow.");
+        body.State = body.State with { AngularVelocity = spin };
     }
 
     /// <summary>Apply a world-space impulse. Omitting the point applies it at the center.</summary>

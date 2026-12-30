@@ -262,6 +262,21 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Spring control
 
+### Planar motion and environment scripts
+
+Call `world.ApplyAngularSpring(id, target, hertz, dampingRatio, seconds)` before each step. Use radians and a dynamic body. A damping ratio of one gives critical damping. The implicit update takes the shortest arc and preserves linear velocity.
+
+Encode planar snapshots as (x, y, angle) with angles wrapped to ±π. Both peers must agree on this convention. `SnapshotTimeline.TrySamplePlanar` retains the usual gap and missing-ID rules and interpolates the third component on the shortest arc. Use `TrySample` for ordinary XYZ data. Compact snapshots still use the existing OBQ1 wire format.
+
+| Script call | Result |
+| --- | --- |
+| `angleWrap(radians)` | IEEE remainder modulo 2π in [−π, π] |
+| `panoramaU(x, z)` | Wrapped longitude in [0, 1), with +X at 0.5 |
+| `panoramaV(y)` | Latitude coordinate for a unit direction, clamping y to [−1, 1] |
+| `meshMask(camera, shadow, reflection)` | Sum of bits 1, 2 and 4 for nonzero inputs |
+
+### Linear springs
+
 Call `world.ApplySpring(id, target, hertz, dampingRatio, seconds)` once before each `Step` using the same timestep. The target is a world-space point. The implicit spring updates center velocity without applying torque. Its frequency is mass-independent. Damping ratio 1 is critical. Smaller ratios permit oscillation. Accepted frequency is greater than zero through 10,000 Hz and damping ranges from zero to 100. Only dynamic bodies accept spring control.
 
 ### Compact UDP snapshots

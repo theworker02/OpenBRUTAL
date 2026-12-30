@@ -36,7 +36,14 @@ public sealed class SnapshotTimeline
     }
 
     /// <summary>Sample tick + fraction. Do not extrapolate, cross a missing ID or bridge too large a gap.</summary>
-    public bool TrySample(int id, ulong tick, double fraction, out Vector3 position, ulong maxGap = 1)
+    public bool TrySample(int id, ulong tick, double fraction, out Vector3 position, ulong maxGap = 1) =>
+        Sample(id,tick,fraction,out position,maxGap,false);
+
+    /// <summary>Sample (x, y, angle in radians), interpolating rotation along the shortest arc.</summary>
+    public bool TrySamplePlanar(int id, ulong tick, double fraction, out Vector3 pose, ulong maxGap = 1) =>
+        Sample(id,tick,fraction,out pose,maxGap,true);
+
+    private bool Sample(int id, ulong tick, double fraction, out Vector3 position, ulong maxGap, bool planar)
     {
         if (!(fraction >= 0 && fraction < 1)) throw new ArgumentOutOfRangeException(nameof(fraction));
         position = default;
@@ -53,7 +60,8 @@ public sealed class SnapshotTimeline
             // Subtract ticks as integers before converting to preserve sub-tick precision.
             double t = (tick - left.Tick + fraction) / gap;
             position = new((float)double.Lerp(a.X,b.X,t), (float)double.Lerp(a.Y,b.Y,t),
-                (float)double.Lerp(a.Z,b.Z,t));
+                planar ? (float)Math.IEEERemainder(a.Z+t*Math.IEEERemainder((double)b.Z-a.Z,Math.Tau),Math.Tau)
+                       : (float)double.Lerp(a.Z,b.Z,t));
             return true;
         }
         return false;

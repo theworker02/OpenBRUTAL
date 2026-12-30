@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Forge from source](#forge-vulkan-lighting). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Solstice from source](#solstice). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,28 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Solstice
+
+![Solstice on Radeon RX 7800 XT. A gold sphere reflects a sunset and rotating blue pillars with illuminated insets.](docs/gallery/solstice.png)
+
+Run the development build with .NET 10, a Vulkan driver and local UDP enabled. The shader is embedded. Pick a new output name on each run.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release -- --solstice samples/scripts/solstice.obr solstice.png
+```
+
+Open `solstice.png` to inspect the frame sampled halfway between ticks 118 and 119. Ten rigid boxes turn under spring control. The sender transmits their centers and angles in five windows of 24 snapshots. The receiver interpolates those angles, then uses each pose to place a pillar and its light strip. The same transforms feed rasterization, point-light shadows and reflections.
+
+Try these edits in [solstice.obr](samples/scripts/solstice.obr) and render to a fresh file.
+
+| Change | What to look for |
+| --- | --- |
+| Replace the first `meshMask` call with `meshMask(1, 0, 0)` | Light strips remain visible on the pillars and disappear from the mirrored floor. |
+| Change the motor amplitude from `0.72` to `0.2` | Smaller rotations change the silhouette of each pillar and its shadow. |
+| Change `panoramaU(-0.18, -1)` to `panoramaU(0.12, -1)` | The painted sun moves right. Direct lights stay in place. |
+
+The camera can see dense meshes while the ray pass uses a smaller selection. Solstice combines indexed triangles for architecture with sphere proxies for the three orbs. The [renderer guide](docs/specifications/persistent-renderer.md#triangle-visibility-and-environments) covers budgets, color and frame ownership.
 
 ## Forge Vulkan lighting
 

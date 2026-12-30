@@ -10,6 +10,54 @@ internal static class LumenDemo
     private const int Frames = 120, Batch = 24;
     private static readonly float[] Radii = [.48f,.56f,.36f,1.04f,1.26f,.74f,.62f];
 
+    internal static async Task<(SnapshotTimeline Timeline,int Sent)> Simulate(Func<int,Snapshot> simulate, bool compact)
+    {
+        using var tx = new SnapshotChannel(new(IPAddress.Loopback,0));
+        using var rx = new SnapshotChannel(new(IPAddress.Loopback,0));
+        tx.Connect(rx.LocalEndpoint);
+        rx.Connect(tx.LocalEndpoint);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var inbox = new Snapshot?[Frames];
+        async Task Receive()
+        {
+            try
+            {
+                while (true)
+                {
+                    var message = await rx.ReceiveWindowAsync(stop.Token);
+                    if (message.Update is { } frame) inbox[frame.Tick] = frame;
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+
+        int sent = 0;
+        var receiver = Receive();
+        try
+        {
+            for (int start=0;start<Frames;start+=Batch)
+            {
+                var batch = new Snapshot[Batch];
+                for (int j=0;j<Batch;j++)
+                {
+                    batch[j] = simulate(start+j);
+                }
+                var interval = TimeSpan.FromMilliseconds(150);
+                sent += compact ? await tx.SendCompactWindowAsync(batch,interval,8,stop.Token)
+                    : await tx.SendWindowAsync(batch,interval,8,stop.Token);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await receiver;
+        }
+        var timeline = new SnapshotTimeline();
+        foreach (var item in inbox)
+            timeline.Append(item ?? throw new InvalidDataException("Missing frame."));
+        return (timeline,sent);
+    }
+
     public static async Task Run(string file, string output, int workers, bool vulkan = false)
     {
         var rule = BrutalScript.Parse(File.ReadAllText(file));
@@ -30,64 +78,26 @@ internal static class LumenDemo
             world.AddBox(new(new(0,side*3.9f)),new(11,.2f),0,0,1);
         }
 
-        using var tx = new SnapshotChannel(new(IPAddress.Loopback,0));
-        using var rx = new SnapshotChannel(new(IPAddress.Loopback,0));
-        tx.Connect(rx.LocalEndpoint);
-        rx.Connect(tx.LocalEndpoint);
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var inbox = new Snapshot?[Frames];
-        async Task Receive()
+        int pairs = 0;
+        var (timeline,sent) = await Simulate(start =>
         {
-            try
+            if (vulkan)
             {
-                while (true)
-                {
-                    var message = await rx.ReceiveWindowAsync(stop.Token);
-                    if (message.Update is { } frame) inbox[frame.Tick] = frame;
-                }
+                double target = rule.Run(8,start/60d);
+                if (Math.Abs(target)>4) throw new ArgumentException("Spring target outside arena.");
+                world.ApplySpring(2,new((float)target,-2.6f),1.2f,.76f,1f/60);
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        }
-
-        int pairs = 0, sent = 0;
-        var receiver = Receive();
-        try
-        {
-            for (int start=0;start<Frames;start+=Batch)
+            world.Step(1f/60,default);
+            if (world.SweepLimitReached) throw new InvalidOperationException("Impact budget exceeded.");
+            pairs += world.Impacts.Count(hit=>hit.Obstacle<Radii.Length);
+            var poses = new Pose[Radii.Length];
+            for (int i=0;i<poses.Length;i++)
             {
-                var batch = new Snapshot[Batch];
-                for (int j=0;j<Batch;j++)
-                {
-                    if (vulkan)
-                    {
-                        double target = rule.Run(8,(start+j)/60d);
-                        if (Math.Abs(target)>4) throw new ArgumentException("Spring target outside arena.");
-                        world.ApplySpring(2,new((float)target,-2.6f),1.2f,.76f,1f/60);
-                    }
-                    world.Step(1f/60,default);
-                    if (world.SweepLimitReached) throw new InvalidOperationException("Impact budget exceeded.");
-                    pairs += world.Impacts.Count(hit=>hit.Obstacle<Radii.Length);
-                    var poses = new Pose[Radii.Length];
-                    for (int i=0;i<poses.Length;i++)
-                    {
-                        var p = world[i].Position;
-                        poses[i] = new(i,new(p.X,Radii[i],p.Y));
-                    }
-                    batch[j] = new((ulong)(start+j),poses);
-                }
-                var interval = TimeSpan.FromMilliseconds(150);
-                sent += vulkan ? await tx.SendCompactWindowAsync(batch,interval,8,stop.Token)
-                    : await tx.SendWindowAsync(batch,interval,8,stop.Token);
+                var p = world[i].Position;
+                poses[i] = new(i,new(p.X,Radii[i],p.Y));
             }
-        }
-        finally
-        {
-            stop.Cancel();
-            await receiver;
-        }
-        var timeline = new SnapshotTimeline();
-        foreach (var item in inbox)
-            timeline.Append(item ?? throw new InvalidDataException("Missing frame."));
+            return new((ulong)(start),poses);
+        },vulkan);
         Console.WriteLine($"{Frames} frames, {Frames/Batch} windows, {pairs} disk collisions, {sent-Frames} retries.");
 
         const double time = (Frames-.5)/60;

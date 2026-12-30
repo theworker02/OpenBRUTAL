@@ -8,12 +8,20 @@ namespace OpenBrutal.Vulkan;
 
 public enum TextureFilter { Nearest, Bilinear, Trilinear }
 
+[Flags]
+public enum MeshVisibility { None = 0, Camera = 1, Shadow = 2, Reflection = 4, All = 7 }
+
 public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 {
+    public MeshVisibility Visibility { get; init; } = MeshVisibility.Camera;
+    public Vector3 ReflectionColor { get; init; } = Vector3.One;
+    public bool Sky { get; init; }
     public SurfaceMaterial? Material { get; init; }
 }
 public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws)
 {
+    public int? EnvironmentTexture { get; init; }
+    public float EnvironmentRotation { get; init; }
     public SceneLighting? Lighting { get; init; }
 }
 public readonly record struct FrameTicket(long Renderer, ulong Serial, int Slot);
@@ -65,7 +73,7 @@ public static unsafe partial class VulkanRuntime
         private readonly record struct ImageResource(ulong Image,ulong Memory,ulong View);
         private sealed class Slot
         {
-            internal int Index;
+            internal int Index, Environment;
             internal ulong Pool,Fence,Framebuffer,QueryPool,Acquire,AcquireFence;
             internal nint Command;
             internal ImageResource Color,Depth;
@@ -235,6 +243,8 @@ public static unsafe partial class VulkanRuntime
         }
         private void CreateGeometry(MeshData[] meshes)
         {
+            geometrySources = meshes.ToArray();
+            bounds = meshes.Select(Bounds).ToArray();
             if(sizeof(MeshVertex)!=32||sizeof(Push)!=128)throw new InvalidOperationException("Unexpected GPU data layout.");
             ranges=new GeometryRange[meshes.Length];ulong total=0;
             for(int i=0;i<meshes.Length;i++)
@@ -275,10 +285,11 @@ public static unsafe partial class VulkanRuntime
         private void CreateMaterials(TextureData[] textures)
         {
             VkDescriptorSetLayoutBinding b=new(){binding=0,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[2];
+            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[3];
             bindings[0]=b;
+            bindings[2]=b; bindings[2].binding=2;
             bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=2,pBindings=bindings};
+            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=3,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
             int texel = Filter == TextureFilter.Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
             int mip = Filter == TextureFilter.Trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -286,13 +297,15 @@ public static unsafe partial class VulkanRuntime
                 addressModeU=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeV=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT,maxAnisotropy=1,maxLod=textures.Max(t=>t.MipCount)-1};
             ulong s=0;Check(D<vkCreateSampler>()(device,&si,null,&s),"vkCreateSampler");sampler=Own(s,h=>D<vkDestroySampler>()(device,h,null));
             var images=CreateTextureImages(textures);
+            views = images.Select(i => i.View).ToArray();
+            mipCounts = textures.Select(t => t.MipCount).ToArray();
             for(int i=0;i<textures.Length;i++)UploadTexture(images[i],textures[i]);
             int count = textures.Length * slots.Length;
             lightBuffers = new BufferResource[slots.Length];
             for (int i=0; i<slots.Length; i++)
-                lightBuffers[i] = Own(CreateBuffer(SceneLighting.Words*16, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), DestroyBuffer);
+                lightBuffers[i] = Own(CreateBuffer(FrameWords*16, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), DestroyBuffer);
             VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[2];
-            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=(uint)count};
+            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=2*(uint)count};
             sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,descriptorCount=(uint)count};
             VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=2,pPoolSizes=sizes};
             ulong p=0;Check(D<vkCreateDescriptorPool>()(device,&pi,null,&p),"vkCreateDescriptorPool");descriptorPool=Own(p,h=>D<vkDestroyDescriptorPool>()(device,h,null));
@@ -311,6 +324,9 @@ public static unsafe partial class VulkanRuntime
                 writes[0]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=&image};
                 writes[1]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],dstBinding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,pBufferInfo=&info};
                 D<vkUpdateDescriptorSets>()(device,2,writes,0,null);
+                image.imageView=views[0];
+                writes[0].dstBinding=2;
+                D<vkUpdateDescriptorSets>()(device,1,writes,0,null);
             }
         }
         // Pack only optimal-tiled, sampled RGBA images together. No mixed buffer/image
@@ -454,7 +470,7 @@ public static unsafe partial class VulkanRuntime
             float.IsFinite(m.M21)&&float.IsFinite(m.M22)&&float.IsFinite(m.M23)&&float.IsFinite(m.M24)&&
             float.IsFinite(m.M31)&&float.IsFinite(m.M32)&&float.IsFinite(m.M33)&&float.IsFinite(m.M34)&&
             float.IsFinite(m.M41)&&float.IsFinite(m.M42)&&float.IsFinite(m.M43)&&float.IsFinite(m.M44);
-        private readonly record struct Prepared((MeshDraw Draw,Push Constants)[] Draws, SceneLighting? Lighting);
+        private readonly record struct Prepared((MeshDraw Draw,Push Constants)[] Draws, Vector4[]? Data, int Environment);
         private Prepared Prepare(SceneFrame frame)
         {
             if(!Finite(frame.ViewProjection) || frame.Draws.Length>16384) throw new ArgumentException("Invalid scene frame.");
@@ -465,6 +481,19 @@ public static unsafe partial class VulkanRuntime
                     !(frame.Ambient is >= 0 and <= 1)) throw new ArgumentException("Invalid directional lighting.");
                 light = new(Vector3.Normalize(frame.LightDirection),frame.Ambient);
             }
+            int env = frame.EnvironmentTexture ?? 0;
+            if ((uint)env >= views.Length || !float.IsFinite(frame.EnvironmentRotation) ||
+                (frame.EnvironmentTexture.HasValue && frame.Lighting == null))
+                throw new ArgumentException("Invalid environment or missing scene lighting.");
+            Vector4[]? data = null;
+            if (frame.Lighting != null)
+            {
+                data = new Vector4[FrameWords];
+                frame.Lighting.Data.CopyTo(data,0);
+                data[2].Z = frame.EnvironmentTexture.HasValue ? mipCounts[env] : 0;
+                data[2].W = frame.EnvironmentRotation;
+            }
+            int visible = 0, triangles = 0;
             var draws=new (MeshDraw,Push)[frame.Draws.Length];
             for(int i=0;i<draws.Length;i++)
             {
@@ -475,16 +504,32 @@ public static unsafe partial class VulkanRuntime
                 if(!Finite(mvp))throw new ArgumentException("Nonfinite MVP.");
                 if (frame.Lighting == null && draw.Material != null)
                     throw new ArgumentException("Surface materials require SceneLighting.");
-                draws[i]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,m.M41),
+                var packed = frame.Lighting?.Pack(draw.Material) ?? light;
+                if ((draw.Visibility & ~MeshVisibility.All) != 0)
+                    throw new ArgumentException("Invalid mesh visibility.");
+                if (draw.Sky)
+                {
+                    if (!frame.EnvironmentTexture.HasValue || draw.Visibility != MeshVisibility.Camera)
+                        throw new ArgumentException("Sky requires a panorama and camera-only visibility.");
+                    packed.W = -100;
+                }
+                if ((draw.Visibility & (MeshVisibility.Shadow | MeshVisibility.Reflection)) != 0)
+                    PackTriangles(data ?? throw new ArgumentException("Ray visibility requires SceneLighting."), draw, ref triangles);
+                if ((draw.Visibility & MeshVisibility.Camera) == 0 || Outside(draw.Mesh,mvp)) continue;
+                draws[visible++]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,m.M41),
                     N1=new(normal.M21,normal.M22,normal.M23,m.M42),N2=new(normal.M31,normal.M32,normal.M33,m.M43),
-                    Light=frame.Lighting?.Pack(draw.Material) ?? light});
+                    Light=packed});
             }
-            return new(draws,frame.Lighting);
+            Array.Resize(ref draws,visible);
+            return new(draws,data,env);
         }
         private void RecordDraw(Slot s,Prepared prepared,bool readback)
         {
-            if (prepared.Lighting is { } scene)
-                WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(scene.Data.AsSpan()));
+            if (prepared.Data is { } data)
+            {
+                BindEnvironment(s,prepared.Environment);
+                WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(data.AsSpan()));
+            }
             var draws = prepared.Draws;
             nint cmd=s.Command;
             Check(D<vkResetCommandPool>()(device,s.Pool,0),"vkResetCommandPool");ulong fence=s.Fence;Check(D<vkResetFences>()(device,1,&fence),"vkResetFences");
