@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Compatibility/OpenBrutal.Compatibility.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Scripting/OpenBrutal.Scripting.csproj" />
     <Compile Include="../../samples/OpenBrutal.Playground/AfterglowContract.cs" Link="AfterglowContract.cs" />
   </ItemGroup>

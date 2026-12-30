@@ -26,5 +26,6 @@ static partial class Checks
         Require(AfterglowContract.HasOptics("# Velocity targets, ring target angle and indirect gain"),"unversioned optics");
         Throws<FormatException>(()=>AfterglowContract.HasOptics("# afterglow-v3"));
         Console.WriteLine("Numeric and Afterglow contracts passed.");
+        Foundations();
     }
 }
