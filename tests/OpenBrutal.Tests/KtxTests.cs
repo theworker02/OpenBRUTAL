@@ -32,6 +32,8 @@ static class KtxTests
         KtxRgTests.Run();
         KtxBgrTests.Run();
         KtxLegacyTests.Run();
+        Ktx565Tests.Run();
+
         foreach (bool little in new[] { true, false })
         foreach (bool srgb in new[] { true, false })
         {
