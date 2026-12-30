@@ -29,5 +29,8 @@ static partial class Checks
         Foundations();
         Services();
         WindowContract();
+        NativeInterop();
+        SdlContract();
+        SdlMedia();
     }
 }

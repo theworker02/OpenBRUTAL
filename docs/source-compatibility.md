@@ -48,9 +48,108 @@ On Windows, if the desktop enlarges the requested logical client area to fit tit
 
 The native callback queues up to 4,096 key events between polls. The managed event runs on return from polling. Only some key codes have named enum values. The adapter reports initialization failures using a local status and message. Native GLFW error numbers, shared OpenGL contexts, fullscreen monitors, multiple simultaneous windows and macOS are outside this implementation.
 
+## Stage 5 · Native handles and UTF-8
+
+The core adapter exposes the public names from [Brutal.Interop](https://github.com/ahwootech/BRUTAL/tree/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Interop). Implement `Pointer` and `IsNull()` explicitly. The marker attribute alone does not generate members. This example uses a 32-bit token. Use `nint` or `nuint` for a native pointer.
+
+```csharp
+using Brutal.Interop;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+
+[InteropHandle]
+readonly record struct TextureId(uint Pointer) : IInteropHandle<uint, TextureId>
+{
+    public bool IsNull() => Pointer == 0;
+}
+
+static partial class Native
+{
+    [LibraryImport("my_renderer", EntryPoint = "lookup")]
+    [return: MarshalUsing(typeof(InteropHandleMarshaller<TextureId, uint>))]
+    internal static partial TextureId Lookup([MarshalUsing(typeof(InteropStringMarshaller))] string name);
+}
+```
+
+Enable unsafe compilation for LibraryImport. Handles transport values only. Their owning binding decides when to destroy them. Both string adapters borrow UTF-8 inputs only for the call, distinguish null from empty and reject embedded NUL. Returned pointers must refer to readable, NUL-terminated borrowed bytes. A null result becomes an empty string with `InteropStringMarshaller` or remains null with `InteropNullableStringMarshaller`. The adapters never free native return storage. Owned returns and string ref parameters need a separate ownership policy.
+
+## Stage 6 · Dynamic native exports
+
+`NativeModule.Bind<TDelegate>(symbol)` resolves an export once per module, exact symbol and delegate type. Invoke it with `binding.Invoke(fn => fn(...))`. Use only trusted libraries and delegates matching the native calling convention and parameter widths. Never save the delegate or let asynchronous work use it after the callback returns. Disposal rejects new calls, clears cached references and delays unloading until active callbacks exit.
+
+The independent [C fixture](../tools/compatibility/interop-probe.c) covers pointer-width and 32-bit values, null and multibyte strings, the heap path, a C-to-managed callback, missing exports and concurrent disposal. On Linux, run from the repository root with the .NET 10 SDK and a C compiler.
+
+```sh
+cc -Wall -Werror -shared -fPIC tools/compatibility/interop-probe.c -o /tmp/libcontracts-interop.so
+OPENBRUTAL_INTEROP_PROBE=/tmp/libcontracts-interop.so dotnet run --project tests/OpenBrutal.Contracts -c Release
+```
+
+On Windows x64, use a matching clang installation from PowerShell.
+
+```powershell
+$env:OPENBRUTAL_INTEROP_PROBE = Join-Path $env:TEMP 'contracts-interop.dll'
+clang -shared -Wall -Werror tools/compatibility/interop-probe.c -o $env:OPENBRUTAL_INTEROP_PROBE
+dotnet run --project tests/OpenBrutal.Contracts -c Release
+```
+
+## Stage 7 · SDL3 native video
+
+Reference `src/OpenBrutal.Compatibility.Sdl/OpenBrutal.Compatibility.Sdl.csproj`. Install a trusted SDL3 shared library (3.2 or newer) matching your process architecture. This adapter uses generated .NET imports to call SDL3 directly. The existing OpenBrutal.Platform library continues to target SDL2. The two APIs have different event layouts and must never exchange handles.
+
+The [HelloSdl](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/Hello/HelloSdl.cs) subset supports video initialization, hidden and resizable windows, UTF-8 titles, renderer selection, VSync requests, fill rectangles, debug text, presentation and keyboard or quit events. Observe boolean results because individual drivers may decline a request. The diagnostic `Sdl.Render.ReadPixel` copies the backbuffer and is intended for occasional checks before presenting.
+
+```csharp
+using Brutal.SdlApi;
+
+Sdl.Init.Initialize(SdlInitFlags.Video);
+try
+{
+    using var window = Sdl.Video.CreateWindow("Preview", 640, 360, SdlWindowFlags.Resizable);
+    using var renderer = window.CreateRenderer(null);
+    renderer.SetRenderDrawColor(16, 24, 32, 255);
+    renderer.RenderClear();
+    renderer.SetRenderDrawColor(255, 255, 255, 255);
+    renderer.RenderDebugText(20, 20, "OpenBRUTAL");
+    renderer.RenderPresent();
+}
+finally { Sdl.Init.Quit(); }
+```
+
+This one-frame example exits immediately. For an interactive program, poll events and draw repeatedly until a quit or close event. Run all operations on the initializing main thread. Dispose renderers before windows. The adapter also invalidates child handles when their parent closes and ignores repeated disposal. Only handles returned by these creation methods are valid. The managed lifetime tag makes their struct layout different from the native token. Use the typed marshaller for C calls.
+
+Set `OPENBRUTAL_REQUIRE_SDL3=1` and `SDL_VIDEO_DRIVER=dummy` for the headless contract checks. They read pixels inside and outside a rectangle, round-trip a Unicode title, push an Escape event, reject cross-thread access and exercise repeated lifetimes.
+
+## Stage 8 · SDL3 images and fonts
+
+The same SDL project covers [HelloSdlImage](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/Hello/HelloSdlImage.cs) and [HelloSdlTtf](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/Hello/HelloSdlTtf.cs). Enable unsafe blocks and put SDL3, SDL3_image and SDL3_ttf on the native library search path. Windows x64 CI tests versions 3.4.22, 3.4.10 and 3.2.2 respectively.
+
+```csharp
+using Brutal.SdlApi;
+using Brutal.SdlApi.Image;
+using Brutal.SdlApi.Ttf;
+
+unsafe
+{
+    SdlTtf.Init();
+    try
+    {
+        using var font = SdlTtf.OpenFont(args[0], 24);
+        var text = SdlTtf.RenderTextBlended(font, "Café", 0,
+            new SdlColor { r = 255, g = 200, b = 40, a = 255 });
+        try { SdlImage.SavePNG(text, "caption.png"); }
+        finally { Sdl.PInvoke.DestroySurface(text); }
+    }
+    finally { SdlTtf.Quit(); }
+}
+```
+
+Pass a readable TTF path as the first argument. Keep font operations on the initializing thread. Zero selects the entire NUL-terminated string. Explicit lengths count UTF-8 bytes and should end at a character boundary. The caller owns each raw surface returned by creation, image loading or text rendering and must destroy it exactly once.
+
+For a Windows x64 check, run `./tools/compatibility/Enable-SdlTests.ps1` in PowerShell 7 before the contract command below. It downloads and verifies three pinned archives into temporary storage and configures that session for headless testing. Set `OPENBRUTAL_FONT` to override Arial. Other hosts can provide native dependencies and set `OPENBRUTAL_REQUIRE_SDL3_MEDIA=1` and `OPENBRUTAL_FONT` themselves. Linux CI exercises the C probe but skips SDL3.
+
 ## Remaining coverage
 
-The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) and HelloGlfw are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, SDL add-ons, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
+The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
 
 ## Verification
 

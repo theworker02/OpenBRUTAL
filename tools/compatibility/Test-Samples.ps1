@@ -1,7 +1,7 @@
 # Compile local copies of public single-file C# examples. Never execute their code.
 param(
     [Parameter(Mandatory)][string]$HelloDirectory,
-    [string[]]$Samples=@("Core","Memory","Collections","Numerics","Strings","Maths","Localization","Concurrency","Logging","Glfw")
+    [string[]]$Samples=@("Core","Memory","Collections","Numerics","Strings","Maths","Localization","Concurrency","Logging","Glfw","Sdl","SdlImage","SdlTtf")
 )
 $ErrorActionPreference="Stop"
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
@@ -10,6 +10,7 @@ $project=Join-Path $work "Check.csproj"
 $reference=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility/OpenBrutal.Compatibility.csproj")
 $logging=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Logging/OpenBrutal.Compatibility.Logging.csproj")
 $glfw=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Glfw/OpenBrutal.Compatibility.Glfw.csproj")
+$sdl=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Sdl/OpenBrutal.Compatibility.Sdl.csproj")
 @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -24,6 +25,7 @@ $glfw=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Glf
     <ProjectReference Include="$reference" />
     <ProjectReference Include="$logging" />
     <ProjectReference Include="$glfw" />
+    <ProjectReference Include="$sdl" />
   </ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath $project -Encoding utf8

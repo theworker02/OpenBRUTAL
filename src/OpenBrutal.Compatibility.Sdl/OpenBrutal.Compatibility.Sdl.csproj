@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OpenBrutal.Compatibility/OpenBrutal.Compatibility.csproj" />
+  </ItemGroup>
+</Project>
