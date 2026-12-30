@@ -2457,6 +2457,19 @@ var tests = new (string Name, Func<Task> Run)[]
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(mode: 6, indexCount: 2)));
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(mode: 5, indexCount: 4, fourthIndex: 3)));
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(mode: 1)));
+            var flat = GlbMesh.Read(GlbFixture.Triangle(mode: 5, indexCount: 4, includeNormals: false));
+            Eq(6, flat.Vertices.Length);
+            True(flat.Indices.SequenceEqual(new uint[] { 0, 1, 2, 3, 4, 5 }));
+            Eq(-Vector3.UnitZ, flat.Vertices[0].Normal);
+            Eq(Vector3.UnitZ, flat.Vertices[3].Normal);
+            Eq(flat.Vertices[0].Position, flat.Vertices[5].Position);
+            Eq(flat.Vertices[0].UV, flat.Vertices[5].UV);
+            var noNormals = GlbMesh.Read(GlbFixture.Triangle(indexed: false, includeNormals: false));
+            Eq(Vector3.UnitZ, noNormals.Vertices[0].Normal);
+            var degenerate = GlbMesh.Read(GlbFixture.Triangle(mode: 6, indexCount: 4, includeNormals: false));
+            Eq(Vector3.UnitZ, degenerate.Vertices[3].Normal);
+            Eq(Vector3.UnitZ, GlbMesh.Read(GlbFixture.Triangle(indexed: false, includeNormals: false, scale: 1e30f)).Vertices[0].Normal);
+            Eq(Vector3.UnitZ, GlbMesh.Read(GlbFixture.Triangle(indexed: false, includeNormals: false, scale: 1e-30f)).Vertices[0].Normal);
     })),
     ("script precedence, lazy branches and built-ins", Sync(()=>{
         Eq(8d, BrutalScript.Parse("return 1+2*3 >= 7 ? pow(2,3) : 1/0;").Run());

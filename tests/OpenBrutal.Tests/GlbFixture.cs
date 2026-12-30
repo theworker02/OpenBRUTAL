@@ -2,7 +2,7 @@ using System.Text;
 
 internal static class GlbFixture
 {
-    public static byte[] Triangle(int stride = 32, int uvComponent = 5126, bool normalized = false, int mode = 4, int indexCount = 3, byte fourthIndex = 0, bool indexed = true)
+    public static byte[] Triangle(int stride = 32, int uvComponent = 5126, bool normalized = false, int mode = 4, int indexCount = 3, byte fourthIndex = 0, bool indexed = true, bool includeNormals = true, float scale = 1f)
     {
         string json = """
             {"asset":{"version":"2.0"},"buffers":[{"byteLength":99}],
@@ -18,6 +18,9 @@ internal static class GlbFixture
         json = json.Replace("\"byteOffset\":96,\"byteLength\":3", "\"byteOffset\":96,\"byteLength\":" + indexCount);
         json = json.Replace("\"count\":3,\"type\":\"SCALAR\"", "\"count\":" + indexCount + ",\"type\":\"SCALAR\"");
         json = json.Replace("\"indices\":3", indexed ? "\"indices\":3,\"mode\":" + mode : "\"mode\":" + mode);
+        if (!includeNormals) json = json.Replace("\"NORMAL\":1,", "");
+        var maximum = scale.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        json = json.Replace("\"max\":[1,1,0]", "\"max\":[" + maximum + "," + maximum + ",0]");
         json = json.PadRight((json.Length + 3) & ~3);
         using var memory = new MemoryStream();
         using var writer = new BinaryWriter(memory);
@@ -31,7 +34,7 @@ internal static class GlbFixture
         writer.Write("BIN\0"u8);
         foreach (var (x, y) in new[] { (0f,0f), (1f,0f), (0f,1f) })
         {
-            writer.Write(x); writer.Write(y); writer.Write(0f);
+            writer.Write(x * scale); writer.Write(y * scale); writer.Write(0f);
             writer.Write(0f); writer.Write(0f); writer.Write(1f);
             if (uvComponent == 5121) { writer.Write((byte)(x == 1f ? 128 : 0)); writer.Write((byte)(y == 1f ? 255 : 0)); writer.Write(new byte[6]); }
             else if (uvComponent == 5123) { writer.Write((ushort)(x == 1f ? 32768 : 0)); writer.Write((ushort)(y == 1f ? 65535 : 0)); writer.Write(new byte[4]); }

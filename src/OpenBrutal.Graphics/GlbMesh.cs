@@ -95,9 +95,9 @@ public static class GlbMesh
         }
 
         var positions = Get(attributes.GetProperty("POSITION"), "VEC3", 3);
-        var normals = Get(attributes.GetProperty("NORMAL"), "VEC3", 3);
+        var normals = attributes.TryGetProperty("NORMAL", out var normal) ? Get(normal, "VEC3", 3) : default;
         var uv = attributes.TryGetProperty("TEXCOORD_0", out var coord) ? Get(coord, "VEC2", 2, true) : default;
-        if (positions.Count != normals.Count || (uv.Count != 0 && uv.Count != positions.Count))
+        if ((normals.Count != 0 && normals.Count != positions.Count) || (uv.Count != 0 && uv.Count != positions.Count))
             throw new FormatException("Mismatched vertex counts.");
         var ids = primitive.TryGetProperty("indices", out var index) ? Get(index, "SCALAR", 1) : default;
         int count = ids.Count == 0 ? positions.Count : ids.Count;
@@ -132,10 +132,40 @@ public static class GlbMesh
             var n = binary[(normals.Offset + i * normals.Stride)..];
             var t = binary[(uv.Offset + i * uv.Stride)..];
             vertices[i] = new(new Vector3(F(p), F(p[4..]), F(p[8..])),
-                new Vector3(F(n), F(n[4..]), F(n[8..])),
+                normals.Count == 0 ? Vector3.Zero : new Vector3(F(n), F(n[4..]), F(n[8..])),
                 uv.Count == 0 ? Vector2.Zero : ReadUv(t, uv.Width));
         }
+        if (normals.Count == 0)
+        {
+            if (indices.Length > 4_000_000) throw new FormatException("Too many flat-shaded vertices.");
+            var flat = new MeshVertex[indices.Length];
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                var a = vertices[indices[i]];
+                var b = vertices[indices[i + 1]];
+                var c = vertices[indices[i + 2]];
+                var face = FlatNormal(a.Position, b.Position, c.Position);
+                flat[i] = a with { Normal = face };
+                flat[i + 1] = b with { Normal = face };
+                flat[i + 2] = c with { Normal = face };
+                indices[i] = (uint)i;
+                indices[i + 1] = (uint)(i + 1);
+                indices[i + 2] = (uint)(i + 2);
+            }
+            vertices = flat;
+        }
+
         return new MeshData(vertices, indices);
+    }
+
+    private static Vector3 FlatNormal(Vector3 a, Vector3 b, Vector3 c)
+    {
+        double ux = (double)b.X - a.X, uy = (double)b.Y - a.Y, uz = (double)b.Z - a.Z;
+        double vx = (double)c.X - a.X, vy = (double)c.Y - a.Y, vz = (double)c.Z - a.Z;
+        double x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+        double length = Math.Sqrt(x * x + y * y + z * z);
+        // A degenerate face has no geometric normal.
+        return length > 0 && double.IsFinite(length) ? new Vector3((float)(x / length), (float)(y / length), (float)(z / length)) : Vector3.UnitZ;
     }
 
     private static Vector2 ReadUv(ReadOnlySpan<byte> bytes, int width) =>
