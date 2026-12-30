@@ -18,6 +18,18 @@ typedef struct {
     uintptr_t cookie;
 } ob_packet;
 
+typedef struct ob_frame {
+    unsigned int mode : 3;
+    signed int delta : 9;
+    unsigned int : 4;
+    unsigned int sequence : 16;
+    uint32_t count;
+    uint16_t values[];
+} ob_frame;
+
+API size_t ob_frame_size(void);
+API size_t ob_frame_offset(void);
+API int ob_frame_edit(ob_frame *frame, size_t bytes);
 API size_t ob_layout(int index);
 API ob_packet ob_adjust(ob_packet packet, float delta);
 API ob_word ob_reverse(ob_word input);

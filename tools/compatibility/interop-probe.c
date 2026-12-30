@@ -22,6 +22,18 @@ API int __cdecl ob_cdecl_dispatch(int value, ob_callback callback)
 }
 #endif
 
+API size_t ob_frame_size(void) { return sizeof(ob_frame); }
+API size_t ob_frame_offset(void) { return offsetof(ob_frame, values); }
+API int ob_frame_edit(ob_frame *frame, size_t bytes)
+{
+    if (!frame || bytes < sizeof(*frame) ||
+        frame->count > (bytes - offsetof(ob_frame, values)) / sizeof(uint16_t)) return 0;
+    if (frame->mode != 6 || frame->delta != -121 || frame->sequence != 65535) return 0;
+    frame->delta = -256;
+    for (uint32_t i = 0; i < frame->count; ++i) frame->values[i] += frame->mode;
+    return 1;
+}
+
 API size_t ob_layout(int index)
 {
     const size_t layout[] = { sizeof(ob_packet), sizeof(ob_word), offsetof(ob_packet, data),

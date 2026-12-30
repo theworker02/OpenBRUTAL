@@ -195,13 +195,13 @@ Declare this method inside a partial class with the interop and Brutal namespace
 Run Python 3.10+ and Clang on the target platform. This command regenerates the [checked-in declarations](../tests/OpenBrutal.Contracts/Probe.g.cs) from the [probe header](../tools/compatibility/interop-probe.h). Append `--verify` for a read-only comparison.
 
 ```sh
-python tools/compatibility/bind.py tools/compatibility/interop-probe.h tests/OpenBrutal.Contracts/Probe.g.cs ob_bool8 ob_bool32 ob_pointer ob_token ob_length ob_borrowed ob_apply ob_scale ob_layout ob_adjust ob_reverse --library openbrutal_contract_fixture --class-name ProbeNative
+python tools/compatibility/bind.py tools/compatibility/interop-probe.h tests/OpenBrutal.Contracts/Probe.g.cs ob_bool8 ob_bool32 ob_pointer ob_token ob_length ob_borrowed ob_apply ob_scale ob_layout ob_adjust ob_reverse ob_frame_size ob_frame_offset ob_frame_edit --library openbrutal_contract_fixture --class-name ProbeNative
 python -B tools/compatibility/test_bind.py
 ```
 
 Replace the two paths, function list, library and class name for a different header. Use a dedicated generated file as the command overwrites it. Pass `--clang PATH` to choose the compiler. The tool reads Clang's C11 syntax tree and emits only the requested declarations. The .NET SDK compiles the resulting LibraryImport methods. Consumers need unsafe compilation. Ordinary solution builds use the checked-in file without invoking Clang.
 
-The portable fixture uses the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, unsupported aggregates, unrecognized calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eleven portable fixture functions, including a callback and an in-place array operation.
+The portable fixture uses the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, unsupported aggregates, unrecognized calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all fourteen portable fixture functions, including a callback and an in-place array operation.
 
 ## Stage 13 · Local allocation lifetimes
 
@@ -242,7 +242,7 @@ Keep the pointer and every derived span inside the fixed block. The adapter deli
 
 ## Stage 15 · C structs and unions
 
-The stage 12 command follows records reachable from selected functions. Each becomes a nested type on the generated class. Named tags and anonymous structures with typedef names are supported. The generator uses sequential layout for structs, explicit offset zero for union members and fixed buffers for one-dimensional arrays of supported numeric primitives. Named self-referential pointers are allowed. The Clang packed attribute selects Pack = 1. Bitfields, flexible arrays, pragma pack overrides, field alignment overrides and anonymous embedded members are unsupported.
+The stage 12 command follows records reachable from selected functions. Each becomes a nested type on the generated class. Named tags and anonymous structures with typedef names are supported. The generator uses sequential layout for structs, explicit offset zero for union members and fixed buffers for one-dimensional arrays of supported numeric primitives. Named self-referential pointers are allowed. The Clang packed attribute selects Pack = 1. Stage 18 adds selected bitfields and flexible arrays. Pragma pack overrides, field alignment overrides and anonymous embedded members are unsupported.
 
 For example, `ProbeNative.ob_packet` contains a byte tag, an `ob_word` union overlaying a float and unsigned integer, three unsigned short codes and a native-width cookie. The native contracts compare two sizes and four offsets with the C compiler and exercise both by-value calls and returns. See [the native implementation](../tools/compatibility/interop-probe.c) and [the C# assertions](../tests/OpenBrutal.Contracts/NativeInterop.cs). Repeat these checks for each new ABI. An overlapping field does not tell you which union member is active.
 
@@ -272,6 +272,21 @@ finally { Release(values); }
 ```
 
 The analysis applies straight-line finally cleanup on normal exit. It does not model general exception flow, conditional cleanup helpers, indirect calls or recursive ownership policies. It leaves deeper call chains unknown. Use `dotnet run --project tests/OpenBrutal.CompilerTests -c Release` to check warning IDs and locations, including the depth boundary. The tests compile examples in memory and never execute the invalid memory operations.
+
+## Stage 18 · Bitfields and flexible array members
+
+Use the stage 12 command to regenerate the portable header. For these layouts the generator asks Clang for exact field offsets and header size on the selected x64 target. Use named C struct tags with 4-byte alignment, signed or unsigned int bitfields contained in individual 32-bit words and ordinary integer or floating fields up to four bytes. Generated properties truncate writes and sign-extend signed reads. Padding is preserved. The read-modify-write sequence is not atomic.
+
+For a flexible member such as `uint16_t values[]`, pass the entire allocation as a byte span. The generated accessor slices from the C member offset and checks the header size, element count, multiplication and available bytes. Pass this record by pointer. The span is borrowed and expires with its backing memory.
+
+```csharp
+Span<byte> storage = stackalloc byte[sizeof(ProbeNative.ob_frame) + 6];
+storage.Clear();
+Span<ushort> samples = ProbeNative.ob_frame.values(storage, 3);
+samples[0] = 100;
+```
+
+Use an unsafe context. Verify a native count before converting it to int. A raw pointer still needs a known allocation length. The [frame contract](../tests/OpenBrutal.Contracts/FrameContract.cs) checks native size, tail offset, signed extremes, padding, writeback and bounds. Other alignments, crossing word boundaries, anonymous tags, bitfield unions and flexible records passed by value are outside this subset.
 
 ## Remaining coverage
 

@@ -28,10 +28,48 @@ def convention(spelling):
     return spelling[:match.start()], styles[match[1]]
 
 
+def record_layouts(command):
+    """Use the same target and preprocessor as the AST. All dump units are bits."""
+    args = command[:-3] + ["-Xclang", "-fdump-record-layouts-complete",
+                           "-Xclang", "-fdump-record-layouts-simple", command[-1]]
+    output = subprocess.run(args, stdout=subprocess.PIPE, check=True, text=True).stdout
+    layouts = {}
+    for block in output.split("*** Dumping AST Record Layout"):
+        match = re.search(r"Type:\s*([^\n]+).*?\bSize:\s*(\d+).*?\bAlignment:\s*(\d+)"
+                          r".*?FieldOffsets:\s*\[([^]]*)\]", block, re.S)
+        if match:
+            key, size, align, offsets = match.groups()
+            layouts[key.strip()] = (int(size), int(align), [int(i) for i in offsets.split(",") if i.strip()])
+    return layouts
+
+
+def bit_property(label, kind, width, offset, storage):
+    shift = offset % 32
+    if kind not in ("int", "uint") or width < 1 or width + shift > 32:
+        raise ValueError(f"unsupported bitfield {label}")
+    mask = f"0x{(1 << width) - 1:08x}u"
+    word = f"__bits{offset // 32}"
+    lines = []
+    if word not in storage:
+        storage.add(word)
+        lines.append(f"        [FieldOffset({offset // 32 * 4})] private uint {word};")
+    read = f"(({word} >> {shift}) & {mask})"
+    if kind == "int":
+        read = f"unchecked((int)({read} << {32-width})) >> {32-width}"
+    lines.extend([f"        public {kind} @{label}", "        {",
+                  f"            readonly get => {read};",
+                  f"            set => {word} = ({word} & ~({mask} << {shift})) | "
+                  f"((unchecked((uint)value) & {mask}) << {shift});", "        }"])
+    return lines
+
+
 class Types:
     """Collect only the record graph reachable from requested declarations."""
 
-    def __init__(self, nodes, reserved):
+    def __init__(self, nodes, reserved, command):
+        self.command = command
+        self.layouts = None
+        self.flexible = set()
         self.aliases = {}
         self.records = {}
         self.emitted = {}
@@ -50,6 +88,56 @@ class Types:
                 if name:
                     self.records[node["tagUsed"] + " " + name] = (name, node)
 
+    def special_record(self, key, name, fields):
+        if self.layouts is None:
+            self.layouts = record_layouts(self.command)
+        if key not in self.layouts:
+            raise ValueError(f"expected a named tag with Clang layout for {key}")
+        size, alignment, offsets = self.layouts[key]
+        if (not key.startswith("struct ") or alignment != 32 or size % 32 or
+                len(fields) != len(offsets) or any(f["kind"] != "FieldDecl" for f in fields)):
+            raise ValueError(f"unsupported packing or alignment in {key}")
+        lines = [f"    [StructLayout(LayoutKind.Explicit, Size = {size // 8})]",
+                 f"    internal struct @{name}", "    {"]
+        storage = set()
+        aligned = False
+        for field, offset in zip(fields, offsets):
+            label = field.get("name", "")
+            spelling = field["type"]["qualType"]
+            if field.get("isBitfield") and not label:
+                continue  # Clang has already accounted for padding.
+            if (not re.fullmatch(r"[A-Za-z_]\w*", label) or label == name or label.startswith("__bits")):
+                raise ValueError(f"unsupported member in {key}")
+            if field.get("isBitfield"):
+                children = field.get("inner", [])
+                if len(children) != 1 or "value" not in children[0]:
+                    raise ValueError(f"unsupported bit width in {key}")
+                lines += bit_property(label, self.managed(spelling), int(children[0]["value"]), offset, storage)
+                aligned = True
+                continue
+            if field.get("inner") or offset % 8:
+                raise ValueError(f"unsupported member layout in {key}")
+            flexible = spelling.endswith("[]")
+            base = spelling[:-2] if flexible else spelling
+            kind = "byte" if base == "char" else self.managed(base)
+            if kind not in {"byte", "sbyte", "short", "ushort", "int", "uint", "float"}:
+                raise ValueError(f"unsupported member type {spelling} in {key}")
+            if flexible:
+                self.flexible.add("@" + name)
+                lines += [f"        public const int {label}Offset = {offset // 8};",
+                          f"        public static global::System.Span<{kind}> @{label}(global::System.Span<byte> storage, int count)",
+                          "        {",
+                          "            global::System.ArgumentOutOfRangeException.ThrowIfNegative(count);",
+                          f"            if (storage.Length < {size // 8}) throw new global::System.ArgumentException(nameof(storage));",
+                          f"            var bytes = storage.Slice({label}Offset, checked(count * sizeof({kind})));",
+                          f"            return MemoryMarshal.Cast<byte, {kind}>(bytes);", "        }"]
+            else:
+                aligned |= kind in {"int", "uint", "float"}
+                lines.append(f"        [FieldOffset({offset // 8})] public {kind} @{label};")
+        if not aligned:
+            raise ValueError(f"cannot preserve alignment of {key}")
+        self.emitted[key] = lines + ["    }", ""]
+
     def record(self, key):
         name, node = self.records[key]
         if key in self.emitted:
@@ -62,6 +150,9 @@ class Types:
         union = node["tagUsed"] == "union"
         layout = "Explicit" if union else "Sequential"
         members = node.get("inner", [])
+        if any(f.get("isBitfield") or f.get("type", {}).get("qualType", "").endswith("[]") for f in members):
+            self.special_record(key, name, members)
+            return "@" + name
         pack = ", Pack = 1" if any(n["kind"] == "PackedAttr" for n in members) else ""
         lines = [f"    [StructLayout(LayoutKind.{layout}{pack})]", f"    internal struct @{name}", "    {"]
         for field in members:
@@ -88,18 +179,21 @@ class Types:
         self.emitted[key] = lines + ["    }", ""]
         return "@" + name
 
-    def managed(self, spelling, seen=()):
+    def managed(self, spelling, seen=(), indirect=False):
         name = re.sub(r"\b(const|restrict|volatile)\b", "", spelling)
         name = " ".join(name.split())
         if name in TYPES:
             return TYPES[name]
         if name in self.records:
-            return self.record(name)
+            result = self.record(name)
+            if result in self.flexible and not indirect:
+                raise ValueError(f"flexible record requires pointer passing: {name}")
+            return result
         if name in self.aliases and name not in seen:
-            return self.managed(self.aliases[name], (*seen, name))
+            return self.managed(self.aliases[name], (*seen, name), indirect)
         if name.endswith("*"):
             base = name[:-1].strip()
-            return ("byte" if base == "char" else self.managed(base, seen)) + "*"
+            return ("byte" if base == "char" else self.managed(base, seen, True)) + "*"
         name, abi = convention(name)
         callback = re.fullmatch(r"([^()]+)\(\*\)\(([^()]+)\)", name)
         if callback:
@@ -125,7 +219,7 @@ def generate(header, library, classname, symbols, clang="clang", target=None):
             raise ValueError(f"unsupported target {target}")
         command.insert(1, "--target=" + target)
     tree = json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
-    types = Types(tree["inner"], [classname, *symbols])
+    types = Types(tree["inner"], [classname, *symbols], command)
     functions = {}
     for node in tree["inner"]:
         name = node.get("name")

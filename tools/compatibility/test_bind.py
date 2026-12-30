@@ -36,12 +36,23 @@ class Bindings(unittest.TestCase):
         self.assertIn("Pack = 1", text)
         self.assertIn("fixed byte @bytes[5]", text)
 
+    def test_bitfields(self):
+        text = self.render("struct Bits { unsigned a:32; unsigned :0; signed b:5; }; void sample(struct Bits *p);")
+        self.assertIn("0xffffffffu", text)
+        self.assertIn("[FieldOffset(4)] private uint __bits1", text)
+        self.assertIn(">> 27", text)
+
+    def test_flexible(self):
+        text = self.render("struct Data { int n; char tail[]; }; void sample(struct Data *s);")
+        self.assertIn("tailOffset = 4", text)
+        self.assertIn("Span<byte> @tail", text)
+
     def test_unsupported(self):
         for source in ["int other(void);", "int sample(int x, ...);", "long sample(void);",
-                       "struct Item { int a:3; }; struct Item sample(void);",
+                       "struct Item { short a:3; }; struct Item sample(void);",
                        "static inline int sample(void) { return 1; }", "int sample();",
                        "int sample(void); int sample(void);", "int sample(_Bool value);",
-                       "struct S { int n; char tail[]; }; void sample(struct S *s);",
+                       "struct S { int n; char tail[]; }; void sample(struct S s);",
                        "struct S { _Alignas(8) int a; }; void sample(struct S *s);",
                        "#pragma pack(2)\nstruct S { int a; }; void sample(struct S *s);"]:
             with self.subTest(source=source), self.assertRaises(ValueError):

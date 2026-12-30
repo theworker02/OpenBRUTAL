@@ -110,6 +110,7 @@ static partial class Checks
             Require(WindowsProbe.ob_dispatch(14,&DoubleStdcall)==29,"stdcall export and callback");
             Require(WindowsProbe.ob_cdecl_dispatch(14,&DoubleStdcall)==27,"cdecl export and stdcall callback");
         }
+        CheckFrame();
         ReadOnlySpan<int> layout = [
             sizeof(ProbeNative.ob_packet), sizeof(ProbeNative.ob_word),
             (int)Marshal.OffsetOf<ProbeNative.ob_packet>("data"),

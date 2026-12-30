@@ -22,6 +22,36 @@ internal static unsafe partial class @ProbeNative
         public float @scalar;
     }
 
+    [StructLayout(LayoutKind.Explicit, Size = 8)]
+    internal struct @ob_frame
+    {
+        [FieldOffset(0)] private uint __bits0;
+        public uint @mode
+        {
+            readonly get => ((__bits0 >> 0) & 0x00000007u);
+            set => __bits0 = (__bits0 & ~(0x00000007u << 0)) | ((unchecked((uint)value) & 0x00000007u) << 0);
+        }
+        public int @delta
+        {
+            readonly get => unchecked((int)(((__bits0 >> 3) & 0x000001ffu) << 23)) >> 23;
+            set => __bits0 = (__bits0 & ~(0x000001ffu << 3)) | ((unchecked((uint)value) & 0x000001ffu) << 3);
+        }
+        public uint @sequence
+        {
+            readonly get => ((__bits0 >> 16) & 0x0000ffffu);
+            set => __bits0 = (__bits0 & ~(0x0000ffffu << 16)) | ((unchecked((uint)value) & 0x0000ffffu) << 16);
+        }
+        [FieldOffset(4)] public uint @count;
+        public const int valuesOffset = 8;
+        public static global::System.Span<ushort> @values(global::System.Span<byte> storage, int count)
+        {
+            global::System.ArgumentOutOfRangeException.ThrowIfNegative(count);
+            if (storage.Length < 8) throw new global::System.ArgumentException(nameof(storage));
+            var bytes = storage.Slice(valuesOffset, checked(count * sizeof(ushort)));
+            return MemoryMarshal.Cast<byte, ushort>(bytes);
+        }
+    }
+
     [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_bool8")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial byte @ob_bool8(byte arg0);
@@ -65,5 +95,17 @@ internal static unsafe partial class @ProbeNative
     [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_reverse")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial @ob_word @ob_reverse(@ob_word arg0);
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_frame_size")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nuint @ob_frame_size();
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_frame_offset")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nuint @ob_frame_offset();
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_frame_edit")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int @ob_frame_edit(@ob_frame* arg0, nuint arg1);
 
 }
