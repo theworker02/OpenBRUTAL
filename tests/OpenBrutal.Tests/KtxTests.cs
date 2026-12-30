@@ -29,6 +29,7 @@ static class KtxTests
     public static void Run()
     {
         KtxRgbTests.Run();
+        KtxRgTests.Run();
         foreach (bool little in new[] { true, false })
         foreach (bool srgb in new[] { true, false })
         {
