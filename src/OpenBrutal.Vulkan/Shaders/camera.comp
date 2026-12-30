@@ -7,8 +7,40 @@ struct Pixel { vec4 energy; vec4 position; vec4 normal; };
 layout(std430,set=0,binding=5) readonly buffer Old { Pixel oldPixels[]; };
 layout(std430,set=0,binding=6) writeonly buffer New { Pixel newPixels[]; };
 
-vec3 illuminate(vec3 at, vec3 ray, vec3 n, Hit h, int sphere) {
-    vec3 sum = h.tint*(h.emission+scene.ambientCount.rgb*(1-h.mirror));
+layout(set=0,binding=7) uniform sampler2D maps[8];
+vec4 sampleMap(int slot, vec2 uv, float lod) {
+    switch (slot) {
+        case 0: return textureLod(maps[0],uv,lod);
+        case 1: return textureLod(maps[1],uv,lod);
+        case 2: return textureLod(maps[2],uv,lod);
+        case 3: return textureLod(maps[3],uv,lod);
+        case 4: return textureLod(maps[4],uv,lod);
+        case 5: return textureLod(maps[5],uv,lod);
+        case 6: return textureLod(maps[6],uv,lod);
+        case 7: return textureLod(maps[7],uv,lod);
+    }
+    return vec4(1);
+}
+
+// Per-instance material and current-to-previous affine rows follow the traversal data.
+int surfaceIndex(int instance) { return floatBitsToInt(scene.counts.y)+5*instance; }
+
+float shadeSurface(inout Hit h, float cosine, int bounce) {
+    int base = surfaceIndex(h.instance);
+    vec4 material = scene.tree[base];
+    if (material.z<0) return 0;
+    vec4 control = scene.tree[base+1];
+    vec4 texel = sampleMap(int(material.z),h.uv*material.xy,control.y+float(bounce));
+    h.tint *= texel.rgb;
+    if (control.x>0) {
+        h.rough = max(0.04,texel.a);
+        h.mirror = control.z*(1-h.rough);
+    }
+    return material.w*(0.04+0.96*pow(clamp(1-cosine,0,1),5));
+}
+
+vec3 illuminate(vec3 at, vec3 ray, vec3 n, Hit h, int sphere, float coat) {
+    vec3 sum = h.tint*(h.emission+scene.ambientCount.rgb*(1-h.mirror)*(1-coat));
     for (int i=0; i<int(scene.ambientCount.w); i++) {
         Light lamp = scene.lights[i];
         vec3 delta = lamp.centerRadius.xyz-at;
@@ -20,6 +52,11 @@ vec3 illuminate(vec3 at, vec3 ray, vec3 n, Hit h, int sphere) {
         float gloss = 2.0/max(0.002,h.rough*h.rough+r*r/(d*d));
         float highlight = pow(max(0,dot(reflect(ray,n),l)),gloss)*(gloss+2)*0.5;
         vec3 brdf = mix(h.tint,vec3(highlight)*h.tint,h.mirror);
+        if (coat>0) {
+            float exponent = 2.0/(0.004+r*r/(d*d));
+            float specular = pow(max(0,dot(reflect(ray,n),l)),exponent)*(exponent+2)*0.5;
+            brdf = mix(brdf,vec3(specular),coat);
+        }
         sum += brdf*lamp.power.rgb*cosine*visibility(at,l,d,lamp,sphere)/(3.14159265*(d*d+r*r));
     }
     return sum;
@@ -41,17 +78,20 @@ vec3 integrate(vec3 ray, inout uint state, out Pixel guide) {
         at += ray*h.t;
         vec3 n = faceforward(h.normal,ray,h.normal);
         if (sphere>=0) h.rough = scene.previousSpheres[sphere].w;
+        float coat = 0;
+        if (sphere<0) coat = shadeSurface(h,-dot(n,ray),bounce);
         if (bounce==0) {
-            guide.position = vec4(at,sphere+2);
+            guide.position = vec4(at,sphere<0 ? 18+h.instance : sphere+2);
             guide.normal = vec4(n,float(packUnorm4x8(vec4(h.tint,0))));
         }
         if (sphere>=0 && h.emission>0) {
             sum += weight*h.tint;
             break;
         }
-        sum += weight*illuminate(at,ray,n,h,sphere);
+        sum += weight*illuminate(at,ray,n,h,sphere,coat);
         if (bounce+1>=int(scene.path.x)) break;
-        weight *= clamp(h.tint,vec3(0),vec3(1));
+        bool polished = coat>0 && random01(state)<coat;
+        if (!polished) weight *= clamp(h.tint,vec3(0),vec3(1));
         if (bounce==0) weight *= scene.settings.w;
         if (bounce>=2) {
             float survival = clamp(max(weight.x,max(weight.y,weight.z)),0.05,0.95);
@@ -59,7 +99,7 @@ vec3 integrate(vec3 ray, inout uint state, out Pixel guide) {
             weight /= survival;
         }
         vec3 diffuse = cosineDirection(n,state);
-        ray = random01(state)<h.mirror ? normalize(mix(reflect(ray,n),diffuse,h.rough*h.rough)) : diffuse;
+        ray = polished ? reflect(ray,n) : random01(state)<h.mirror ? normalize(mix(reflect(ray,n),diffuse,h.rough*h.rough)) : diffuse;
         self = sphere;
     }
     return sum;
@@ -94,15 +134,29 @@ void main() {
     } else if (scene.history.y>1 && pixel.position.w>0) {
         vec3 expected = pixel.position.xyz;
         int sphere = int(pixel.position.w)-2;
-        if (sphere>=0) expected += scene.previousSpheres[sphere].xyz-scene.spheres[sphere].centerRadius.xyz;
+        if (sphere>=16 && scene.history.w==2) {
+            int base = surfaceIndex(sphere-16);
+            vec4 point = vec4(expected,1);
+            expected = vec3(dot(scene.tree[base+2],point),dot(scene.tree[base+3],point),dot(scene.tree[base+4],point));
+        } else if (sphere>=0 && sphere<16) expected += scene.previousSpheres[sphere].xyz-scene.spheres[sphere].centerRadius.xyz;
         vec4 clip = scene.previousViewProjection*vec4(expected,1);
         if (clip.w>0 && all(lessThan(abs(clip.xy),vec2(clip.w))) && clip.z>=0 && clip.z<=clip.w) {
-            ivec2 p = clamp(ivec2((clip.xy/clip.w*0.5+0.5)*vec2(size)),ivec2(0),size-1);
-            Pixel prev = oldPixels[p.x+p.y*size.x];
-            float tolerance = 3.0*clip.w/float(size.y);
-            if (prev.position.w==pixel.position.w && prev.normal.w==pixel.normal.w &&
-                dot(prev.normal.xyz,pixel.normal.xyz)>0.94 && distance(prev.position.xyz,expected)<tolerance) {
+            vec2 projected = (clip.xy/clip.w*0.5+0.5)*vec2(size)-0.5;
+            float best = 3.0*clip.w/float(size.y);
+            for (int i=0;i<4;i++) {
+                ivec2 p = ivec2(floor(projected))+ivec2(i&1,i>>1);
+                if (any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,size))) continue;
+                Pixel prev = oldPixels[p.x+p.y*size.x];
+                float error = distance(prev.position.xyz,expected);
+                if (prev.position.w!=pixel.position.w || error>=best ||
+                    dot(prev.normal.xyz,pixel.normal.xyz)<=0.94) continue;
+                // Permit sub-texel filtering differences without crossing high contrast edges.
+                vec3 delta = unpackUnorm4x8(uint(prev.normal.w)).rgb-unpackUnorm4x8(uint(pixel.normal.w)).rgb;
+                if (dot(delta,delta)>0.001) continue;
+                best = error;
                 float count = min(prev.energy.w+1,scene.history.y);
+                vec3 change = abs(prev.energy.rgb-pixel.energy.rgb)/(0.25+prev.energy.rgb+pixel.energy.rgb);
+                if (max(change.r,max(change.g,change.b))>0.75) count = min(count,2);
                 pixel.energy = vec4(mix(prev.energy.rgb,pixel.energy.rgb,1.0/count),count);
             }
         }

@@ -13,7 +13,7 @@ public static unsafe partial class VulkanRuntime
         public uint MaxRayBufferBytes { get; private set; }
 
         private readonly record struct RayTriangle(Vector3 A, Vector3 B, Vector3 C,
-            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness, int Source, float Emission)
+            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness, int Source, float Emission, Vector2 U, Vector2 V, Vector2 W, int Instance)
         {
             public Vector3 Center => (A+B+C)/3;
         }
@@ -57,7 +57,7 @@ public static unsafe partial class VulkanRuntime
                 {
                     if (refit && rays[i] == previous[i])
                         cursor += geometrySources[rays[i].Mesh].Indices.Length/3;
-                    else PackTriangles(ordered,rays[i],ref cursor,refit);
+                    else PackTriangles(ordered,rays[i],i,ref cursor,refit);
                 }
                 if (cursor != 0) BuildTree(tree,ordered,0,cursor,0,refit);
                 if (refit)
@@ -117,7 +117,7 @@ public static unsafe partial class VulkanRuntime
         private static long TreeWords(int count)
         {
             if (count == 0) return 0;
-            if (count <= LeafSize) return 2 + 4*count;
+            if (count <= LeafSize) return 2 + 6*count;
             int half = count/2;
             return 2 + TreeWords(half) + TreeWords(count-half);
         }
@@ -130,14 +130,14 @@ public static unsafe partial class VulkanRuntime
                 if ((uint)draw.Mesh >= geometrySources.Length) throw new ArgumentException("Invalid mesh.");
                 count += geometrySources[draw.Mesh].Indices.Length/3;
             }
-            long words = count > MaxRayBufferBytes/64 ? long.MaxValue : HeaderWords+TreeWords((int)count);
+            long words = count > MaxRayBufferBytes/64 ? long.MaxValue : HeaderWords+TreeWords((int)count)+(long)InstanceWords*draws.Length;
             if (words > MaxRayBufferBytes/16)
                 throw new ArgumentException($"Ray scene exceeds the {MaxRayBufferBytes} byte storage range.");
             var data = new Vector4[words];
             return (data,new RayTriangle[count]);
         }
 
-        private void PackTriangles(RayTriangle[] triangles, MeshDraw draw, ref int cursor, bool refit)
+        private void PackTriangles(RayTriangle[] triangles, MeshDraw draw, int instance, ref int cursor, bool refit)
         {
             var mesh = geometrySources[draw.Mesh];
             var tint = draw.ReflectionColor;
@@ -149,12 +149,13 @@ public static unsafe partial class VulkanRuntime
                 if (!float.IsFinite(v.LengthSquared())) throw new ArgumentException("Ray transform overflow.");
                 return v;
             }
+            Vector2 UV(int i) => mesh.Vertices[(int)mesh.Indices[i]].UV;
             var m = draw.Material ?? new SurfaceMaterial(.5f,0);
             for (int i=0; i<mesh.Indices.Length; i+=3)
             {
                 int source = cursor++;
                 triangles[refit ? permutation[source] : source] = new(World(i),World(i+1),World(i+2),
-                    tint,draw.Visibility,m.Metallic*(1-m.Roughness),m.Roughness,source,m.Emission);
+                    tint,draw.Visibility,m.Metallic*(1-m.Roughness),m.Roughness,source,m.Emission,UV(i),UV(i+1),UV(i+2),instance);
             }
         }
 
@@ -201,6 +202,8 @@ public static unsafe partial class VulkanRuntime
                     data[HeaderWords+next++] = new(t.B,t.Mirror);
                     data[HeaderWords+next++] = new(t.C,t.Roughness);
                     data[HeaderWords+next++] = new(t.Tint,t.Emission);
+                    data[HeaderWords+next++] = new(t.U.X,t.U.Y,t.V.X,t.V.Y);
+                    data[HeaderWords+next++] = new(t.W,t.Instance,0);
                 }
             }
             data[node] = new(lo,BitConverter.Int32BitsToSingle(next));

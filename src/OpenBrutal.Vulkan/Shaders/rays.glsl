@@ -4,7 +4,7 @@ layout(set=0,binding=3) uniform accelerationStructureEXT world;
 layout(std430,set=0,binding=4) readonly buffer Geometry { uint words[]; } mesh;
 #endif
 layout(set=0,binding=2) uniform sampler2D panorama;
-struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; float emission; };
+struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; float emission; vec2 uv; int instance; };
 struct Light { vec4 centerRadius; vec4 power; };
 struct Proxy { vec4 centerRadius; vec4 colorEmitter; };
 layout(std430,set=0,binding=1) readonly buffer Lighting {
@@ -39,6 +39,11 @@ vec3 vertexAt(uint start, uint index) {
     return uintBitsToFloat(uvec3(mesh.words[base],mesh.words[base+1],mesh.words[base+2]));
 }
 
+vec2 uvAt(uint start, uint index) {
+    uint base = start+8*index+6;
+    return uintBitsToFloat(uvec2(mesh.words[base],mesh.words[base+1]));
+}
+
 bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     if (hit.t <= 0.001) return false;
     rayQueryEXT query;
@@ -56,8 +61,11 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     vec3 c = vertexAt(start,mesh.words[first+2]);
     mat3 inverseModel = mat3(rayQueryGetIntersectionWorldToObjectEXT(query,true));
     vec3 normal = normalize(transpose(inverseModel)*cross(b-a,c-a));
+    vec2 st = rayQueryGetIntersectionBarycentricsEXT(query,true);
+    vec2 uv = (1-st.x-st.y)*uvAt(start,mesh.words[first])+
+              st.x*uvAt(start,mesh.words[first+1])+st.y*uvAt(start,mesh.words[first+2]);
     hit = Hit(rayQueryGetIntersectionTEXT(query,true),normal,scene.tree[slot].rgb,
-              surface.z,surface.w,scene.tree[slot].w);
+              surface.z,surface.w,scene.tree[slot].w,uv,slot/2);
     return true;
 }
 #else
@@ -75,7 +83,7 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
         index = floatBitsToInt(low.w);
         if (max(max(lo.x,lo.y),max(lo.z,0.0)) > min(min(hi.x,hi.y),min(hi.z,hit.t))) continue;
         if (high.w == 0) { index = first; continue; }
-        for (int j=first; j<index; j+=4) {
+        for (int j=first; j<index; j+=6) {
             vec3 origin = scene.tree[j].xyz;
             if ((int(scene.tree[j].w) & flag) == 0) continue;
             vec3 e = scene.tree[j+1].xyz-origin;
@@ -92,7 +100,9 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
             float t = dot(f,q)/det;
             if (t<=0.001 || t>=hit.t) continue;
             if (flag == 2) return true;
-            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w,scene.tree[j+3].w);
+            vec4 ab = scene.tree[j+4], ci = scene.tree[j+5];
+            vec2 uv = (1-u-v)*ab.xy+u*ab.zw+v*ci.xy;
+            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w,scene.tree[j+3].w,uv,int(ci.z));
             found = true;
         }
     }
@@ -150,7 +160,7 @@ bool closestMasked(int flag, vec3 p, vec3 ray, float rough, int self, out Hit hi
         if (disc <= 0) continue;
         float t = along-sqrt(disc);
         if (t <= 0.001 || t >= hit.t) continue;
-        hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1,max(s.colorEmitter.a,0));
+        hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1,max(s.colorEmitter.a,0),vec2(0),-1);
         sphere = i;
         coverage = smoothstep(0.0,rough,disc/(r*r));
     }

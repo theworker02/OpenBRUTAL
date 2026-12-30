@@ -8,6 +8,28 @@ using OpenBrutal.Vulkan;
 
 internal static class RadianceDemo
 {
+    // Two repeating tiles per axis. Alpha stores linear roughness.
+    private static TextureData Inlay(Func<int,int,double> sample, bool band)
+    {
+        const int side=256;
+        byte[] pixels=new byte[side*side*4];
+        for (int y=0;y<side;y++)
+        for (int x=0;x<side;x++)
+        {
+            int i=4*(y*side+x), index=y*side+x;
+            double edge=sample(13,index);
+            bool alternate=sample(12,index)>0;
+            bool line=band ? x%128<14 : edge is >.026 and <.044;
+            byte value=line ? (byte)250 : !band && edge<.012 ? (byte)12 :
+                band ? (byte)85 : alternate ? (byte)142 : (byte)94;
+            pixels[i]=value;
+            pixels[i+1]=line ? (byte)185 : value;
+            pixels[i+2]=line ? (byte)92 : value;
+            pixels[i+3]=line ? (byte)36 : band ? (byte)65 : alternate ? (byte)94 : (byte)46;
+        }
+        return new TextureData(side,side,pixels).WithMipmaps();
+    }
+
     public static void Run(string file, string output, int frameLimit, bool photon=false, RayBackend backend=RayBackend.Portable, bool afterglow=false)
     {
         var script = BrutalScript.Parse(File.ReadAllText(file));
@@ -23,13 +45,14 @@ internal static class RadianceDemo
             const float dt = 1f/60;
             for (int i=0; i<2; i++)
             {
-                if (photon)
+                if (photon && !afterglow)
                 {
                     world.ApplyDrag(i,.52f,.8f,dt);
                     world.ApplySpring(i,new(i==0 ? -2.45f : 2.45f,0),.46f,.42f,dt);
                 }
                 if (afterglow)
-                    world.ApplyVelocityDrive(i,new((float)script.Run(i,tick*dt),(float)script.Run(8+i,tick*dt)),2.6f,dt);
+                    world.ApplyTrackingDrive(i,new(i==0 ? -2.45f : 2.45f,0),
+                        new((float)script.Run(i,tick*dt),(float)script.Run(8+i,tick*dt)),.65f,2.6f,dt);
                 else world.ApplyThruster(i,new((float)script.Run(i,tick*dt),0),new(0,.14f),dt);
             }
             world.ApplyMotor(2,(float)script.Run(2,tick*dt),2,dt);
@@ -72,6 +95,13 @@ internal static class RadianceDemo
             palette[2]=new(.035f,.72f,.84f);
         }
         var textures = palette.Select(c => TextureData.Solid((byte)(255*c.X),(byte)(255*c.Y),(byte)(255*c.Z))).ToArray();
+        float coat=afterglow ? (float)script.Run(11,0) : 0;
+        if (afterglow)
+        {
+            double Sample(int channel,int index) => script.Run(channel,index);
+            textures[0]=Inlay(Sample,false);
+            textures[3]=Inlay(Sample,true);
+        }
         var status = VulkanRuntime.SceneRenderer.TryCreate(width,height,meshes,textures,TextureFilter.Trilinear,
             out var renderer,out var error,window:window,backend:backend);
         if (status!=VulkanSmokeStatus.Succeeded || renderer==null)
@@ -86,7 +116,8 @@ internal static class RadianceDemo
             {
                 var model = Matrix4x4.CreateScale(size)*Matrix4x4.CreateTranslation(position);
                 draws.Add(new(0,color,model) { Material=new(.21f,color==0 ? .57f : .08f,emission),
-                    Visibility=MeshVisibility.All, ReflectionColor=palette[color] });
+                    Visibility=MeshVisibility.All, ReflectionColor=palette[color],
+                    PathMaterial=afterglow && color==0 ? new(new(6,7),coat,true,1) : null });
             }
             Box(0,new(18,.1f,20),new(0,-.05f,0));
             Box(4,new(18,12,.2f),new(0,4,-4));
@@ -142,7 +173,7 @@ internal static class RadianceDemo
                 {
                     if (photon && live)
                     {
-                        if (afterglow && history.TryPlayPlanar(id,whole,tick-whole,2,out var delayed)) return delayed;
+                        if (afterglow && history.TryPlayPlanar(id,whole,tick-whole,2,out var delayed,1.5)) return delayed;
                         if (history.TryPredictPlanar(id,lead,out var predicted) ||
                             history.TryPredictPlanar(id,0,out predicted)) return predicted;
                     }
@@ -151,7 +182,8 @@ internal static class RadianceDemo
                 }
                 var rotation = Matrix4x4.CreateRotationX(1.28f)*Matrix4x4.CreateRotationY(.62f*MathF.Sin(PoseAt(2).Z));
                 instances[ring] = new(2,3,Matrix4x4.CreateScale(1.36f)*rotation*Matrix4x4.CreateTranslation(center))
-                    { Material=new(.12f,.9f), Visibility=MeshVisibility.All, ReflectionColor=palette[3] };
+                    { Material=new(.12f,.9f), Visibility=MeshVisibility.All, ReflectionColor=palette[3],
+                          PathMaterial=afterglow ? new(new(12,1),coat,true) : null };
                 var spheres = new LitSphere[3];
                 var lights = new StudioLight[3];
                 for (int i=0; i<2; i++)

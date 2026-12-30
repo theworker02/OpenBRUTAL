@@ -64,11 +64,27 @@ var image = renderer.RenderAccumulated(shot, 32);
 A jittered pixel is unprojected through the inverse view projection. Camera rays use the camera mask, continuation rays use the reflection mask and direct shadow rays use the shadow mask. A fullscreen triangle displays resolved pixels only. The scene geometry never supplies rasterized primary hits in this mode.
 
 - `Samples` accepts 1–16 rays per pixel per frame. `PathDepth` counts 1–8 total surface visits, including the first hit. The path uses explicit light sampling, diffuse or glossy continuation and Russian roulette after the third hit. `IndirectStrength` scales secondary energy. `IndirectSamples` and `ReflectionBounces` belong to the hybrid renderer.
-- Triangle hits use flat geometric normals and constant linear `ReflectionColor` for albedo. Surface emission, metal and roughness are supported. Primary rays do not sample per-triangle UV textures. Spheres supplied in `SceneLighting` are visible analytically. A camera-only draw with a proxy index uses the proxy instead of inserting a duplicate mesh. Misses sample the panorama or sky gradient.
-- `HistoryFrames` accepts 1–256. The color history stores a running mean of linear radiance. At the cap, each new frame has weight 1 divided by the cap. Static shots accumulate subpixel coverage at silhouettes. Motion limits the cap to five frames. Moving spheres use their previous centers and the previous view projection. Triangle surfaces use world-space reprojection with position, normal and color checks. Fast moving triangles and changing reflections can still leave short trails.
-- Keep proxy order stable. Use `ResetHistory = true` for one frame at camera cuts or when reassigning identities. Changes in path depth, lighting power, materials and environments also invalidate history. Switching to rasterization breaks accumulation.
+- Triangle hits use flat geometric normals and linear `ReflectionColor`. Set `MeshDraw.PathMaterial` to modulate that color on primary and secondary hits. Spheres supplied in `SceneLighting` are visible analytically. A camera-only draw with a proxy index uses the proxy instead of inserting a duplicate mesh. Misses sample the panorama or sky gradient.
+- `HistoryFrames` accepts 1–256. The color history stores a running mean of linear radiance. At the cap, each new frame has weight 1 divided by the cap. Static shots accumulate subpixel coverage at silhouettes. Motion limits the cap to five frames. Moving spheres use their previous centers and the previous view projection. Mesh hits transform through the inverse current model and the previous model before projection. The closest compatible sample among four neighboring pixels wins. Instance identity, position, normal and albedo gate reuse. Strong radiance changes limit history to two frames. Fast moving triangles and changing reflections can still leave short trails.
+- Keep mesh and proxy order stable. Use `ResetHistory = true` for one frame at camera cuts or when reassigning identities. Changes in path depth, lighting power, materials and environments also invalidate history. Switching to rasterization breaks accumulation.
 - `DenoiseRadius` accepts 0–3. Zero disables the filter. The cross-bilateral resolve weighs distance, surface normal, distance from the tangent plane, color and accumulated frame count. It preserves unfiltered history. Low sample counts can still show noise.
 - Two device buffers each require 48 bytes per pixel and must fit the storage range individually. The queue orders history reads and writes independently of the CPU collection order. `RenderAccumulated` starts a fresh offscreen history and accepts 1 through the configured history length. It submits intermediate compute passes without resolving or reading back pixels. `CameraFrames` counts compute passes.
+
+#### Textured surfaces
+
+```csharp
+var floor = new MeshDraw(meshIndex, textureIndex, model) {
+    Visibility = MeshVisibility.All,
+    ReflectionColor = Vector3.One,
+    Material = new SurfaceMaterial(.25f, .57f),
+    PathMaterial = new PathSurface(new Vector2(6, 7), Clearcoat: .82f,
+        RoughnessFromAlpha: true, LodBias: 1)
+};
+```
+
+Both backends interpolate the three vertex UVs at the intersection. The sampler repeats on both axes. Supply positive repeat factors and up to eight distinct mapped textures per frame. Reusing a texture across draws costs one slot. The environment uses its own sampler. The optional map uses the renderer's texture filter and color space. Use `WithMipmaps()` to supply a mip chain. Mip selection adds the bounce index to the bias (−16 through 16), then clamps to available levels. This is a heuristic for indirect rays.
+
+RGB multiplies the linear tint, including emission. With `RoughnessFromAlpha`, alpha replaces roughness with a minimum of 0.04. It does not control transparency. Clearcoat from 0 to 1 blends in a neutral glossy highlight and samples a mirror reflection using a Fresnel weight with 4% normal-incidence reflectance at full strength. The model approximates a dielectric layer. It does not simulate refraction. Raster draws and analytic proxies ignore `PathMaterial`.
 
 ### Ray query backend
 
@@ -84,7 +100,7 @@ Ray materials occupy two vec4 records per instance after the 1,216-byte header. 
 
 The first lit submission builds a world-space BVH. Identical ray draws reuse it. For matching mesh IDs in the same order, changed transforms or materials update the affected triangles and refit bounds from the leaves up. The renderer rebuilds after 120 consecutive refits or a topology change. A frame slot that already holds the current geometry revision receives only the lighting header. `TreeBuilds`, `TreeRefits` and `TreeReuses` count preparation work. Each split sorts triangle centers along the longest bounds axis and divides at the median. Leaves hold up to six triangles. An escape offset points beyond each subtree so a missed bounding box skips all its descendants without a GPU traversal stack. The shader accepts two-sided intersections farther than 0.001 world units.
 
-The frame uses a 1,216-byte header, 32 bytes per node and 64 bytes per triangle. The former 32-group and 288-triangle caps are gone. `renderer.MaxRayBufferBytes` reports the smaller of the device storage range and the managed span byte limit. A frame exceeding this range fails during preparation. Available host and device memory, mesh import limits and the existing 16,384-draw limit still apply. The renderer keeps CPU mesh data and temporary build arrays. Each slot grows its own buffer as needed and reuses it after its fence completes.
+The frame uses a 1,248-byte header, 32 bytes per node, 96 bytes per triangle and 80 bytes per instance for material parameters and motion. The former 32-group and 288-triangle caps are gone. `renderer.MaxRayBufferBytes` reports the smaller of the device storage range and the managed span byte limit. A frame exceeding this range fails during preparation. Available host and device memory, mesh import limits and the existing 16,384-draw limit still apply. The renderer keeps CPU mesh data and temporary build arrays. Each slot grows its own buffer as needed and reuses it after its fence completes.
 
 ### Indirect lighting
 

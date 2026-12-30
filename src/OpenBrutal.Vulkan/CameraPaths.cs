@@ -77,6 +77,38 @@ public static unsafe partial class VulkanRuntime
 
         private ulong CameraSet(Slot slot) => descriptorSets[slot.Index*views.Length];
 
+        // Fixed sampler slots use constant shader indices on devices without descriptor indexing.
+        private const int MapSlots=8, InstanceWords=5;
+        private readonly int[] maps=new int[MapSlots];
+
+        private void SelectMaps(ReadOnlySpan<MeshDraw> rays)
+        {
+            Array.Fill(maps,-1);
+            int count=0;
+            foreach (var draw in rays)
+            {
+                if (draw.PathMaterial is not { } m) continue;
+                if (!(m.Repeat.X>0 && m.Repeat.Y>0 && float.IsFinite(m.Repeat.LengthSquared()) &&
+                    m.Clearcoat is >=0 and <=1 && m.LodBias is >=-16 and <=16))
+                    throw new ArgumentException("Invalid UV repeat, clearcoat or mip bias.");
+                if (Array.IndexOf(maps,draw.Texture)>=0) continue;
+                if (count==MapSlots) throw new ArgumentException($"Camera paths support {MapSlots} distinct surface maps per frame.");
+                maps[count++]=draw.Texture;
+            }
+        }
+
+        private void BindMaps(Slot slot)
+        {
+            VkDescriptorImageInfo* images=stackalloc VkDescriptorImageInfo[MapSlots];
+            for (int i=0;i<MapSlots;i++)
+                images[i]=new(){sampler=sampler,imageView=views[Math.Max(0,maps[i])],
+                    imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet write=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                dstSet=CameraSet(slot),dstBinding=7,descriptorCount=MapSlots,
+                descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=images};
+            D<vkUpdateDescriptorSets>()(device,1,&write,0,null);
+        }
+
         private void PrepareCamera(Slot slot,SceneFrame frame,Vector4[] data)
         {
             if (cameraPipeline==0) CreateCameraPipeline();
@@ -102,12 +134,23 @@ public static unsafe partial class VulkanRuntime
                 historyGeometry=new MeshDraw[previous.Length];
                 reuse=false;
             }
+            BindMaps(slot);
             if (lastRevision!=revision)
             {
                 for (int i=0;i<previous.Length;i++)
                 {
                     var current=previous[i];
                     if ((historyGeometry[i] with {Model=current.Model})!=current) reuse=false;
+                    int offset=data.Length-(previous.Length-i)*InstanceWords;
+                    var m=current.PathMaterial;
+                    int map=m==null ? -1 : Array.IndexOf(maps,current.Texture);
+                    data[offset]=new(m?.Repeat ?? Vector2.One,map,m?.Clearcoat ?? 0);
+                    data[offset+1]=new(m?.RoughnessFromAlpha==true ? 1 : 0,m?.LodBias ?? 0,current.Material?.Metallic ?? 0,0);
+                    Matrix4x4.Invert(current.Model,out var inverseModel);
+                    var motion=Matrix4x4.Transpose(inverseModel*historyGeometry[i].Model);
+                    data[offset+2]=new(motion.M11,motion.M12,motion.M13,motion.M14);
+                    data[offset+3]=new(motion.M21,motion.M22,motion.M23,motion.M24);
+                    data[offset+4]=new(motion.M31,motion.M32,motion.M33,motion.M34);
                     historyGeometry[i]=current;
                 }
             }
@@ -121,7 +164,7 @@ public static unsafe partial class VulkanRuntime
             data[start-1].Z=Width;
             data[start-1].W=Height;
             int cap=moving ? Math.Min(options.HistoryFrames,5) : options.HistoryFrames;
-            data[start+8]=new((uint)(CameraFrames%16777216),reuse ? cap : 1,options.Samples,moving ? 1 : 0);
+            data[start+8]=new((uint)(CameraFrames%16777216),reuse ? cap : 1,options.Samples,lastRevision!=revision ? 2 : moving ? 1 : 0);
             for(int i=0;i<lighting.ProxyCount;i++)
             {
                 var previousCenter=(reuse ? priorCamera.Lighting! : lighting).Data[3+2*SceneLighting.MaxLights+2*i];

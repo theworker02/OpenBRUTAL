@@ -264,12 +264,16 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Afterglow steering and playback
 
+`ApplyTrackingDrive(id, anchor, feedForward, halfLife, maxForce, seconds)` adds a correction velocity to a moving target’s velocity. With a stationary anchor and no collisions or force saturation, the position error halves every `halfLife` seconds. The demo uses a 0.65 second half-life to keep both satellites near the camera.
+
 `ApplyVelocityDrive(id, target, maxForce, seconds)` moves the center velocity toward a world-space target. The vector impulse is limited to force times timestep, even for diagonal movement. A zero force budget preserves momentum. The drive leaves angular velocity unchanged.
 
-`TryPlayPlanar(id, clock, fraction, delay, out pose)` samples the sender tick minus a whole-tick delay. It uses cubic interpolation when surrounding updates exist, linear interpolation over gaps of up to three ticks, then prediction up to two ticks beyond the newest packet. It holds the newest pose after longer stalls. Missing IDs or unbridgeable gaps in recorded history return false.
+`TryPlayPlanar(id, clock, fraction, delay, out pose)` samples the sender tick minus a whole-tick delay. It uses cubic interpolation when surrounding updates exist, linear interpolation over gaps of up to three ticks, then prediction up to two ticks beyond the newest packet. It holds the newest pose after longer stalls. Supply the optional `predictionHorizon` in ticks (0–2) to freeze at the prediction endpoint during a longer stall. Afterglow uses 1.5 ticks. Missing IDs or unbridgeable gaps in recorded history return false.
 
 | Function | Result |
 | --- | --- |
+| `checker2(u, v)` | Alternates 0 and 1 on a unit grid. Negative coordinates use floor rounding. |
+| `tileEdge(u, v)` | Distance to the nearest grid line, from 0 to 0.5. |
 | `halton(index, radix)` | Radical inverse of a nonnegative 32-bit signed integer in base 2–65,536. Use different prime bases for different dimensions. |
 | `remapClamped(value, low, high, start, end)` | Map an input interval to an output interval and clamp at the endpoints. Reversed input ranges work. Equal endpoints are invalid. |
 

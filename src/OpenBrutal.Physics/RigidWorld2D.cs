@@ -163,6 +163,19 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { AngularVelocity = spin };
     }
 
+    /// <summary>Follow a moving anchor. Without saturation, positional error halves every halfLife seconds.</summary>
+    public void ApplyTrackingDrive(int id, Vector2 anchor, Vector2 feedForward, float halfLife, float maxForce, float seconds)
+    {
+        if (!Finite(anchor)) throw new ArgumentOutOfRangeException(nameof(anchor));
+        if (!Finite(feedForward)) throw new ArgumentOutOfRangeException(nameof(feedForward));
+        if (!(halfLife>0 && float.IsFinite(halfLife))) throw new ArgumentOutOfRangeException(nameof(halfLife));
+        if (!(seconds>0 && float.IsFinite(seconds))) throw new ArgumentOutOfRangeException(nameof(seconds));
+        var p=this[id].Position;
+        double gain=-double.ExpM1(-Math.Log(2)*seconds/halfLife)/seconds;
+        ApplyVelocityDrive(id,new((float)(feedForward.X+((double)anchor.X-p.X)*gain),
+            (float)(feedForward.Y+((double)anchor.Y-p.Y)*gain)),maxForce,seconds);
+    }
+
     /// <summary>Steer toward a world velocity, limiting the total impulse to force times timestep.</summary>
     public void ApplyVelocityDrive(int id, Vector2 target, float maxForce, float seconds)
     {

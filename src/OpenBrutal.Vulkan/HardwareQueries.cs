@@ -146,9 +146,11 @@ public static unsafe partial class VulkanRuntime
                 if (ranges[draw.Mesh].IndexCount/3 > queryLimits.maxPrimitiveCount)
                     throw new ArgumentException("Mesh exceeds hardware primitive limit.");
             }
-            if (tree.Length!=HeaderWords+2*rays.Length)
+            if (HeaderWords+(2L+InstanceWords)*rays.Length>MaxRayBufferBytes/16)
+                throw new ArgumentException("Ray instance data exceeds device storage range.");
+            if (tree.Length!=HeaderWords+(2+InstanceWords)*rays.Length)
             {
-                tree=new Vector4[HeaderWords+2*rays.Length];
+                tree=new Vector4[HeaderWords+(2+InstanceWords)*rays.Length];
                 previous=new MeshDraw[rays.Length];
             }
             bool changed = revision==0 || rays.Length!=instanceCount;

@@ -13,10 +13,14 @@ public enum TextureFilter { Nearest, Bilinear, Trilinear }
 [Flags]
 public enum MeshVisibility { None = 0, Camera = 1, Shadow = 2, Reflection = 4, All = 7 }
 
+/// <summary>Camera-path material. RGB modulates ReflectionColor. Optional alpha replaces roughness.</summary>
+public sealed record PathSurface(Vector2 Repeat, float Clearcoat=0, bool RoughnessFromAlpha=false, float LodBias=0);
+
 public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 {
     public MeshVisibility Visibility { get; init; } = MeshVisibility.Camera;
     public Vector3 ReflectionColor { get; init; } = Vector3.One;
+    public PathSurface? PathMaterial { get; init; }
     public bool Sky { get; init; }
     public SurfaceMaterial? Material { get; init; }
 }
@@ -310,7 +314,7 @@ public static unsafe partial class VulkanRuntime
         private void CreateMaterials(TextureData[] textures)
         {
             VkDescriptorSetLayoutBinding b=new(){binding=0,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[7];
+            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[8];
             bindings[0]=b;
             bindings[2]=b; bindings[2].binding=2;
             bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -322,6 +326,8 @@ public static unsafe partial class VulkanRuntime
                 for (int i=1;i<bindingCount;i++) bindings[i].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
                 bindings[bindingCount] = bindings[1]; bindings[bindingCount++].binding=5;
                 bindings[bindingCount] = bindings[1]; bindings[bindingCount++].binding=6;
+                bindings[bindingCount++]=new(){binding=7,descriptorCount=MapSlots,
+                    descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_COMPUTE_BIT};
             }
             VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=(uint)bindingCount,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
@@ -343,7 +349,7 @@ public static unsafe partial class VulkanRuntime
                 cleanup.Push(() => DestroyBuffer(lightBuffers[index]));
             }
             VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[3];
-            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=2*(uint)count};
+            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=(2u+(SupportsCameraPaths ? MapSlots : 0u))*(uint)count};
             sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=((HardwareQueries ? 2u : 1u)+(SupportsCameraPaths ? 2u : 0u))*(uint)count};
             sizes[2]=new(){type=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,descriptorCount=(uint)count};
             VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=HardwareQueries ? 3u : 2u,pPoolSizes=sizes};
@@ -587,9 +593,10 @@ public static unsafe partial class VulkanRuntime
             Vector4[]? data = null;
             if (frame.Lighting != null)
             {
+                if (frame.CameraPaths!=null) SelectMaps(rays.AsSpan(0,cursor));
                 data = HardwareQueries ? UpdateInstances(rays.AsSpan(0,cursor)) : UpdateTree(rays.AsSpan(0,cursor));
                 frame.Lighting.Data.CopyTo(data,0);
-                data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords);
+                data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords-InstanceWords*cursor);
                 data[2].Z = frame.EnvironmentTexture.HasValue ? mipCounts[env] : 0;
                 data[2].W = frame.EnvironmentRotation;
                 data[SceneLighting.Words+1] = new(frame.PathDepth,BitConverter.Int32BitsToSingle(frame.SampleSeed),0,0);
@@ -610,7 +617,7 @@ public static unsafe partial class VulkanRuntime
                 BindEnvironment(s,prepared.Environment);
                 int words = s.TreeRevision == revision ? HeaderWords : data.Length;
                 WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(data.AsSpan(0,words)));
-                s.TreeRevision = revision;
+                s.TreeRevision = camera || lastRevision==revision ? revision : 0;
             }
             var draws = prepared.Draws;
             nint cmd=s.Command;

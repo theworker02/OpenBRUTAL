@@ -70,6 +70,28 @@ var tests = new (string Name, Func<Task> Run)[]
         foreach(float bad in new[]{32f,-32.1f,float.NaN,float.PositiveInfinity})
             Throws<ArgumentOutOfRangeException>(()=>CompactSnapshot.Encode(0,[new(1,new(bad,0,0))]));
     })),
+    ("Tracking drive halves error independently of step size and limits force",Sync(()=>{
+        foreach (int steps in new[]{1,10})
+        {
+            var world=new RigidWorld2D();
+            int id=world.AddCircle(new(default),1,2);
+            for (int step=0;step<steps;step++)
+            {
+                world.ApplyTrackingDrive(id,new(4,0),default,.5f,1000,.5f/steps);
+                world.Step(.5f/steps,default);
+            }
+            True(Math.Abs(world[id].Position.X-2)<1e-5);
+            var velocity=world[id].Velocity;
+            world.ApplyTrackingDrive(id,new(0,200),default,.5f,4,.25f);
+            True(Math.Abs(Vector2.Distance(velocity,world[id].Velocity)-.5f)<1e-5);
+            Throws<ArgumentOutOfRangeException>(()=>world.ApplyTrackingDrive(id,default,default,0,1,1));
+        }
+    })),
+    ("Texture functions tile across negative coordinates",Sync(()=>{
+        Eq(1d,BrutalScript.Parse("return checker2(-0.1,0.3);").Run());
+        Eq(0d,BrutalScript.Parse("return checker2(-0.1,1.1);").Run());
+        Eq(.125,BrutalScript.Parse("return tileEdge(1.75,-2.125);").Run());
+    })),
     ("Afterglow drive caps total force and script sampling handles endpoints",Sync(()=>{
         var w=new RigidWorld2D();
         int id=w.AddCircle(new(default),1,2);
@@ -91,6 +113,9 @@ var tests = new (string Name, Func<Task> Run)[]
         True(h.TryPlayPlanar(1,4,.5,2,out var b) && b.X==2.5f);
         True(h.TryPlayPlanar(1,7,.25,2,out var c) && c.X==5.25f);
         True(h.TryPlayPlanar(1,9,0,2,out var d) && d.X==4);
+        True(h.TryPlayPlanar(1,9,0,2,out var frozen,1.5) && frozen.X==5.5f);
+        True(h.TryPlayPlanar(1,99,0,2,out var stalled,1.5) && stalled==frozen);
+        Throws<ArgumentOutOfRangeException>(()=>h.TryPlayPlanar(1,4,0,2,out _,double.NaN));
         True(!h.TryPlayPlanar(3,4,0,2,out _));
         Throws<ArgumentOutOfRangeException>(()=>h.TryPlayPlanar(1,4,0,8,out _));
     })),
@@ -259,7 +284,8 @@ var tests = new (string Name, Func<Task> Run)[]
         foreach(var backend in new[]{RayBackend.Portable,required ? RayBackend.RequireHardware : RayBackend.PreferHardware})
         {
             var status=VulkanRuntime.SceneRenderer.TryCreate(65,65,[MeshData.Quad()],
-                [TextureData.Solid(0,0,0)],TextureFilter.Nearest,out var renderer,out var error,backend:backend);
+                [TextureData.Solid(0,0,0),new TextureData(2,1,[255,0,0,45,0,255,0,240])],
+                TextureFilter.Nearest,out var renderer,out var error,backend:backend);
             if(status==VulkanSmokeStatus.Unavailable && !required &&
                 Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")return;
             if (renderer==null) throw new Exception(error);
@@ -271,6 +297,17 @@ var tests = new (string Name, Func<Task> Run)[]
                     Lighting=new SceneLighting(eye,default,1,[],[new(new(x,0,0),.4f,Vector3.Zero,.3f,0,Vector3.UnitX)]),
                     EnvironmentTexture=0, CameraPaths=new(1,16,0) };
                 int Red(SceneImage image,int x=32,int y=32)=>image.Rgba.Span[(y*65+x)*4];
+                var panel=new MeshDraw(0,1,Matrix4x4.CreateScale(2)){
+                    Material=new(.5f,.3f,1), PathMaterial=new(Vector2.One,.8f,true) };
+                SceneFrame Wall(MeshDraw draw)=>Frame(0) with {
+                    Draws=new[]{draw}, Lighting=new SceneLighting(eye,default,1,[],[]),PathDepth=1 };
+                var textured=renderer.Render(Wall(panel));
+                True(Red(textured,18)>=126 && Red(textured,46)==0 && textured.Rgba.Span[(32*65+46)*4+1]>=126);
+                var shifted=renderer.Render(Wall(panel with {Model=panel.Model*Matrix4x4.CreateTranslation(.65f,0,0)}));
+                True(Red(shifted,46)>=126 && Red(shifted,18)==0);
+                var tiled=renderer.Render(Wall(panel with {PathMaterial=new(new(2,1))}));
+                True(Red(tiled,18)==0 && Red(tiled,46)>=126);
+                Throws<ArgumentException>(()=>renderer.Render(Wall(panel with {PathMaterial=new(Vector2.Zero)})));
                 var first=renderer.SubmitFrame(Frame(0));
                 var next=renderer.SubmitFrame(Frame(1));
                 True(Red(renderer.Collect(next))==0);
@@ -282,6 +319,10 @@ var tests = new (string Name, Func<Task> Run)[]
                     { Material=new(1,0,1),Visibility=MeshVisibility.Reflection };
                 var noisy=Frame(0) with { Lighting=new SceneLighting(eye,default,1,[],[]),
                     Draws=new[]{surface,emitter},PathDepth=2 };
+                var mirror=surface with {Material=new(.04f,1)};
+                var striped=emitter with {Texture=1,PathMaterial=new(Vector2.One)};
+                var reflected=renderer.RenderAccumulated(noisy with {Draws=new[]{mirror,striped}},16);
+                True(Red(reflected,18)>100 && Red(reflected,46)<35);
                 double Variation(SceneImage image)
                 {
                     double sum=0;
