@@ -2470,6 +2470,25 @@ var tests = new (string Name, Func<Task> Run)[]
             Eq(Vector3.UnitZ, degenerate.Vertices[3].Normal);
             Eq(Vector3.UnitZ, GlbMesh.Read(GlbFixture.Triangle(indexed: false, includeNormals: false, scale: 1e30f)).Vertices[0].Normal);
             Eq(Vector3.UnitZ, GlbMesh.Read(GlbFixture.Triangle(indexed: false, includeNormals: false, scale: 1e-30f)).Vertices[0].Normal);
+            var sparse = GlbMesh.Read(GlbFixture.Sparse());
+            Eq(Vector3.Zero, sparse.Vertices[0].Position);
+            Eq(Vector3.UnitX, sparse.Vertices[1].Position);
+            Eq(Vector3.UnitY, sparse.Vertices[2].Position);
+            Eq(Vector2.Zero, sparse.Vertices[0].UV);
+            Eq(Vector2.UnitX, sparse.Vertices[1].UV);
+            Eq(Vector2.UnitY, sparse.Vertices[2].UV);
+            True(sparse.Indices.SequenceEqual(new uint[] { 0, 1, 2 }));
+            Eq(new Vector3(2, 0, 0), GlbMesh.Read(GlbFixture.Sparse(basePosition: true)).Vertices[0].Position);
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(secondIndex: 1)));
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(secondIndex: 3)));
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(jsonFrom: "\"byteOffset\":76", jsonTo: "\"byteOffset\":77")));
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(jsonFrom: "\"byteOffset\":76,\"byteLength\":24", jsonTo: "\"byteOffset\":76,\"byteLength\":20")));
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(jsonFrom: "\"bufferView\":2,\"componentType\":5121", jsonTo: "\"bufferView\":2,\"componentType\":5122")));
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(jsonFrom: "\"count\":2", jsonTo: "\"count\":4")));
+            Eq(Vector3.UnitY, GlbMesh.Read(GlbFixture.Sparse(positionIndexType: 5123)).Vertices[2].Position);
+            Eq(Vector3.UnitY, GlbMesh.Read(GlbFixture.Sparse(positionIndexType: 5125)).Vertices[2].Position);
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(secondIndex: 1, positionIndexType: 5123)));
+            Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Sparse(secondIndex: 3, positionIndexType: 5125)));
     })),
     ("script precedence, lazy branches and built-ins", Sync(()=>{
         Eq(8d, BrutalScript.Parse("return 1+2*3 >= 7 ? pow(2,3) : 1/0;").Run());

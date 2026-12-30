@@ -7,7 +7,9 @@ namespace OpenBrutal.Graphics;
 /// <summary>Extract a local-space triangle primitive from a glTF 2.0 binary file with one embedded buffer.</summary>
 public static class GlbMesh
 {
-    private readonly record struct Accessor(int Offset, int Stride, int Count, int Width);
+    private readonly record struct Accessor(int Offset, int Stride, int Count, int Width, byte[]? Data = null);
+    private static ReadOnlySpan<byte> At(Accessor accessor, ReadOnlySpan<byte> binary, int index) =>
+    accessor.Data is null ? binary[(accessor.Offset + index * accessor.Stride)..] : accessor.Data.AsSpan(index * accessor.Stride);
 
     public static MeshData Read(ReadOnlyMemory<byte> file, int meshIndex = 0, int primitiveIndex = 0)
     {
@@ -44,7 +46,8 @@ public static class GlbMesh
         var remaining = file[12..];
         var json = Chunk(ref remaining, 0x4E4F534A);
         if (json.Length > 8 * 1024 * 1024) throw new FormatException("GLB metadata too large.");
-        var binary = Chunk(ref remaining, 0x004E4942).Span;
+        var binaryMemory = Chunk(ref remaining, 0x004e4942);
+        var binary = binaryMemory.Span;
         while (!remaining.IsEmpty)
         {
             if (remaining.Length < 8) throw new FormatException("Invalid GLB chunk header.");
@@ -73,24 +76,37 @@ public static class GlbMesh
             int component = Int(a, "componentType");
             int width = component switch
             {
-                5121 when scalar || normalizedUv => 1, 5123 when scalar || normalizedUv => 2, 5125 when scalar => 4,
+                5121 when scalar || normalizedUv => 1,
+                5123 when scalar || normalizedUv => 2,
+                5125 when scalar => 4,
                 5126 when !scalar => 4,
                 _ => throw new FormatException("Unsupported component type.")
             };
-            if (a.GetProperty("type").GetString() != type || a.TryGetProperty("sparse", out _) ||
-                (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()) != (normalizedUv && component != 5126))
-                throw new FormatException("Unsupported accessor format.");
-            var view = root.GetProperty("bufferViews")[a.GetProperty("bufferView").GetInt32()];
-            int start = Int(view, "byteOffset"), bytes = Int(view, "byteLength");
-            int offset = Int(a, "byteOffset"), count = Int(a, "count");
-            int stride = Int(view, "byteStride", width * elements);
-            if (Int(view, "buffer", -1) != 0 || start < 0 || bytes <= 0 || (long)start + bytes > size ||
-                offset < 0 || offset % width != 0 || start % width != 0 ||
-                count <= 0 || count > (scalar ? 12_000_000 : 4_000_000) ||
-                stride < width * elements || stride > 252 || stride % width != 0 ||
-                (scalar && view.TryGetProperty("byteStride", out _)) ||
-                offset + (long)(count - 1) * stride + width * elements > bytes)
-                throw new FormatException("Accessor outside buffer view or unsupported stride.");
+            if (a.GetProperty("type").GetString() != type || (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()) != (normalizedUv && component != 5126)) throw new FormatException("Unsupported accessor format.");
+            int count = Int(a, "count"), offset = Int(a, "byteOffset"), elementSize = width * elements, start = 0, stride = elementSize;
+            if (count <= 0 || count > (scalar ? 12_000_000 : 4_000_000)) throw new FormatException("Invalid accessor count.");
+            bool hasView = a.TryGetProperty("bufferView", out var viewIndex);
+            if (hasView)
+            {
+                var view = root.GetProperty("bufferViews")[viewIndex.GetInt32()];
+                start = Int(view, "byteOffset");
+                int bytes = Int(view, "byteLength");
+                stride = Int(view, "byteStride", elementSize);
+                if (Int(view, "buffer", -1) != 0 || start < 0 || bytes <= 0 || (long)start + bytes > size || offset < 0 || offset % width != 0 || start % width != 0 || stride < elementSize || stride > 252 || stride % width != 0 || (scalar && view.TryGetProperty("byteStride", out _)) || offset + (long)(count - 1) * stride + elementSize > bytes) throw new FormatException("Accessor outside buffer view or unsupported stride.");
+
+            }
+            else if (a.TryGetProperty("byteOffset", out _)) throw new FormatException("Accessor without a buffer view has an offset.");
+            bool hasSparse = a.TryGetProperty("sparse", out var sparse);
+            if (!hasView || hasSparse)
+            {
+                var data = new byte[checked(count * elementSize)];
+                if (hasView)
+                    for (int i = 0; i < count; i++)
+                        binaryMemory.Span.Slice(start + offset + i * stride, elementSize).CopyTo(data.AsSpan(i * elementSize));
+                if (hasSparse) ApplySparse(root, sparse, binaryMemory, size, count, width, elementSize, data);
+                return new(0, elementSize, count, width, data);
+
+            }
             return new(start + offset, stride, count, width);
         }
 
@@ -105,11 +121,13 @@ public static class GlbMesh
         var indices = new uint[count];
         for (int i = 0; i < count; i++)
         {
-            var data = binary[(ids.Offset + i * ids.Stride)..];
+            var data = At(ids, binary, i);
             indices[i] = ids.Width switch
             {
-                1 => data[0], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data),
-                4 => BinaryPrimitives.ReadUInt32LittleEndian(data), _ => (uint)i
+                1 => data[0],
+                2 => BinaryPrimitives.ReadUInt16LittleEndian(data),
+                4 => BinaryPrimitives.ReadUInt32LittleEndian(data),
+                _ => (uint)i
             };
             if (indices[i] >= positions.Count) throw new FormatException("Invalid vertex index.");
         }
@@ -128,9 +146,9 @@ public static class GlbMesh
         var vertices = new MeshVertex[positions.Count];
         for (int i = 0; i < vertices.Length; i++)
         {
-            var p = binary[(positions.Offset + i * positions.Stride)..];
-            var n = binary[(normals.Offset + i * normals.Stride)..];
-            var t = binary[(uv.Offset + i * uv.Stride)..];
+            var p = At(positions, binary, i);
+            var n = At(normals, binary, i);
+            var t = At(uv, binary, i);
             vertices[i] = new(new Vector3(F(p), F(p[4..]), F(p[8..])),
                 normals.Count == 0 ? Vector3.Zero : new Vector3(F(n), F(n[4..]), F(n[8..])),
                 uv.Count == 0 ? Vector2.Zero : ReadUv(t, uv.Width));
@@ -157,7 +175,20 @@ public static class GlbMesh
 
         return new MeshData(vertices, indices);
     }
-
+    private static void ApplySparse(JsonElement root, JsonElement sparse, ReadOnlyMemory<byte> binary, int size, int count, int width, int elementSize, byte[] data)
+    {
+        int sparseCount = Int(sparse, "count");
+        if (sparseCount <= 0 || sparseCount > count) throw new FormatException("Invalid sparse count.");
+        var indices = sparse.GetProperty("indices");
+        var values = sparse.GetProperty("values");
+        int indexWidth = Int(indices, "componentType") switch { 5121 => 1, 5123 => 2, 5125 => 4, _ => throw new FormatException("Invalid sparse index type.") };
+        int SparseOffset(JsonElement part, int alignment, long length) { var view = root.GetProperty("bufferViews")[part.GetProperty("bufferView").GetInt32()]; int start = Int(view, "byteOffset"), bytes = Int(view, "byteLength"), offset = Int(part, "byteOffset"); if (Int(view, "buffer", -1) != 0 || view.TryGetProperty("byteStride", out _) || start < 0 || bytes <= 0 || (long)start + bytes > size || offset < 0 || start % alignment != 0 || offset % alignment != 0 || offset + length > bytes) throw new FormatException("Sparse data outside buffer view or misaligned."); return start + offset; }
+        int indexStart = SparseOffset(indices, indexWidth, (long)sparseCount * indexWidth);
+        int valueStart = SparseOffset(values, width, (long)sparseCount * elementSize);
+        long previous = -1;
+        var span = binary.Span;
+        for (int i = 0; i < sparseCount; i++) { var p = span[(indexStart + i * indexWidth)..]; uint index = indexWidth switch { 1 => p[0], 2 => BinaryPrimitives.ReadUInt16LittleEndian(p), _ => BinaryPrimitives.ReadUInt32LittleEndian(p) }; if (index >= count || (long)index <= previous) throw new FormatException("Sparse indices must be increasing and in range."); span.Slice(valueStart + i * elementSize, elementSize).CopyTo(data.AsSpan((int)index * elementSize, elementSize)); previous = index; }
+    }
     private static Vector3 FlatNormal(Vector3 a, Vector3 b, Vector3 c)
     {
         double ux = (double)b.X - a.X, uy = (double)b.Y - a.Y, uz = (double)b.Z - a.Z;
