@@ -23,6 +23,7 @@ jobs:
           lua5.4 tests/run.lua
           lua5.4 tests/physics.lua
           lua5.4 tests/wire.lua
+          lua5.4 tests/pool.lua
           lua5.4 main.lua --script samples/health.obr 100 40 0.25
           lua5.4 main.lua --scene samples/photon.obr 360 replay.svg
           cmp preview.svg replay.svg
