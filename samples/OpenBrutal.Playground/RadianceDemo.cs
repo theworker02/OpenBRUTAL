@@ -50,7 +50,9 @@ internal static class RadianceDemo
 
     public static void Run(string file, string output, int frameLimit, bool photon=false, RayBackend backend=RayBackend.Portable, bool afterglow=false)
     {
-        var script = BrutalScript.Parse(File.ReadAllText(file));
+        string source=File.ReadAllText(file);
+        var script = BrutalScript.Parse(source);
+        bool optics=afterglow && AfterglowContract.HasOptics(source);
         if (!script.InputNames.SequenceEqual(new[]{"channel","time"}))
             throw new ArgumentException("Expected inputs channel, time.");
         string title=afterglow ? "Afterglow" : photon ? "Photon" : "Radiance";
@@ -73,7 +75,7 @@ internal static class RadianceDemo
                         new((float)script.Run(i,tick*dt),(float)script.Run(8+i,tick*dt)),.65f,2.6f,dt);
                 else world.ApplyThruster(i,new((float)script.Run(i,tick*dt),0),new(0,.14f),dt);
             }
-            if (afterglow) world.ApplyAngleDrive(2,(float)script.Run(2,tick*dt),.18f,3,5,dt);
+            if (optics) world.ApplyAngleDrive(2,(float)script.Run(2,tick*dt),.18f,3,5,dt);
             else world.ApplyMotor(2,(float)script.Run(2,tick*dt),2,dt);
             world.Step(dt,default);
             var poses = new Pose[3];
@@ -120,6 +122,9 @@ internal static class RadianceDemo
             double Sample(int channel,int index) => script.Run(channel,index);
             textures[0]=Inlay(Sample,false);
             textures[3]=Inlay(Sample,true);
+        }
+        if (optics)
+        {
             textures=[..textures,Bevels(),TextureData.Solid(224,251,255)];
             // Each pin light has its own map, including indices above the old sampler limit.
             textures=[..textures,..Enumerable.Range(0,16).Select(i=>
@@ -140,7 +145,8 @@ internal static class RadianceDemo
                 var model = Matrix4x4.CreateScale(size)*Matrix4x4.CreateTranslation(position);
                 draws.Add(new(0,color,model) { Material=new(.21f,color==0 ? .57f : .08f,emission),
                     Visibility=MeshVisibility.All, ReflectionColor=palette[color],
-                    PathMaterial=afterglow && color==0 ? new(new(6,7),coat,true,1,6,(float)script.Run(16,0)) : null });
+                    PathMaterial=afterglow && color==0 ? new(new(6,7),coat,true,1,
+                        optics ? 6 : null,optics ? (float)script.Run(16,0) : 0) : null });
             }
             Box(0,new(18,.1f,20),new(0,-.05f,0));
             Box(4,new(18,12,.2f),new(0,4,-4));
@@ -160,7 +166,7 @@ internal static class RadianceDemo
                 {
                     float y=(float)script.Run(20+i,0);
                     Box(i%2+1,new(.058f,.058f,.058f),new((i-7.5f)*.44f,y,-3.7f),6);
-                    draws[^1]=draws[^1] with {Texture=8+i,PathMaterial=new(Vector2.One)};
+                    if (optics) draws[^1]=draws[^1] with {Texture=8+i,PathMaterial=new(Vector2.One)};
                 }
                 for (int i=0;i<2;i++)
                 {
@@ -185,7 +191,7 @@ internal static class RadianceDemo
             var instances = draws.ToArray();
             var center = new Vector3(0,1.55f,0);
             var group=new Vector3[3];
-            var glass=afterglow ? new PathSurface(Vector2.One,Transmission:(float)script.Run(15,0),
+            var glass=optics ? new PathSurface(Vector2.One,Transmission:(float)script.Run(15,0),
                 Ior:(float)script.Run(14,0)) : null;
             double lead = 0;
             SceneFrame Frame(double tick)
@@ -231,13 +237,13 @@ internal static class RadianceDemo
                     instances[ring+1+i] = new(1,i+1,Matrix4x4.CreateScale(s.Radius)*Matrix4x4.CreateTranslation(s.Center))
                         { Material=new(s.Roughness,s.Metal,0,i+1) };
                 }
-                if (afterglow)
+                if (optics)
                     instances[ring+3]=new(1,7,Matrix4x4.CreateScale(.87f)*Matrix4x4.CreateTranslation(center))
                     {
                         Material=new(.05f,0), PathMaterial=glass,
                         Visibility=MeshVisibility.Camera|MeshVisibility.Reflection
                     };
-                return new(vp,default,0,instances) { Lighting=new SceneLighting(eye,new(.018f),1.25f,lights,spheres.AsSpan(0,afterglow ? 2 : 3)),
+                return new(vp,default,0,instances) { Lighting=new SceneLighting(eye,new(.018f),1.25f,lights,spheres.AsSpan(0,optics ? 2 : 3)),
                     CameraPaths=camera, EnvironmentTexture=5, PathDepth=(int)depth, ReflectionBounces=3, ShadowSamples=live || bench ? 1 : 6,
                     IndirectSamples=live || bench ? 2 : 16, IndirectStrength=(float)script.Run(3,tick/60) };
             }

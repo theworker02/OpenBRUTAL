@@ -151,6 +151,8 @@ The default still traces two samples per pixel per frame at 960×540. The camera
 
 ### Tune the script
 
+The first line `# afterglow-v2` selects angle steering and optics. Unmarked scripts default to the previous textured scene with a speed motor and no channels 14–16. The original optical sample header is also recognized. Use an explicit header for customized scripts.
+
 In [afterglow.obr](samples/scripts/afterglow.obr), change the return value for a channel and rerun with a fresh filename.
 
 | Channel | Meaning | Default |
@@ -746,7 +748,7 @@ return total;
 | `sin(x)`, `cos(x)` | Trigonometric functions in radians |
 | `min(a,b)`, `max(a,b)` | Smaller or larger value |
 | `clamp(x,lo,hi)` | Inclusive bounds with `lo <= hi` |
-| `lerp(a,b,t)` | Linear interpolation using `a + (b - a) * t`. Allows extrapolation. |
+| `lerp(a,b,t)` | Linear interpolation with exact endpoints. Allows extrapolation. |
 
 Names are case-sensitive and use ASCII letters, digits and underscores. A digit cannot start a name. Write decimals with a period. End declarations, assignments and returns with semicolons. Control blocks use braces without a trailing semicolon. Arithmetic operators of equal precedence associate left to right. Comparisons follow arithmetic and cannot be chained. Logical AND binds more tightly than OR. Both follow comparisons. Conditional expressions have the lowest precedence and associate right to left. Zero is false. Logical operators return 0 or 1.
 
@@ -754,7 +756,7 @@ Declare names before use. Inputs and functions belong at the top level. Block va
 
 Use `const` to make array elements read-only. Functions can read earlier globals and update their own local variables and arrays. Parameters are read-only. Functions take and return individual numbers. Pass an indexed element to supply a number from an array. A block function ends at its closing brace with no trailing semicolon. A user-defined function named `len` takes precedence over the built-in array operation.
 
-Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including built-ins and host callbacks. Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
+Scripts operate on numbers and have no strings, recursion, file operations or native calls. A run allows 10,000 loop iterations across all loops and a separate 10,000 calls including runtime built-ins and host callbacks (the compiler folds array `len`). Source length is limited to 65,536 UTF-16 code units, expression nesting to 48 levels, block nesting to 32 and runtime expression depth to 96. These limits are guardrails for trusted game content. Isolate untrusted workloads separately.
 
 ## Inspect a running rule
 

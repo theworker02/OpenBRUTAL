@@ -33,6 +33,12 @@ public sealed partial class BrutalScript
         return x - (2 * nx / (nx * nx + ny * ny)) * (x * nx + y * ny);
     }
 
+    private static double PingPong(double time, double extent)
+    {
+        double phase=Math.Abs(time)%(2*extent);
+        return phase<=extent ? phase : 2*extent-phase;
+    }
+
     private static double Wrap(double value, double period)
     {
         if (period <= 0) throw new ArgumentOutOfRangeException(nameof(period));

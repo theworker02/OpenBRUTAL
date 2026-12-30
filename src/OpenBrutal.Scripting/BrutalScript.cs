@@ -1061,7 +1061,7 @@ public sealed partial class BrutalScript
                         "step" => b < a ? 0 : 1,
                         "halton" => Halton(a,b),
                         "remapClamped" => double.Lerp(d,args[4](frame),Math.Clamp(InverseLerp(b,c,a),0,1)),
-                        "pingPong" => b > 0 && double.IsFinite(2*b) ? b-Math.Abs(Wrap(a,2*b)-b)
+                        "pingPong" => b > 0 && double.IsFinite(2*b) ? PingPong(a,b)
                             : throw new ArgumentOutOfRangeException("extent"),
                         "decay" => b >= 0 && c >= 0 ? a*Math.Exp(-b*c)
                             : throw new ArgumentException("Expected nonnegative drag rate and time."),
@@ -1106,7 +1106,7 @@ public sealed partial class BrutalScript
                         "approach" => c < 0 ? throw new ArgumentOutOfRangeException("step") :
                             Math.Abs(b - a) <= c ? b : a + Math.CopySign(c, b - a),
                         "pow" => Math.Pow(a, b), "atan2" => Math.Atan2(a, b),
-                        "clamp" => Math.Clamp(a, b, c), "lerp" => a + (b - a) * c,
+                        "clamp" => Math.Clamp(a, b, c), "lerp" => double.Lerp(a,b,c),
                         _ => throw new InvalidOperationException()
                     });
                 }

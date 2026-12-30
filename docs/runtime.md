@@ -179,7 +179,7 @@ The ordered scan costs time proportional to allocated slots, including holes. Pa
 
 ## Arrays and function calls
 
-Array lengths are fixed by nonempty literal initializers. Array elements occupy consecutive numeric slots. Each index is checked before conversion and access. Negative, fractional and out-of-range values throw `ArgumentOutOfRangeException`. An unindexed array cannot be assigned, passed to a function or returned. Initializers execute each time their declaration is reached.
+Array lengths are fixed by nonempty literal initializers or comprehensions. The built-in `len` is a compile-time constant and consumes no runtime calls. Array elements occupy consecutive numeric slots. Each index is checked before conversion and access. Negative, fractional and out-of-range values throw `ArgumentOutOfRangeException`. An unindexed array cannot be assigned, passed to a function or returned. Initializers execute each time their declaration is reached.
 
 Functions bind only to earlier declarations, so there are no call cycles. Each block function owns a separate range of slots per run. The same function can appear in its own call arguments because the arguments finish before the outer call starts. Local declarations reinitialize on entry. Both function styles share the run's loop and call budgets.
 
@@ -234,7 +234,7 @@ The session keeps two slot arrays. It copies committed state into the working ar
 
 ## Host functions
 
-`BrutalScript.Parse(source, bindings)` fixes the available callbacks when parsing. Each `HostFunction` names one function with 0–64 numeric arguments. Names use the same identifier rules as scripts. Duplicate names, keywords, built-ins and `len` are rejected. Arguments are evaluated in order. A short-circuited expression never invokes the callback. The callback sees a borrowed `ReadOnlySpan<double>` valid only for its synchronous invocation. The parser retains the callback delegate for the program lifetime.
+`BrutalScript.Parse(source, bindings)` fixes the available callbacks when parsing. Each `HostFunction` names one function with 0–64 numeric arguments. Names use the same identifier rules as scripts. Duplicate names, reserved keywords, `len` and the fixed arithmetic built-ins listed in `Parser.Arity` are rejected. A host binding can override optional functions such as `radians` or `sum`. Arguments are evaluated in order. A short-circuited expression never invokes the callback. The callback sees a borrowed `ReadOnlySpan<double>` valid only for its synchronous invocation. The parser retains the callback delegate for the program lifetime.
 
 The host must keep captured resources valid and synchronize any mutable state when running a parsed program concurrently. Exceptions propagate to the caller. Non-finite callback results raise `ArithmeticException`. The script call budget counts each invocation but cannot limit callback work or prevent a callback from starting a separate run. Keep callbacks small and avoid reentry. Expose only capabilities the script should exercise.
 
