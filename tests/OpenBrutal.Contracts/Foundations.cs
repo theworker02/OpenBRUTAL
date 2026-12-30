@@ -61,6 +61,39 @@ static partial class Checks
         Require(float3.Dot(right,axis)==0 && float3.Cross(right,axis)==new float3(0,0,1),"basis");
         var matrix=float4x4.CreateRotationZ(MathF.PI/2)*float4x4.CreateTranslation(2,3,4);
         Require((float3.Transform(right,matrix)-new float3(2,4,4)).Length()<1e-5,"transform order");
+        var freePool = new FreeListIndexPool(3, false);
+        Require(freePool.Capacity == 3 && !freePool.AllowResize, "free pool capacity");
+        Require(freePool.TryAdd(out int first) && first == 0, "free pool first index");
+        Require(freePool.Add() == 1 && freePool.Add() == 2, "free pool sequential indices");
+        Require(!freePool.TryAdd(out int full) && full == -1, "free pool full");
+        Throws<InvalidOperationException>(() => freePool.Add());
+        Require(!freePool.IsEmpty(0) && !freePool.IsEmpty(1), "allocated indices occupied");
+        freePool.Remove(0);
+        Require(freePool.IsEmpty(0) && !freePool.IsEmpty(1), "free tail state");
+        Throws<InvalidOperationException>(() => freePool.Remove(0));
+        freePool.Remove(2);
+        Require(freePool.IsEmpty(2) && freePool.IsEmpty(0), "multiple free indices");
+        Require(freePool.Add() == 2 && freePool.Add() == 0, "free pool LIFO reuse");
+        Require(!freePool.IsEmpty(2) && !freePool.IsEmpty(0), "reused indices occupied");
+        Throws<ArgumentOutOfRangeException>(() => freePool.IsEmpty(-1));
+        Throws<ArgumentOutOfRangeException>(() => freePool.Remove(3));
+        Throws<ArgumentOutOfRangeException>(() => freePool.Capacity = 2);
+        freePool.Clear();
+        Require(freePool.Capacity == 3 && freePool.Add() == 0, "clear retains capacity and resets indices");
+        var growingPool = new FreeListIndexPool();
+        Require(growingPool.AllowResize && growingPool.Add() == 0 && growingPool.Add() == 1, "default pool grows");
+        growingPool[0] = 9;
+        Require(growingPool[0] == 9 && !growingPool.IsEmpty(0), "raw live slot");
+        growingPool.Remove(0);
+        Require(growingPool[0] == -1 && growingPool.IsEmpty(0), "raw free tail");
+        Throws<InvalidOperationException>(() => growingPool[0] = 0);
+        Require(growingPool.Add() == 0, "protected free link remains reusable");
+        var zeroPool = new FreeListIndexPool(0, false);
+        Require(!zeroPool.TryAdd(out int zero) && zero == -1, "zero capacity");
+        zeroPool.Capacity = 1;
+        Require(zeroPool.Add() == 0 && zeroPool.Capacity == 1, "manual capacity increase");
+        Throws<ArgumentOutOfRangeException>(() => new FreeListIndexPool(-1, true));
+
         Console.WriteLine("Core, memory, collections and numerics contracts passed.");
     }
 }
