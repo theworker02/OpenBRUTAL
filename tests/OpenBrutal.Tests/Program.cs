@@ -2440,6 +2440,15 @@ var tests = new (string Name, Func<Task> Run)[]
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5123)));
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(normalized: true)));
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5125, normalized: true)));
+        var baseGlb = GlbFixture.Triangle();
+        var unknown = GlbFixture.WithTail(baseGlb, new byte[] { 4, 0, 0, 0, 0x54, 0x45, 0x53, 0x54, 1, 2, 3, 4 });
+        Eq(Vector3.UnitX, GlbMesh.Read(unknown).Vertices[1].Position);
+        Eq(Vector3.UnitX, GlbMesh.Read(GlbFixture.WithTail(unknown, new byte[] { 0, 0, 0, 0, 0x50, 0x41, 0x44, 0x21 })).Vertices[1].Position);
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.WithTail(baseGlb, new byte[] { 1, 2, 3, 4 })));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.WithTail(baseGlb, new byte[] { 8, 0, 0, 0, 0x54, 0x45, 0x53, 0x54, 1, 2, 3, 4 })));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.WithTail(baseGlb, new byte[] { 3, 0, 0, 0, 0x54, 0x45, 0x53, 0x54, 1, 2, 3, 4 })));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.WithTail(baseGlb, new byte[] { 0, 0, 0, 0, 0x4a, 0x53, 0x4f, 0x4e })));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.WithTail(baseGlb, new byte[] { 0, 0, 0, 0, 0x42, 0x49, 0x4e, 0 })));
     })),
     ("script precedence, lazy branches and built-ins", Sync(()=>{
         Eq(8d, BrutalScript.Parse("return 1+2*3 >= 7 ? pow(2,3) : 1/0;").Run());

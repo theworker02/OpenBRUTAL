@@ -36,4 +36,14 @@ internal static class GlbFixture
         writer.Write(new byte[]{0,2,1,0});
         return memory.ToArray();
     }
+    public static byte[] WithTail(byte[] glb, byte[] tail)
+    {
+        using var memory = new MemoryStream();
+        using var writer = new BinaryWriter(memory);
+        writer.Write(glb);
+        writer.Write(tail);
+        memory.Position = 8;
+        writer.Write((int)memory.Length);
+        return memory.ToArray();
+    }
 }

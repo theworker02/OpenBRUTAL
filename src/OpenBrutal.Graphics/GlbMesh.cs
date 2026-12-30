@@ -29,7 +29,7 @@ public static class GlbMesh
         if (header.Length < 8 || BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != type)
             throw new FormatException("Unexpected GLB chunk.");
         int length = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (length <= 0 || length % 4 != 0 || length > remaining.Length - 8)
+        if (length < 0 || length % 4 != 0 || length > remaining.Length - 8)
             throw new FormatException("Invalid GLB chunk length.");
         var chunk = remaining.Slice(8, length);
         remaining = remaining[(8 + length)..];
@@ -45,7 +45,13 @@ public static class GlbMesh
         var json = Chunk(ref remaining, 0x4E4F534A);
         if (json.Length > 8 * 1024 * 1024) throw new FormatException("GLB metadata too large.");
         var binary = Chunk(ref remaining, 0x004E4942).Span;
-        if (!remaining.IsEmpty) throw new FormatException("Extra GLB chunks are unsupported.");
+        while (!remaining.IsEmpty)
+        {
+            if (remaining.Length < 8) throw new FormatException("Invalid GLB chunk header.");
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(remaining.Span[4..]);
+            if (type == 0x4e4f534a || type == 0x004e4942) throw new FormatException("Duplicate GLB chunk.");
+            _ = Chunk(ref remaining, type);
+        }
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         var buffers = root.GetProperty("buffers");
