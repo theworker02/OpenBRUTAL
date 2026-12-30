@@ -163,6 +163,22 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { AngularVelocity = spin };
     }
 
+    /// <summary>Steer toward a world velocity, limiting the total impulse to force times timestep.</summary>
+    public void ApplyVelocityDrive(int id, Vector2 target, float maxForce, float seconds)
+    {
+        var body = _bodies[id];
+        if (body.InvMass==0) throw new ArgumentException("Drive requires a dynamic body.",nameof(id));
+        if (!Finite(target)) throw new ArgumentOutOfRangeException(nameof(target));
+        if (!(maxForce>=0 && float.IsFinite(maxForce))) throw new ArgumentOutOfRangeException(nameof(maxForce));
+        if (!(seconds>0 && float.IsFinite(seconds))) throw new ArgumentOutOfRangeException(nameof(seconds));
+        var v=body.State.Velocity;
+        double dx=(double)target.X-v.X, dy=(double)target.Y-v.Y;
+        double distance=Math.Sqrt(dx*dx+dy*dy);
+        double step=(double)maxForce*body.InvMass*seconds;
+        var velocity=distance<=step ? target : new Vector2((float)(v.X+dx*step/distance),(float)(v.Y+dy*step/distance));
+        body.State=body.State with { Velocity=velocity };
+    }
+
     /// <summary>Exponential linear and spin damping. Rates are inverse seconds.</summary>
     public void ApplyDrag(int id, float linearRate, float angularRate, float seconds)
     {

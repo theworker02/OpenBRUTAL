@@ -720,6 +720,14 @@ int main(void) {
     printf("VkQueryPoolCreateInfo.queryType offset %zu\n", offsetof(VkQueryPoolCreateInfo, queryType));
     printf("VkQueryPoolCreateInfo.queryCount offset %zu\n", offsetof(VkQueryPoolCreateInfo, queryCount));
     printf("VkQueryPoolCreateInfo.pipelineStatistics offset %zu\n", offsetof(VkQueryPoolCreateInfo, pipelineStatistics));
+    printf("VkComputePipelineCreateInfo size %zu\n", sizeof(VkComputePipelineCreateInfo));
+    printf("VkComputePipelineCreateInfo.sType offset %zu\n", offsetof(VkComputePipelineCreateInfo, sType));
+    printf("VkComputePipelineCreateInfo.pNext offset %zu\n", offsetof(VkComputePipelineCreateInfo, pNext));
+    printf("VkComputePipelineCreateInfo.flags offset %zu\n", offsetof(VkComputePipelineCreateInfo, flags));
+    printf("VkComputePipelineCreateInfo.stage offset %zu\n", offsetof(VkComputePipelineCreateInfo, stage));
+    printf("VkComputePipelineCreateInfo.layout offset %zu\n", offsetof(VkComputePipelineCreateInfo, layout));
+    printf("VkComputePipelineCreateInfo.basePipelineHandle offset %zu\n", offsetof(VkComputePipelineCreateInfo, basePipelineHandle));
+    printf("VkComputePipelineCreateInfo.basePipelineIndex offset %zu\n", offsetof(VkComputePipelineCreateInfo, basePipelineIndex));
     printf("VkPhysicalDeviceFeatures2 size %zu\n", sizeof(VkPhysicalDeviceFeatures2));
     printf("VkPhysicalDeviceFeatures2.sType offset %zu\n", offsetof(VkPhysicalDeviceFeatures2, sType));
     printf("VkPhysicalDeviceFeatures2.pNext offset %zu\n", offsetof(VkPhysicalDeviceFeatures2, pNext));

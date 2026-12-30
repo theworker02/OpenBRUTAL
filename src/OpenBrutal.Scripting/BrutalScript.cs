@@ -995,9 +995,9 @@ public sealed partial class BrutalScript
                 "oscillate" => 4,
                 "rgba" => 4,
                 "triangle" or "ease" => 1,
-                "panoramaU" or "pingPong" or "wrap" or "deltaAngle" => 2,
+                "panoramaU" or "halton" or "pingPong" or "wrap" or "deltaAngle" => 2,
                 "decay" or "smootherstep" or "smoothstep" or "mixAngle" or "inverseLerp" => 3,
-                "hermite" => 5,
+                "remapClamped" or "hermite" => 5,
                 "bezier" or "damp" => 4,
                 "rotateX" or "rotateY" => 3,
                 "lengthSq2" => 2,
@@ -1057,6 +1057,8 @@ public sealed partial class BrutalScript
                         "fract" => Math.Min(a - Math.Floor(a), double.BitDecrement(1)),
                         "saturate" => Math.Clamp(a, 0, 1),
                         "step" => b < a ? 0 : 1,
+                        "halton" => Halton(a,b),
+                        "remapClamped" => double.Lerp(d,args[4](frame),Math.Clamp(InverseLerp(b,c,a),0,1)),
                         "pingPong" => b > 0 && double.IsFinite(2*b) ? b-Math.Abs(Wrap(a,2*b)-b)
                             : throw new ArgumentOutOfRangeException("extent"),
                         "decay" => b >= 0 && c >= 0 ? a*Math.Exp(-b*c)

@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Photon from source](#photon). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Afterglow from source](#afterglow). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,50 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Afterglow
+
+Afterglow traces every primary ray from a moving perspective camera. A GPU compute pass follows light paths through indexed triangles and analytic spheres. A second pass filters the accumulated image before tone mapping. Both KHR ray queries and portable Vulkan traversal support the same scene.
+
+| One frame, filter off | 32 frames, edge-aware filter |
+| --- | --- |
+| ![Raw camera rays with two samples per pixel](docs/gallery/afterglow-raw.png) | ![Accumulated camera rays with cyan and amber rings reflected in the center sphere](docs/gallery/afterglow.png) |
+
+### Run Afterglow
+
+Build `main` with .NET 10. Use a Vulkan device with a graphics queue that also supports compute and allow local UDP. From the repository root, choose a new filename and run the following commands.
+
+```sh
+dotnet build OpenBrutal.sln -c Release
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --afterglow samples/scripts/afterglow.obr afterglow.png auto
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --afterglow samples/scripts/afterglow.obr --bench auto
+```
+
+For the live view, put GLFW 3 on the native library path. Escape closes the window. Append a positive frame count after `auto` for a timed check.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --afterglow samples/scripts/afterglow.obr --live auto
+```
+
+The default still traces two samples per pixel per frame at 960×540. The camera and simulation stay fixed at tick 85.5 for 32 frames, giving 64 primary samples per pixel. The renderer filters and reads back only the final frame. In live mode the camera moves while a force-limited drive steers each satellite. The receiver samples two ticks behind the sender to smooth out packet timing.
+
+### Tune the script
+
+In [afterglow.obr](samples/scripts/afterglow.obr), change the return value for a channel and rerun with a fresh filename.
+
+| Channel | Meaning | Default |
+| --- | --- | --- |
+| 4 | Maximum surface visits per camera path | 5 |
+| 5 | Primary samples per pixel per frame | 2 |
+| 6 | History length in frames | 32 |
+| 7 | Filter radius in pixels | 2 |
+| 10 | Camera X position | Scripted sweep |
+
+Set channel 6 to 1 and channel 7 to 0 to reproduce the raw image. Set only channel 7 to 0 to inspect accumulation without spatial filtering. See the [camera path API](docs/specifications/persistent-renderer.md#camera-paths) for history rejection, material limits and memory costs.
+
+### Measured playback
+
+Three 60-frame Release runs on a Radeon RX 7800 XT at 640×360 measured **171.2–174.5 fps** with `hardware` and **37.2–38.8 fps** with `portable`. The benchmark includes pose sampling, scene updates, denoising and readback. It starts after UDP capture and one warmup frame. Desktop presentation and PNG export are outside the timer. Results apply to this workload and device.
 
 ## Photon
 

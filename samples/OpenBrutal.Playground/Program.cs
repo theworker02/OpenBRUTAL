@@ -9,13 +9,13 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--relay" or "--lumen" or "--forge" or "--solstice" or "--eclipse" or "--radiance" or "--photon", ..])
+if (args is ["--relay" or "--lumen" or "--forge" or "--solstice" or "--eclipse" or "--radiance" or "--photon" or "--afterglow", ..])
 {
     try
     {
-        if (args[0] == "--photon")
+        if (args[0] is "--photon" or "--afterglow")
         {
-            if (args.Length is < 3 or > 5) throw new ArgumentException("Usage: --photon file.obr new.png|--bench|--live [auto|hardware|portable] [frames]");
+            if (args.Length is < 3 or > 5) throw new ArgumentException($"Usage: {args[0]} file.obr new.png|--bench|--live [auto|hardware|portable] [frames]");
             var backend = (args.Length >= 4 ? args[3] : "auto") switch
             {
                 "auto" => RayBackend.PreferHardware,
@@ -26,7 +26,7 @@ if (args is ["--relay" or "--lumen" or "--forge" or "--solstice" or "--eclipse" 
             int frames=0;
             if (args.Length == 5 && (args[2] != "--live" || !int.TryParse(args[4],out frames) || frames <= 0))
                 throw new ArgumentException("Only live playback accepts a positive frame limit.");
-            RadianceDemo.Run(args[1],args[2],frames,true,backend);
+            RadianceDemo.Run(args[1],args[2],frames,true,backend,args[0]=="--afterglow");
             return 0;
         }
         if (args[0] == "--radiance")

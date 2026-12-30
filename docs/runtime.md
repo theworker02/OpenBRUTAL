@@ -262,6 +262,17 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Spring control
 
+### Afterglow steering and playback
+
+`ApplyVelocityDrive(id, target, maxForce, seconds)` moves the center velocity toward a world-space target. The vector impulse is limited to force times timestep, even for diagonal movement. A zero force budget preserves momentum. The drive leaves angular velocity unchanged.
+
+`TryPlayPlanar(id, clock, fraction, delay, out pose)` samples the sender tick minus a whole-tick delay. It uses cubic interpolation when surrounding updates exist, linear interpolation over gaps of up to three ticks, then prediction up to two ticks beyond the newest packet. It holds the newest pose after longer stalls. Missing IDs or unbridgeable gaps in recorded history return false.
+
+| Function | Result |
+| --- | --- |
+| `halton(index, radix)` | Radical inverse of a nonnegative 32-bit signed integer in base 2–65,536. Use different prime bases for different dimensions. |
+| `remapClamped(value, low, high, start, end)` | Map an input interval to an output interval and clamp at the endpoints. Reversed input ranges work. Equal endpoints are invalid. |
+
 ### Photon motion and live packets
 
 `ApplyDrag(id, linearRate, angularRate, seconds)` scales linear velocity and spin independently by exp(−rate × seconds). Rates must be finite and nonnegative. Use a positive timestep and a dynamic body. Photon combines this with local thrust, spring steering and a motor.

@@ -12,6 +12,7 @@ public sealed class SceneLighting
     public const int MaxLights = 8, MaxProxies = 16;
     internal const int Words = 3 + 2 * MaxLights + 2 * MaxProxies;
     internal readonly Vector4[] Data = new Vector4[Words];
+    internal readonly float[] Roughness = new float[MaxProxies];
     public int ProxyCount { get; }
 
     public SceneLighting(Vector3 eye, Vector3 ambient, float exposure,
@@ -36,6 +37,7 @@ public sealed class SceneLighting
         for (int i = 0; i < proxies.Length; i++)
         {
             var proxy = proxies[i];
+            Roughness[i] = proxy.Roughness;
             if (!Valid(proxy.Center) || !(proxy.Radius is >= .001f and <= 1000) ||
                 !Positive(proxy.Color) || !Positive(proxy.Emission) ||
                 !(proxy.Metal is >= 0 and <= 1) || !(proxy.Roughness is >= 0 and <= 1))

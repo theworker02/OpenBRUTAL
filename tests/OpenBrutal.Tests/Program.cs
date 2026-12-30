@@ -70,6 +70,30 @@ var tests = new (string Name, Func<Task> Run)[]
         foreach(float bad in new[]{32f,-32.1f,float.NaN,float.PositiveInfinity})
             Throws<ArgumentOutOfRangeException>(()=>CompactSnapshot.Encode(0,[new(1,new(bad,0,0))]));
     })),
+    ("Afterglow drive caps total force and script sampling handles endpoints",Sync(()=>{
+        var w=new RigidWorld2D();
+        int id=w.AddCircle(new(default),1,2);
+        w.ApplyVelocityDrive(id,new(3,4),4,.5f);
+        True(Vector2.Distance(new(.6f,.8f),w[id].Velocity)<1e-6);
+        w.ApplyVelocityDrive(id,new(3,4),100,.5f);
+        Eq(new Vector2(3,4),w[id].Velocity);
+        Throws<ArgumentOutOfRangeException>(()=>w.ApplyVelocityDrive(id,new(float.NaN),1,1));
+        Eq(.75,BrutalScript.Parse("return halton(3,2);").Run());
+        Throws<ArgumentOutOfRangeException>(()=>BrutalScript.Parse("return halton(3,1);").Run());
+        Eq(5d,BrutalScript.Parse("return remapClamped(3,0,2,-5,5);").Run());
+        Eq(0d,BrutalScript.Parse("return remapClamped(1,2,0,-5,5);").Run());
+    })),
+    ("Delayed planar playback bridges short losses, predicts and holds",Sync(()=>{
+        var h=new SnapshotTimeline(8);
+        foreach (ulong tick in new ulong[]{0,1,3,4})
+            h.Append(new(tick,[new(1,new(tick,0,0))]));
+        True(h.TryPlayPlanar(1,1,.5,2,out var a) && a.X==0);
+        True(h.TryPlayPlanar(1,4,.5,2,out var b) && b.X==2.5f);
+        True(h.TryPlayPlanar(1,7,.25,2,out var c) && c.X==5.25f);
+        True(h.TryPlayPlanar(1,9,0,2,out var d) && d.X==4);
+        True(!h.TryPlayPlanar(3,4,0,2,out _));
+        Throws<ArgumentOutOfRangeException>(()=>h.TryPlayPlanar(1,4,0,8,out _));
+    })),
     ("Photon live compact packets predict motion only across consecutive ticks",async ()=>{
         using var a=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
         using var b=new SnapshotChannel(new(System.Net.IPAddress.Loopback,0));
@@ -229,6 +253,53 @@ var tests = new (string Name, Func<Task> Run)[]
         True(history.TrySamplePlanar(id,8,0,out var pose,2));
         True(pose.X==2 && Math.Abs(Math.Abs(pose.Z)-Math.PI)<1e-5);
         True(history.TrySample(id,8,0,out var xyz,2) && xyz.Z==0);
+    })),
+    ("Camera rays accumulate, reject disocclusions and filter noise on both backends",Sync(()=>{
+        bool required=Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_RAY_QUERY")=="1";
+        foreach(var backend in new[]{RayBackend.Portable,required ? RayBackend.RequireHardware : RayBackend.PreferHardware})
+        {
+            var status=VulkanRuntime.SceneRenderer.TryCreate(65,65,[MeshData.Quad()],
+                [TextureData.Solid(0,0,0)],TextureFilter.Nearest,out var renderer,out var error,backend:backend);
+            if(status==VulkanSmokeStatus.Unavailable && !required &&
+                Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")return;
+            if (renderer==null) throw new Exception(error);
+            using(renderer)
+            {
+                var eye=new Vector3(0,0,3);
+                var vp=SceneCamera.Perspective(eye,Vector3.Zero,.7f,1);
+                SceneFrame Frame(float x)=>new(vp,default,0,Array.Empty<MeshDraw>()){
+                    Lighting=new SceneLighting(eye,default,1,[],[new(new(x,0,0),.4f,Vector3.Zero,.3f,0,Vector3.UnitX)]),
+                    EnvironmentTexture=0, CameraPaths=new(1,16,0) };
+                int Red(SceneImage image,int x=32,int y=32)=>image.Rgba.Span[(y*65+x)*4];
+                var first=renderer.SubmitFrame(Frame(0));
+                var next=renderer.SubmitFrame(Frame(1));
+                True(Red(renderer.Collect(next))==0);
+                True(Red(renderer.Collect(first))>=126);
+                Throws<ArgumentOutOfRangeException>(()=>renderer.Render(Frame(0) with { CameraPaths=new(1,257,0) }));
+                Throws<ArgumentException>(()=>renderer.Render(Frame(0) with { ViewProjection=default }));
+                var surface=new MeshDraw(0,0,Matrix4x4.CreateScale(6)) { Material=new(1,0) };
+                var emitter=new MeshDraw(0,0,Matrix4x4.CreateScale(2)*Matrix4x4.CreateTranslation(0,0,1))
+                    { Material=new(1,0,1),Visibility=MeshVisibility.Reflection };
+                var noisy=Frame(0) with { Lighting=new SceneLighting(eye,default,1,[],[]),
+                    Draws=new[]{surface,emitter},PathDepth=2 };
+                double Variation(SceneImage image)
+                {
+                    double sum=0;
+                    for(int y=16;y<48;y++) for(int x=16;x<48;x++)
+                        sum+=Math.Abs(Red(image,x,y)-Red(image,x+1,y));
+                    return sum/1024;
+                }
+                double raw=Variation(renderer.Render(noisy));
+                double accumulated=Variation(renderer.RenderAccumulated(noisy,16));
+                double filtered=Variation(renderer.Render(noisy with { CameraPaths=new(1,1,2,true) }));
+                Console.WriteLine($"  {backend} adjacent-pixel differences: raw {raw:F2}, accumulated {accumulated:F2}, filtered {filtered:F2}.");
+                True(raw>20 && accumulated<raw*.55 && filtered<raw*.7);
+                var black=noisy with { Draws=new[]{surface,emitter with {Material=new(1,0)}} };
+                True(Red(renderer.Render(black))==0);
+                Throws<ArgumentOutOfRangeException>(()=>renderer.RenderAccumulated(noisy,17));
+                True(renderer.CameraFrames>=21);
+            }
+        }
     })),
     ("Photon second bounce reaches a hidden emitter on portable and available KHR devices",Sync(()=>{
         bool required=Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_RAY_QUERY")=="1";

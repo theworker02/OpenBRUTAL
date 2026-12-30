@@ -1,0 +1,111 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "rays.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+
+struct Pixel { vec4 energy; vec4 position; vec4 normal; };
+layout(std430,set=0,binding=5) readonly buffer Old { Pixel oldPixels[]; };
+layout(std430,set=0,binding=6) writeonly buffer New { Pixel newPixels[]; };
+
+vec3 illuminate(vec3 at, vec3 ray, vec3 n, Hit h, int sphere) {
+    vec3 sum = h.tint*(h.emission+scene.ambientCount.rgb*(1-h.mirror));
+    for (int i=0; i<int(scene.ambientCount.w); i++) {
+        Light lamp = scene.lights[i];
+        vec3 delta = lamp.centerRadius.xyz-at;
+        float d = max(length(delta),0.001);
+        vec3 l = delta/d;
+        float cosine = dot(n,l);
+        if (cosine <= 0) continue;
+        float r = lamp.centerRadius.w;
+        float gloss = 2.0/max(0.002,h.rough*h.rough+r*r/(d*d));
+        float highlight = pow(max(0,dot(reflect(ray,n),l)),gloss)*(gloss+2)*0.5;
+        vec3 brdf = mix(h.tint,vec3(highlight)*h.tint,h.mirror);
+        sum += brdf*lamp.power.rgb*cosine*visibility(at,l,d,lamp,sphere)/(3.14159265*(d*d+r*r));
+    }
+    return sum;
+}
+
+vec3 integrate(vec3 ray, inout uint state, out Pixel guide) {
+    vec3 at = scene.eyeExposure.xyz;
+    vec3 sum = vec3(0), weight = vec3(1);
+    int self = -1;
+    guide = Pixel(vec4(0),vec4(0),vec4(0));
+    for (int bounce=0; bounce<int(scene.path.x); bounce++) {
+        Hit h;
+        int sphere;
+        float coverage;
+        if (!closestMasked(bounce==0 ? 1 : 4,at,ray,1,self,h,sphere,coverage)) {
+            sum += weight*environment(ray,0);
+            break;
+        }
+        at += ray*h.t;
+        vec3 n = faceforward(h.normal,ray,h.normal);
+        if (sphere>=0) h.rough = scene.previousSpheres[sphere].w;
+        if (bounce==0) {
+            guide.position = vec4(at,sphere+2);
+            guide.normal = vec4(n,float(packUnorm4x8(vec4(h.tint,0))));
+        }
+        if (sphere>=0 && h.emission>0) {
+            sum += weight*h.tint;
+            break;
+        }
+        sum += weight*illuminate(at,ray,n,h,sphere);
+        if (bounce+1>=int(scene.path.x)) break;
+        weight *= clamp(h.tint,vec3(0),vec3(1));
+        if (bounce==0) weight *= scene.settings.w;
+        if (bounce>=2) {
+            float survival = clamp(max(weight.x,max(weight.y,weight.z)),0.05,0.95);
+            if (random01(state)>=survival) break;
+            weight /= survival;
+        }
+        vec3 diffuse = cosineDirection(n,state);
+        ray = random01(state)<h.mirror ? normalize(mix(reflect(ray,n),diffuse,h.rough*h.rough)) : diffuse;
+        self = sphere;
+    }
+    return sum;
+}
+
+void main() {
+    ivec2 size = ivec2(scene.path.zw);
+    ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(xy,size))) return;
+    int index = xy.x+xy.y*size.x;
+    uint state = uint(index+1)*747796405u ^ uint(scene.history.x)*2891336453u ^ floatBitsToUint(scene.path.y);
+    state = (state ^ (state>>16))*2246822519u | 1u;
+    Pixel pixel;
+    vec3 radiance = vec3(0);
+    int samples = int(scene.history.z);
+    for (int i=0; i<samples; i++) {
+        vec2 offset = vec2(random01(state),random01(state));
+        vec2 ndc = (vec2(xy)+offset)/vec2(size)*2-1;
+        vec4 worldPoint = scene.inverseViewProjection*vec4(ndc,0.5,1);
+        vec3 ray = normalize(worldPoint.xyz/worldPoint.w-scene.eyeExposure.xyz);
+        Pixel guide;
+        radiance += integrate(ray,state,guide);
+        if (i==0) pixel = guide;
+    }
+    pixel.energy = vec4(radiance/float(samples),1);
+    // Project the surface into the previous camera. Translate sphere hits with their centers.
+    if (scene.history.y>1 && scene.history.w==0) {
+        // Static silhouettes need subpixel coverage from both sides of the edge.
+        vec4 prev = oldPixels[index].energy;
+        float count = min(prev.w+1,scene.history.y);
+        pixel.energy = vec4(mix(prev.rgb,pixel.energy.rgb,1.0/count),count);
+    } else if (scene.history.y>1 && pixel.position.w>0) {
+        vec3 expected = pixel.position.xyz;
+        int sphere = int(pixel.position.w)-2;
+        if (sphere>=0) expected += scene.previousSpheres[sphere].xyz-scene.spheres[sphere].centerRadius.xyz;
+        vec4 clip = scene.previousViewProjection*vec4(expected,1);
+        if (clip.w>0 && all(lessThan(abs(clip.xy),vec2(clip.w))) && clip.z>=0 && clip.z<=clip.w) {
+            ivec2 p = clamp(ivec2((clip.xy/clip.w*0.5+0.5)*vec2(size)),ivec2(0),size-1);
+            Pixel prev = oldPixels[p.x+p.y*size.x];
+            float tolerance = 3.0*clip.w/float(size.y);
+            if (prev.position.w==pixel.position.w && prev.normal.w==pixel.normal.w &&
+                dot(prev.normal.xyz,pixel.normal.xyz)>0.94 && distance(prev.position.xyz,expected)<tolerance) {
+                float count = min(prev.energy.w+1,scene.history.y);
+                pixel.energy = vec4(mix(prev.energy.rgb,pixel.energy.rgb,1.0/count),count);
+            }
+        }
+    }
+    newPixels[index] = pixel;
+}

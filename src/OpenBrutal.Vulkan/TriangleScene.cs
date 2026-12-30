@@ -9,7 +9,7 @@ public static unsafe partial class VulkanRuntime
 {
     public sealed unsafe partial class SceneRenderer
     {
-        private const int HeaderWords = SceneLighting.Words + 2, LeafSize = 6;
+        private const int HeaderWords = SceneLighting.Words + 27, LeafSize = 6;
         public uint MaxRayBufferBytes { get; private set; }
 
         private readonly record struct RayTriangle(Vector3 A, Vector3 B, Vector3 C,
@@ -128,8 +128,7 @@ public static unsafe partial class VulkanRuntime
             foreach (var draw in draws)
             {
                 if ((uint)draw.Mesh >= geometrySources.Length) throw new ArgumentException("Invalid mesh.");
-                if ((draw.Visibility & (MeshVisibility.Shadow|MeshVisibility.Reflection)) != 0)
-                    count += geometrySources[draw.Mesh].Indices.Length/3;
+                count += geometrySources[draw.Mesh].Indices.Length/3;
             }
             long words = count > MaxRayBufferBytes/64 ? long.MaxValue : HeaderWords+TreeWords((int)count);
             if (words > MaxRayBufferBytes/16)

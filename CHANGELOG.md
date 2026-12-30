@@ -1,5 +1,7 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Add Afterglow with full camera-ray paths on both Vulkan backends, temporal accumulation, motion rejection and a cross-bilateral resolve.
+- Add force-limited velocity control, delayed UDP pose playback and script functions `halton` and `remapClamped`.
 - Add Photon with optional Vulkan 1.2 KHR ray queries, shared mesh acceleration structures and up to eight secondary path visits.
 - Add live compact UDP updates, bounded planar prediction, exponential drag and the `pingPong` and `decay` script functions.
 - Use a graphics or compute queue for Vulkan 1.0 buffer fill verification.

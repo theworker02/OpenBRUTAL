@@ -286,7 +286,7 @@ public static unsafe partial class VulkanRuntime
             ulong old=slot.Top.Handle;
             BuildAcceleration(cmd,slot,ref slot.Top,geo,(uint)records.Length,true);
             TopLevelBuilds++;
-            AccelerationBarrier(cmd,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            AccelerationBarrier(cmd,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
             slot.Revision=instanceRevision;
             ulong handle=slot.Top.Handle;
             if (handle==old) return;

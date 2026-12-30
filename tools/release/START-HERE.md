@@ -18,6 +18,8 @@ Run `dotnet OpenBrutal.Playground.dll --horizon samples/scripts/horizon.obr hori
 
 ## Render a Vulkan material study
 
+Run `dotnet OpenBrutal.Playground.dll --afterglow samples/scripts/afterglow.obr afterglow.png auto` with Vulkan compute support and local UDP. Replace the new PNG filename with --bench or --live. The latter requires GLFW 3. Set channels 6 and 7 in afterglow.obr to 1 and 0 to inspect a single unfiltered frame.
+
 Run `dotnet OpenBrutal.Playground.dll --photon samples/scripts/photon.obr --bench auto` with Vulkan and local UDP. Replace auto with hardware to require KHR ray queries or portable to use shader traversal. Replace --bench with photon.png for a still or --live for GLFW 3 playback.
 
 Run `dotnet OpenBrutal.Playground.dll --radiance samples/scripts/radiance.obr --bench` for 60 frames with indirect lighting and readback. Vulkan and local UDP are required. Replace --bench with --live for a GLFW 3 window or a new PNG filename for a still.

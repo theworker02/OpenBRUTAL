@@ -22,6 +22,7 @@ public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 }
 public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws)
 {
+    public CameraPathOptions? CameraPaths { get; init; }
     public int ReflectionBounces { get; init; } = 1;
     public int PathDepth { get; init; } = 1;
     public int SampleSeed { get; init; }
@@ -203,6 +204,8 @@ public static unsafe partial class VulkanRuntime
             if(qcount>MaxEnumeration||family>=qcount)throw new InvalidOperationException("Invalid queue family count.");
             var qarray=new VkQueueFamilyProperties[qcount];fixed(VkQueueFamilyProperties* ptr=qarray)qprops(physical,&qcount,ptr);
             if(family>=qcount)throw new InvalidOperationException("Queue family disappeared.");
+            SupportsCameraPaths=(qarray[family].queueFlags & VK_QUEUE_COMPUTE_BIT)!=0 &&
+                (ulong)Width*(ulong)Height*48 <= MaxRayBufferBytes;
             timestampBits=qarray[family].timestampValidBits;
             float priority=1;VkDeviceQueueCreateInfo q=new(){sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,queueFamilyIndex=family,queueCount=1,pQueuePriorities=&priority};
             VkDeviceCreateInfo dci=new(){sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,queueCreateInfoCount=1,pQueueCreateInfos=&q};
@@ -307,13 +310,20 @@ public static unsafe partial class VulkanRuntime
         private void CreateMaterials(TextureData[] textures)
         {
             VkDescriptorSetLayoutBinding b=new(){binding=0,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
-            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[5];
+            VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[7];
             bindings[0]=b;
             bindings[2]=b; bindings[2].binding=2;
             bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
             bindings[3]=new(){binding=3,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
             bindings[4]=bindings[1]; bindings[4].binding=4;
-            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=HardwareQueries ? 5u : 3u,pBindings=bindings};
+            int bindingCount = HardwareQueries ? 5 : 3;
+            if (SupportsCameraPaths)
+            {
+                for (int i=1;i<bindingCount;i++) bindings[i].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
+                bindings[bindingCount] = bindings[1]; bindings[bindingCount++].binding=5;
+                bindings[bindingCount] = bindings[1]; bindings[bindingCount++].binding=6;
+            }
+            VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=(uint)bindingCount,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
             int texel = Filter == TextureFilter.Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
             int mip = Filter == TextureFilter.Trilinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -334,7 +344,7 @@ public static unsafe partial class VulkanRuntime
             }
             VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[3];
             sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=2*(uint)count};
-            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=(HardwareQueries ? 2u : 1u)*(uint)count};
+            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=((HardwareQueries ? 2u : 1u)+(SupportsCameraPaths ? 2u : 0u))*(uint)count};
             sizes[2]=new(){type=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,descriptorCount=(uint)count};
             VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=HardwareQueries ? 3u : 2u,pPoolSizes=sizes};
             ulong p=0;Check(D<vkCreateDescriptorPool>()(device,&pi,null,&p),"vkCreateDescriptorPool");descriptorPool=Own(p,h=>D<vkDestroyDescriptorPool>()(device,h,null));
@@ -435,7 +445,7 @@ public static unsafe partial class VulkanRuntime
                 var cmd=CreateCommand();pool=cmd.Pool;fence=CreateFence();Begin(cmd.Command);
                 Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,VK_ACCESS_TRANSFER_WRITE_BIT,levels);
                 D<vkCmdCopyBufferToImage>()(cmd.Command,staging.Buffer,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,levels,regions);
-                Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,levels);
+                Transition(cmd.Command,image.Image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|(SupportsCameraPaths ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0),VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,levels);
                 Check(D<vkEndCommandBuffer>()(cmd.Command),"vkEndCommandBuffer(upload)");Submit(cmd.Command,fence);pending=true;Wait(fence);pending=false;
             }
             finally{if(pending)_=D<vkDeviceWaitIdle>()(device);if(fence!=0)D<vkDestroyFence>()(device,fence,null);if(pool!=0)D<vkDestroyCommandPool>()(device,pool,null);DestroyBuffer(staging);}
@@ -486,6 +496,17 @@ public static unsafe partial class VulkanRuntime
             VkGraphicsPipelineCreateInfo info=new(){sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,stageCount=2,pStages=stages,pVertexInputState=&vi,pInputAssemblyState=&ia,pViewportState=&vs,pRasterizationState=&rs,pMultisampleState=&ms,pDepthStencilState=&ds,pColorBlendState=&blend,layout=pipelineLayout,renderPass=renderPass,basePipelineIndex=-1};
             ulong pipe=0;int result=D<vkCreateGraphicsPipelines>()(device,0,1,&info,null,&pipe);
             if(pipe!=0)pipeline=Own(pipe,h=>D<vkDestroyPipeline>()(device,h,null));Check(result,"vkCreateGraphicsPipelines(scene)");
+            if (SupportsCameraPaths)
+            {
+                vi.vertexBindingDescriptionCount=vi.vertexAttributeDescriptionCount=0;
+                ds.depthTestEnable=ds.depthWriteEnable=0;
+                stages[0].module=Own(CreateShader(device,D<vkCreateShaderModule>(),MeshShaders.ResolveVertex),h=>D<vkDestroyShaderModule>()(device,h,null));
+                stages[1].module=Own(CreateShader(device,D<vkCreateShaderModule>(),MeshShaders.ResolveFragment),h=>D<vkDestroyShaderModule>()(device,h,null));
+                pipe=0;
+                result=D<vkCreateGraphicsPipelines>()(device,0,1,&info,null,&pipe);
+                if (pipe!=0) resolvePipeline=Own(pipe,h=>D<vkDestroyPipeline>()(device,h,null));
+                Check(result,"vkCreateGraphicsPipelines(resolve)");
+            }
         }
         private Slot CreateSlot()
         {
@@ -506,7 +527,7 @@ public static unsafe partial class VulkanRuntime
             float.IsFinite(m.M21)&&float.IsFinite(m.M22)&&float.IsFinite(m.M23)&&float.IsFinite(m.M24)&&
             float.IsFinite(m.M31)&&float.IsFinite(m.M32)&&float.IsFinite(m.M33)&&float.IsFinite(m.M34)&&
             float.IsFinite(m.M41)&&float.IsFinite(m.M42)&&float.IsFinite(m.M43)&&float.IsFinite(m.M44);
-        private readonly record struct Prepared((MeshDraw Draw,Push Constants)[] Draws, Vector4[]? Data, int Environment);
+        private readonly record struct Prepared((MeshDraw Draw,Push Constants)[] Draws, Vector4[]? Data, int Environment, SceneFrame Frame);
         private Prepared Prepare(SceneFrame frame)
         {
             if(!Finite(frame.ViewProjection) || frame.Draws.Length>16384) throw new ArgumentException("Invalid scene frame.");
@@ -529,6 +550,7 @@ public static unsafe partial class VulkanRuntime
                 throw new ArgumentException("Indirect light requires SceneLighting.");
             if (frame.IndirectSamples is < 0 or > 16 || !(frame.IndirectStrength is >= 0 and <= 8))
                 throw new ArgumentException("Expected 0-16 indirect samples and strength in [0,8].");
+            if (frame.CameraPaths!=null) ValidateCamera(frame);
             var rays = frame.Lighting == null ? Array.Empty<MeshDraw>() : new MeshDraw[frame.Draws.Length];
             int visible = 0, cursor = 0;
             var draws=new (MeshDraw,Push)[frame.Draws.Length];
@@ -550,12 +572,14 @@ public static unsafe partial class VulkanRuntime
                         throw new ArgumentException("Sky requires a panorama and camera-only visibility.");
                     packed.W = -100;
                 }
-                if ((draw.Visibility & (MeshVisibility.Shadow | MeshVisibility.Reflection)) != 0)
+                bool primary = frame.CameraPaths != null && !draw.Sky && draw.Material.GetValueOrDefault().Proxy == 0 &&
+                    (draw.Visibility & MeshVisibility.Camera)!=0;
+                if (primary || (draw.Visibility & (MeshVisibility.Shadow | MeshVisibility.Reflection)) != 0)
                 {
                     if (frame.Lighting == null) throw new ArgumentException("Ray visibility requires SceneLighting.");
                     rays[cursor++] = draw;
                 }
-                if ((draw.Visibility & MeshVisibility.Camera) == 0 || Outside(draw.Mesh,mvp)) continue;
+                if (frame.CameraPaths!=null || (draw.Visibility & MeshVisibility.Camera) == 0 || Outside(draw.Mesh,mvp)) continue;
                 draws[visible++]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,m.M41),
                     N1=new(normal.M21,normal.M22,normal.M23,m.M42),N2=new(normal.M31,normal.M32,normal.M33,m.M43),
                     Light=packed});
@@ -573,10 +597,13 @@ public static unsafe partial class VulkanRuntime
                     frame.IndirectSamples,frame.IndirectStrength);
             }
             Array.Resize(ref draws,visible);
-            return new(draws,data,env);
+            return new(draws,data,env,frame);
         }
-        private void RecordDraw(Slot s,Prepared prepared,bool readback)
+        private void RecordDraw(Slot s,Prepared prepared,bool readback,bool accumulateOnly=false)
         {
+            bool camera = prepared.Frame.CameraPaths != null;
+            if (camera) PrepareCamera(s,prepared.Frame,prepared.Data!);
+            else historyValid=false;
             if (prepared.Data is { } data)
             {
                 EnsureCapacity(s,(uint)data.Length*16);
@@ -591,10 +618,13 @@ public static unsafe partial class VulkanRuntime
             Begin(cmd);
             if (HardwareQueries) RecordAcceleration(cmd,s.Index);
             if(s.QueryPool!=0){D<vkCmdResetQueryPool>()(cmd,s.QueryPool,0,2);D<vkCmdWriteTimestamp>()(cmd,(int)VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,s.QueryPool,0);}
+            if (camera) TraceCamera(cmd,s);
+            if (accumulateOnly) return;
             VkClearValue* clear=stackalloc VkClearValue[2];clear[0]=new();clear[0].color.float32[0]=.025f;clear[0].color.float32[1]=.04f;clear[0].color.float32[2]=.07f;clear[0].color.float32[3]=1;
             clear[1]=new();clear[1].depthStencil.depth=1;
             VkRenderPassBeginInfo ri=new(){sType=VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,renderPass=renderPass,framebuffer=s.Framebuffer,renderArea=new(){extent=new(){width=(uint)Width,height=(uint)Height}},clearValueCount=2,pClearValues=clear};
-            D<vkCmdBeginRenderPass>()(cmd,&ri,VK_SUBPASS_CONTENTS_INLINE);D<vkCmdBindPipeline>()(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
+            D<vkCmdBeginRenderPass>()(cmd,&ri,VK_SUBPASS_CONTENTS_INLINE);if (camera) ResolveCamera(cmd,s,prepared.Frame);
+            else D<vkCmdBindPipeline>()(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
             foreach(var draw in draws)
             {
                 var range=ranges[draw.Draw.Mesh];ulong buffer=geometry,offset=range.VertexOffset,set=descriptorSets[s.Index*(descriptorSets.Length/slots.Length)+draw.Draw.Texture];Push push=draw.Constants;

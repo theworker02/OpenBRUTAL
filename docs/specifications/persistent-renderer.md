@@ -47,6 +47,29 @@ Use texture and mesh indices from renderer creation. Change flags or matrices on
 
 With `SceneLighting`, combine `Camera` (1), `Shadow` (2) and `Reflection` (4). A shadow-only draw can supply simplified geometry for a detailed camera draw. Each instance with either ray flag contributes its indexed triangles once. Camera-only meshes consume no ray storage.
 
+### Camera paths
+
+A non-null `SceneFrame.CameraPaths` selects primary visibility in a compute shader. Leave it null for the mesh rasterizer. Check `renderer.SupportsCameraPaths` first. Supply a perspective matrix and a matching eye in `SceneLighting`. For example, with a lit frame and an offscreen renderer:
+
+```csharp
+var shot = frame with
+{
+    CameraPaths = new CameraPathOptions(Samples: 2, HistoryFrames: 32, DenoiseRadius: 2),
+    PathDepth = 5,
+    SampleSeed = 7
+};
+var image = renderer.RenderAccumulated(shot, 32);
+```
+
+A jittered pixel is unprojected through the inverse view projection. Camera rays use the camera mask, continuation rays use the reflection mask and direct shadow rays use the shadow mask. A fullscreen triangle displays resolved pixels only. The scene geometry never supplies rasterized primary hits in this mode.
+
+- `Samples` accepts 1–16 rays per pixel per frame. `PathDepth` counts 1–8 total surface visits, including the first hit. The path uses explicit light sampling, diffuse or glossy continuation and Russian roulette after the third hit. `IndirectStrength` scales secondary energy. `IndirectSamples` and `ReflectionBounces` belong to the hybrid renderer.
+- Triangle hits use flat geometric normals and constant linear `ReflectionColor` for albedo. Surface emission, metal and roughness are supported. Primary rays do not sample per-triangle UV textures. Spheres supplied in `SceneLighting` are visible analytically. A camera-only draw with a proxy index uses the proxy instead of inserting a duplicate mesh. Misses sample the panorama or sky gradient.
+- `HistoryFrames` accepts 1–256. The color history stores a running mean of linear radiance. At the cap, each new frame has weight 1 divided by the cap. Static shots accumulate subpixel coverage at silhouettes. Motion limits the cap to five frames. Moving spheres use their previous centers and the previous view projection. Triangle surfaces use world-space reprojection with position, normal and color checks. Fast moving triangles and changing reflections can still leave short trails.
+- Keep proxy order stable. Use `ResetHistory = true` for one frame at camera cuts or when reassigning identities. Changes in path depth, lighting power, materials and environments also invalidate history. Switching to rasterization breaks accumulation.
+- `DenoiseRadius` accepts 0–3. Zero disables the filter. The cross-bilateral resolve weighs distance, surface normal, distance from the tangent plane, color and accumulated frame count. It preserves unfiltered history. Low sample counts can still show noise.
+- Two device buffers each require 48 bytes per pixel and must fit the storage range individually. The queue orders history reads and writes independently of the CPU collection order. `RenderAccumulated` starts a fresh offscreen history and accepts 1 through the configured history length. It submits intermediate compute passes without resolving or reading back pixels. `CameraFrames` counts compute passes.
+
 ### Ray query backend
 
 Pass `backend: RayBackend.PreferHardware` to the `TryCreate` overload that takes a texture filter. Existing callers default to `RayBackend.Portable`. Choose `RayBackend.RequireHardware` to report unavailable capabilities instead of falling back. Read `HardwareQueries` and `DeviceName` after creation. A software Vulkan implementation can also expose KHR ray queries.
@@ -55,13 +78,13 @@ The KHR path requires a Vulkan 1.2 device, a graphics queue supporting compute, 
 
 The immutable vertex and index buffer doubles as acceleration input and shader storage. The renderer creates a bottom-level structure on first use of each mesh. Per-slot instance buffers store transforms, material indices, visibility masks and mesh addresses. Build barriers order mesh construction before instance construction and instance construction before fragment queries. Material-only changes update shader data without rebuilding instance geometry. Inspect `BottomLevelBuilds` and `TopLevelBuilds` for actual build counts.
 
-Ray materials occupy two vec4 records per instance after the 816-byte header. The geometry storage range, hardware primitive and instance limits, memory and existing mesh and draw limits apply.
+Ray materials occupy two vec4 records per instance after the 1,216-byte header. The geometry storage range, hardware primitive and instance limits, memory and existing mesh and draw limits apply.
 
 ### Portable storage and traversal
 
 The first lit submission builds a world-space BVH. Identical ray draws reuse it. For matching mesh IDs in the same order, changed transforms or materials update the affected triangles and refit bounds from the leaves up. The renderer rebuilds after 120 consecutive refits or a topology change. A frame slot that already holds the current geometry revision receives only the lighting header. `TreeBuilds`, `TreeRefits` and `TreeReuses` count preparation work. Each split sorts triangle centers along the longest bounds axis and divides at the median. Leaves hold up to six triangles. An escape offset points beyond each subtree so a missed bounding box skips all its descendants without a GPU traversal stack. The shader accepts two-sided intersections farther than 0.001 world units.
 
-The frame uses an 816-byte header, 32 bytes per node and 64 bytes per triangle. The former 32-group and 288-triangle caps are gone. `renderer.MaxRayBufferBytes` reports the smaller of the device storage range and the managed span byte limit. A frame exceeding this range fails during preparation. Available host and device memory, mesh import limits and the existing 16,384-draw limit still apply. The renderer keeps CPU mesh data and temporary build arrays. Each slot grows its own buffer as needed and reuses it after its fence completes.
+The frame uses a 1,216-byte header, 32 bytes per node and 64 bytes per triangle. The former 32-group and 288-triangle caps are gone. `renderer.MaxRayBufferBytes` reports the smaller of the device storage range and the managed span byte limit. A frame exceeding this range fails during preparation. Available host and device memory, mesh import limits and the existing 16,384-draw limit still apply. The renderer keeps CPU mesh data and temporary build arrays. Each slot grows its own buffer as needed and reuses it after its fence completes.
 
 ### Indirect lighting
 

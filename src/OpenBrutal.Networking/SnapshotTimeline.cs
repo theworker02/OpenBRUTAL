@@ -75,6 +75,21 @@ public sealed class SnapshotTimeline
         return true;
     }
 
+    /// <summary>Read behind the sender clock. Bridge short losses, predict briefly and hold after longer stalls.</summary>
+    public bool TryPlayPlanar(int id, ulong clock, double fraction, int delay, out Vector3 pose)
+    {
+        if (delay<0 || delay>=Capacity) throw new ArgumentOutOfRangeException(nameof(delay));
+        if (!(fraction>=0 && fraction<1)) throw new ArgumentOutOfRangeException(nameof(fraction));
+        pose=default;
+        if (Count==0) return false;
+        ulong tick=clock<(ulong)delay ? 0 : clock-(ulong)delay;
+        if (clock<(ulong)delay) fraction=0;
+        if (tick<At(0).Tick)
+            return TrySampleSmoothPlanar(id,tick,fraction,out pose) || TrySamplePlanar(id,tick,fraction,out pose,3);
+        double lead=tick-At(0).Tick+fraction;
+        return (lead<=2 && TryPredictPlanar(id,lead,out pose)) || TryPredictPlanar(id,0,out pose);
+    }
+
     /// <summary>Monotone cubic interpolation between adjacent planar updates. Falls back to linear at boundaries.</summary>
     public bool TrySampleSmoothPlanar(int id, ulong tick, double fraction, out Vector3 pose) =>
         Sample(id,tick,fraction,out pose,1,true,true);

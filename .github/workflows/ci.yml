@@ -292,6 +292,13 @@ jobs:
           set -euo pipefail
           OPENBRUTAL_REQUIRE_WSI=1 xvfb-run -a dotnet run --project tests/OpenBrutal.Tests -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/vulkan-tests.log"
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/vulkan-tests.log"; then exit 1; fi
+      - name: Present temporally accumulated camera paths with UDP motion
+        run: |
+          set -euo pipefail
+          timeout 180 xvfb-run -a dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --afterglow samples/scripts/afterglow.obr --live auto 3 2>&1 | tee "$RUNNER_TEMP/afterglow.log"
+          if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/afterglow.log"; then exit 1; fi
+          grep -F 'Presented 3 frames.' "$RUNNER_TEMP/afterglow.log"
+          grep -F 'live UDP updates.' "$RUNNER_TEMP/afterglow.log"
       - name: Trace Photon paths during live UDP simulation
         run: |
           set -euo pipefail
@@ -352,6 +359,7 @@ jobs:
             ${{ runner.temp }}/eclipse.log
             ${{ runner.temp }}/radiance.log
             ${{ runner.temp }}/photon.log
+            ${{ runner.temp }}/afterglow.log
             ${{ runner.temp }}/solstice.log
             ${{ runner.temp }}/forge.log
             ${{ runner.temp }}/relay.png

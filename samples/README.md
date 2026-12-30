@@ -41,6 +41,8 @@ On the development build, try [Passages](scripts/passages.obr) with `--passages 
 
 ## Images, meshes and type
 
+Run [Afterglow](scripts/afterglow.obr) with `--afterglow samples/scripts/afterglow.obr afterglow.png auto` to accumulate 32 camera-traced frames into a denoised still. Replace the filename with --live for GLFW 3 or --bench for a 60-frame measurement.
+
 Run [Photon](scripts/photon.obr) with `--photon samples/scripts/photon.obr photon.png auto` for a path-traced still. Substitute --bench for the filename to time offscreen rendering or --live for a GLFW 3 window driven by live loopback UDP. Choose hardware to require KHR queries or portable for shader BVH traversal.
 
 Run [Radiance](scripts/radiance.obr) with `--radiance samples/scripts/radiance.obr radiance.png` for diffuse lighting on Vulkan. Replace the output filename with --bench to time 60 frames or --live to play the captured UDP stream using GLFW 3.

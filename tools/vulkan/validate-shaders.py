@@ -12,7 +12,7 @@ for module in ("TriangleShaders", "MeshShaders"):
     with tempfile.TemporaryDirectory() as tmp:
         stages = ["Vertex", "Fragment"]
         if module == "MeshShaders":
-            stages.append("QueryFragment")
+            stages += ["QueryFragment","Camera","QueryCamera","ResolveVertex","ResolveFragment"]
         for name in stages:
             match = re.search(rf"\b{name}\s*=>\s*\[(.*?)\];", source, re.S)
             if not match:
@@ -22,5 +22,5 @@ for module in ("TriangleShaders", "MeshShaders"):
                 raise SystemExit(f"Invalid SPIR-V module {module}.{name}")
             path = pathlib.Path(tmp) / f"{name}.spv"
             path.write_bytes(struct.pack(f"<{len(words)}I", *words))
-            subprocess.run(["spirv-val", "--target-env", "vulkan1.2" if name == "QueryFragment" else "vulkan1.0", str(path)], check=True)
+            subprocess.run(["spirv-val", "--target-env", "vulkan1.2" if name.startswith("Query") else "vulkan1.0", str(path)], check=True)
             print(f"Validated embedded {module}.{name} SPIR-V ({len(words)} words)")

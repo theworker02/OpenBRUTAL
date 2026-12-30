@@ -8,11 +8,12 @@ using OpenBrutal.Vulkan;
 
 internal static class RadianceDemo
 {
-    public static void Run(string file, string output, int frameLimit, bool photon=false, RayBackend backend=RayBackend.Portable)
+    public static void Run(string file, string output, int frameLimit, bool photon=false, RayBackend backend=RayBackend.Portable, bool afterglow=false)
     {
         var script = BrutalScript.Parse(File.ReadAllText(file));
         if (!script.InputNames.SequenceEqual(new[]{"channel","time"}))
             throw new ArgumentException("Expected inputs channel, time.");
+        string title=afterglow ? "Afterglow" : photon ? "Photon" : "Radiance";
         var world = new RigidWorld2D();
         world.AddCircle(new(new(-2.65f,0)),.42f);
         world.AddCircle(new(new(2.65f,0)),.42f);
@@ -27,7 +28,9 @@ internal static class RadianceDemo
                     world.ApplyDrag(i,.52f,.8f,dt);
                     world.ApplySpring(i,new(i==0 ? -2.45f : 2.45f,0),.46f,.42f,dt);
                 }
-                world.ApplyThruster(i,new((float)script.Run(i,tick*dt),0),new(0,.14f),dt);
+                if (afterglow)
+                    world.ApplyVelocityDrive(i,new((float)script.Run(i,tick*dt),(float)script.Run(8+i,tick*dt)),2.6f,dt);
+                else world.ApplyThruster(i,new((float)script.Run(i,tick*dt),0),new(0,.14f),dt);
             }
             world.ApplyMotor(2,(float)script.Run(2,tick*dt),2,dt);
             world.Step(dt,default);
@@ -42,10 +45,18 @@ internal static class RadianceDemo
         double depth = photon ? script.Run(4,0) : 1;
         if (!(depth >= 1 && depth <= 8 && double.IsInteger(depth)))
             throw new ArgumentException("Photon channel 4 must be a path depth from 1 to 8.");
-        int width = live || bench ? 640 : 1920, height = width*9/16;
-        using var window = live ? GlfwWindow.TryCreate(1280,720,photon ? "OpenBRUTAL | Photon" : "OpenBRUTAL | Radiance",out var why)
+        int Setting(int channel,int limit)
+        {
+            double value=script.Run(channel,0);
+            if (!double.IsInteger(value) || value<0 || value>limit)
+                throw new ArgumentException($"Invalid Afterglow setting on channel {channel}.");
+            return (int)value;
+        }
+        CameraPathOptions? camera=afterglow ? new(Setting(5,16),Setting(6,256),Setting(7,3)) : null;
+        int width = live || bench ? 640 : afterglow ? 960 : 1920, height = width*9/16;
+        using var window = live ? GlfwWindow.TryCreate(1280,720,"OpenBRUTAL | "+title,out var why)
             ?? throw new InvalidOperationException(why) : null;
-        MeshData[] meshes = [MeshData.Cube(),MeshData.Sphere(80,40),MeshData.Torus(.064f,96,12)];
+        MeshData[] meshes = [MeshData.Cube(),MeshData.Sphere(80,40),afterglow ? MeshData.Torus(.053f,128,32) : MeshData.Torus(.064f,96,12)];
         Vector3[] palette = [new(.34f,.38f,.45f),new(.95f,.16f,.035f),new(.025f,.63f,1),
             new(.78f,.81f,.88f),new(.055f,.066f,.11f),new(.006f,.009f,.018f)];
         if (photon)
@@ -53,6 +64,12 @@ internal static class RadianceDemo
             palette[1]=new(1,.32f,.045f);
             palette[2]=new(.32f,.09f,1);
             palette[4]=new(.018f,.012f,.04f);
+        }
+        if (afterglow)
+        {
+            palette[0]=new(.22f,.28f,.38f);
+            palette[1]=new(1,.22f,.065f);
+            palette[2]=new(.035f,.72f,.84f);
         }
         var textures = palette.Select(c => TextureData.Solid((byte)(255*c.X),(byte)(255*c.Y),(byte)(255*c.Z))).ToArray();
         var status = VulkanRuntime.SceneRenderer.TryCreate(width,height,meshes,textures,TextureFilter.Trilinear,
@@ -83,7 +100,21 @@ internal static class RadianceDemo
                     Box(color,new(.105f,h,.1f),new(side*(2.2f+i*.39f),h/2,-3.82f),3);
                 }
             }
-            if (photon)
+            if (afterglow)
+            {
+                for (int i=0;i<16;i++)
+                {
+                    float y=(float)script.Run(20+i,0);
+                    Box(i%2+1,new(.058f,.058f,.058f),new((i-7.5f)*.44f,y,-3.7f),6);
+                }
+                for (int i=0;i<2;i++)
+                {
+                    var m=Matrix4x4.CreateScale(1.84f+.36f*i)*Matrix4x4.CreateRotationX(.42f+.24f*i)
+                        *Matrix4x4.CreateRotationZ(i==0 ? .4f : -.48f)*Matrix4x4.CreateTranslation(0,1.6f,-.12f);
+                    draws.Add(new(2,i+1,m){Material=new(.18f,.36f,.85f),Visibility=MeshVisibility.All,ReflectionColor=palette[i+1]});
+                }
+            }
+            else if (photon)
             {
                 for (int i=0;i<3;i++)
                 {
@@ -101,11 +132,17 @@ internal static class RadianceDemo
             double lead = 0;
             SceneFrame Frame(double tick)
             {
+                if (afterglow)
+                {
+                    eye.X=(float)script.Run(10,tick/60);
+                    vp=SceneCamera.Perspective(eye,new(0,1.35f,0),.6f,16f/9);
+                }
                 var whole = (ulong)tick;
                 Vector3 PoseAt(int id)
                 {
                     if (photon && live)
                     {
+                        if (afterglow && history.TryPlayPlanar(id,whole,tick-whole,2,out var delayed)) return delayed;
                         if (history.TryPredictPlanar(id,lead,out var predicted) ||
                             history.TryPredictPlanar(id,0,out predicted)) return predicted;
                     }
@@ -133,7 +170,7 @@ internal static class RadianceDemo
                         { Material=new(s.Roughness,s.Metal,0,i+1) };
                 }
                 return new(vp,default,0,instances) { Lighting=new SceneLighting(eye,new(.018f),1.25f,lights,spheres),
-                    EnvironmentTexture=5, PathDepth=(int)depth, ReflectionBounces=3, ShadowSamples=live || bench ? 1 : 6,
+                    CameraPaths=camera, EnvironmentTexture=5, PathDepth=(int)depth, ReflectionBounces=3, ShadowSamples=live || bench ? 1 : 6,
                     IndirectSamples=live || bench ? 2 : 16, IndirectStrength=(float)script.Run(3,tick/60) };
             }
             if (live)
@@ -170,13 +207,17 @@ internal static class RadianceDemo
             }
             else
             {
-                var image = renderer.Render(Frame(85.5));
-                var linear = new TextureData(width,height,image.Rgba.Span).WithMipmaps().GetMipLevel(1);
+                var shot=Frame(85.5);
+                var image = camera==null ? renderer.Render(shot) :
+                    renderer.RenderAccumulated(shot,Math.Min(camera.HistoryFrames,32));
+                var linear = new TextureData(width,height,image.Rgba.Span);
+                if (!afterglow) linear=linear.WithMipmaps().GetMipLevel(1);
                 using var stream = File.Open(output,FileMode.CreateNew,FileAccess.Write);
                 SceneAssetLoader.WritePng(stream,linear.ToSrgb());
             }
-            if (photon && live) Console.WriteLine($"Photon on {renderer.DeviceName}.");
-            else Console.WriteLine($"{(photon ? "Photon" : "Radiance")} on {renderer.DeviceName}: {history.Count} snapshots, {sent-history.Count} retries.");
+            if (afterglow) Console.WriteLine($"Camera paths: {renderer.CameraFrames} frames.");
+            if (photon && live) Console.WriteLine($"{title} on {renderer.DeviceName}.");
+            else Console.WriteLine($"{title} on {renderer.DeviceName}: {history.Count} snapshots, {sent-history.Count} retries.");
         }
     }
 }

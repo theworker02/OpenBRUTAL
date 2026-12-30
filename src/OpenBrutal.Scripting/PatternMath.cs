@@ -52,6 +52,21 @@ public sealed partial class BrutalScript
             : (value/2 - start/2) / (end/2 - start/2);
     }
 
+    private static double Halton(double index, double radix)
+    {
+        if (!double.IsInteger(index) || index<0 || index>int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        if (!double.IsInteger(radix) || radix<2 || radix>65536)
+            throw new ArgumentOutOfRangeException(nameof(radix));
+        double sum=0, place=1;
+        for (int n=(int)index; n>0; n/=(int)radix)
+        {
+            place/=radix;
+            sum+=place*(n%(int)radix);
+        }
+        return sum;
+    }
+
     private static double Hermite(double start, double end, double initialSlope, double finalSlope, double t)
     {
         double delta = end-start;

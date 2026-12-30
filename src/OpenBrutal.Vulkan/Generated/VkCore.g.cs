@@ -162,6 +162,9 @@ internal static class VkConstants
     internal const uint VK_QUERY_RESULT_64_BIT = 1;
     internal const int VK_TIMEOUT = 2;
     internal const int VK_NOT_READY = 1;
+    internal const int VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO = 29;
+    internal const uint VK_SHADER_STAGE_COMPUTE_BIT = 32;
+    internal const int VK_PIPELINE_BIND_POINT_COMPUTE = 1;
     internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 = 1000059000;
     internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 = 1000059001;
     internal const int VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR = 1000150014;
@@ -1262,6 +1265,18 @@ internal unsafe struct VkQueryPoolCreateInfo
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkComputePipelineCreateInfo
+{
+    public int @sType;
+    public void* @pNext;
+    public uint @flags;
+    public VkPipelineShaderStageCreateInfo @stage;
+    public ulong @layout;
+    public ulong @basePipelineHandle;
+    public int @basePipelineIndex;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct VkPhysicalDeviceFeatures2
 {
     public int @sType;
@@ -1759,6 +1774,12 @@ internal unsafe delegate void vkCmdWriteTimestamp(nint @commandBuffer, int @pipe
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate int vkGetQueryPoolResults(nint @device, ulong @queryPool, uint @firstQuery, uint @queryCount, nuint @dataSize, void* @pData, ulong @stride, uint @flags);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate void vkCmdDispatch(nint @commandBuffer, uint @groupCountX, uint @groupCountY, uint @groupCountZ);
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal unsafe delegate int vkCreateComputePipelines(nint @device, ulong @pipelineCache, uint @createInfoCount, VkComputePipelineCreateInfo* @pCreateInfos, void* @pAllocator, ulong* @pPipelines);
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal unsafe delegate void vkGetPhysicalDeviceFeatures2(nint @physicalDevice, VkPhysicalDeviceFeatures2* @pFeatures);
