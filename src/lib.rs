@@ -483,4 +483,5 @@ impl<'a> Vm<'a, '_> {
     }
 }
 pub mod physics;
+pub mod pool;
 pub mod snapshot;
