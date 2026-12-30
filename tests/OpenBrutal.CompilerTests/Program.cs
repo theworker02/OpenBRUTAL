@@ -50,6 +50,40 @@ var check = Compile("""
         static void Fifth(PtrOwner<int> x) => Fourth(x);
         static void Sixth(PtrOwner<int> x) => Fifth(x);
         static void Seventh(PtrOwner<int> x) => Sixth(x);
+        static void Both(PtrOwner<int> x, bool flag)
+        {
+            if (flag) Forward(x);
+            else { x.Dispose(); }
+        }
+        static PtrOwner<int> Choose(bool flag, PtrOwner<int> x) => flag ? Identity(x) : x;
+        static void Keep(PtrOwner<int> x) { }
+        void Indirect(bool condition)
+        {
+            var a = new PtrOwner<int>(1);
+            MaybeClose(a, false);
+            _ = a.Value;
+            MaybeClose(flag:true, item:a);
+            _ = a.Value; // OBL001
+            var b = new PtrOwner<int>(2);
+            MaybeClose(b, condition);
+            _ = b.Value;
+            var alias = Choose(condition, b);
+            Both(b, condition);
+            _ = alias.Value; // OBL001
+            var c = new PtrOwner<int>(3);
+            System.Action<PtrOwner<int>> release = Forward;
+            var saved = release;
+            release = Keep;
+            release(c);
+            _ = c.Value;
+            saved(c);
+            _ = c.Value; // OBL001
+            saved.Invoke(c); // OBL002
+            var d = new PtrOwner<int>(4);
+            if (condition) release = Forward;
+            release(d);
+            _ = d.Value;
+        }
         void Depth()
         {
             var a = new PtrOwner<int>(1);

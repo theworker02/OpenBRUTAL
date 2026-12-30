@@ -271,7 +271,7 @@ finally { Release(values); }
 // Reading tail[0] here triggers OBL001.
 ```
 
-The analysis applies straight-line finally cleanup on normal exit. It does not model general exception flow, conditional cleanup helpers, indirect calls or recursive ownership policies. It leaves deeper call chains unknown. Use `dotnet run --project tests/OpenBrutal.CompilerTests -c Release` to check warning IDs and locations, including the depth boundary. The tests compile examples in memory and never execute the invalid memory operations.
+The analysis applies straight-line finally cleanup on normal exit. It does not model general exception flow, general conditional cleanup helpers, indirect calls outside stage 20 or recursive ownership policies. It leaves deeper call chains unknown. Use `dotnet run --project tests/OpenBrutal.CompilerTests -c Release` to check warning IDs and locations, including the depth boundary. The tests compile examples in memory and never execute the invalid memory operations.
 
 ## Stage 18 · Bitfields and flexible array members
 
@@ -293,6 +293,26 @@ Use an unsafe context. Verify a native count before converting it to int. A raw 
 With the explicit Windows target in stage 16, thiscall exports use CallConvThiscall with an explicit receiver pointer. For fastcall declarations and callback typedefs, the generator emits Cdecl on that target because [Windows x64 ignores the fastcall keyword](https://learn.microsoft.com/en-us/cpp/cpp/fastcall?view=msvc-170) and the CLR rejected CallConvFastcall during native testing. Use CallConvCdecl on the managed callback too. Tests pass a receiver pointing to an integer and verify callback argument order with subtraction.
 
 This mapping only applies to Windows x64. Do not reuse the generated declarations for x86. Vectorcall, C++ member pointers, decorated exports and cross-ABI thunks remain unsupported.
+
+## Stage 20 · Conditional ownership and local delegates
+
+OBL001 and OBL002 now follow a direct Boolean parameter in a single if/else helper when the argument is a compile-time constant. Named arguments are supported. With an unknown condition, both branches must have the same effect on the same parameter. The same rule applies to aliases returned by a conditional expression. Call-specific results never enter the shared method cache.
+
+```csharp
+static void MaybeClose(PtrOwner<int> item, bool close)
+{
+    if (close) item.Dispose();
+}
+static void Close(PtrOwner<int> item) => item.Dispose();
+
+var owner = new PtrOwner<int>(42);
+MaybeClose(owner, false);
+Action<PtrOwner<int>> release = Close;
+release(owner);
+// owner.Value is now expired. Calling release(owner) again triggers OBL002.
+```
+
+The analyzer follows simple local copies of a static method group and direct delegate invocation, including Invoke. It drops the target after conflicting assignments or multicast updates. Captured variables, dynamically chosen targets, reflection, arbitrary Boolean expressions and general interprocedural control flow remain unverified. A clean build cannot establish lifetime safety.
 
 ## Remaining coverage
 

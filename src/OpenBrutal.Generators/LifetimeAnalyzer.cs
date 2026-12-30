@@ -59,7 +59,7 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
         private readonly record struct Summary(Effect Action, int Slot);
         private readonly ConcurrentDictionary<IMethodSymbol, Summary> cache = new(SymbolEqualityComparer.Default);
 
-        private Summary Describe(IMethodSymbol method, int depth = 0)
+        private Summary Describe(IMethodSymbol method, int depth = 0, IInvocationOperation? call = null)
         {
             method = method.OriginalDefinition;
             if (method.Name == "Free" && Same(method.ContainingType, mem))
@@ -74,14 +74,48 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
             if (method.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax declaration ||
                 !compilation.ContainsSyntaxTree(declaration.SyntaxTree)) return default;
 
-            var expression = declaration.ExpressionBody?.Expression ?? declaration.Body?.Statements switch
+            var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+            Summary result;
+            if (declaration.Body?.Statements is [IfStatementSyntax branch])
             {
-                [ExpressionStatementSyntax statement] => statement.Expression,
-                [ReturnStatementSyntax statement] => statement.Expression,
-                _ => null
-            };
-            if (expression == null) return default;
-            var operation = compilation.GetSemanticModel(expression.SyntaxTree).GetOperation(expression);
+                var yes = StatementEffect(branch.Statement);
+                var no = StatementEffect(branch.Else?.Statement);
+                if (yes == no) result = yes;
+                else if (depth == 0 && call != null &&
+                    model.GetOperation(branch.Condition) is IParameterReferenceOperation condition &&
+                    Argument(call, condition.Parameter.Ordinal)?.ConstantValue.Value is bool flag)
+                    return flag ? yes : no; // A call-site fact must never enter the method cache.
+                else return default;
+            }
+            else
+            {
+                result = declaration.ExpressionBody is { } expression
+                    ? ExpressionEffect(model.GetOperation(expression.Expression), depth)
+                    : StatementEffect(declaration.Body);
+            }
+            if (depth == 0) cache.TryAdd(method, result);
+            return result;
+
+            Summary StatementEffect(StatementSyntax? statement)
+            {
+                if (statement is BlockSyntax { Statements: [var only] }) statement = only;
+                var value = statement switch
+                {
+                    ExpressionStatementSyntax e => e.Expression,
+                    ReturnStatementSyntax r => r.Expression,
+                    _ => null
+                };
+                return value == null ? default : ExpressionEffect(model.GetOperation(value), depth);
+            }
+        }
+
+        private Summary ExpressionEffect(IOperation? operation, int depth)
+        {
+            if (operation is IConditionalOperation conditional)
+            {
+                var left = ExpressionEffect(conditional.WhenTrue, depth);
+                return left == ExpressionEffect(conditional.WhenFalse, depth) ? left : default;
+            }
             var action = Effect.Alias;
             if (operation is IInvocationOperation invocation)
             {
@@ -106,9 +140,7 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
             }
             if (operation is not IParameterReferenceOperation parameter || parameter.Parameter.RefKind != RefKind.None)
                 return default;
-            var result = new Summary(action, parameter.Parameter.Ordinal);
-            if (depth == 0) cache.TryAdd(method, result);
-            return result;
+            return new Summary(action, parameter.Parameter.Ordinal);
         }
 
         private static IOperation? Argument(IInvocationOperation call, int slot) =>
@@ -169,6 +201,17 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
             foreach (var operation in block.Operations) Visit(operation);
             if (block.BranchValue != null) Visit(block.BranchValue);
 
+            Summary Resolve(IInvocationOperation invocation)
+            {
+                var method = invocation.TargetMethod;
+                if (method.MethodKind == MethodKind.DelegateInvoke &&
+                    invocation.Instance is ILocalReferenceOperation local &&
+                    state.TryGetValue(local.Local, out var target) &&
+                    target.Origin is IMethodReferenceOperation reference)
+                    method = reference.Method;
+                return Describe(method, call: invocation);
+            }
+
             Binding? Borrow(IOperation value)
             {
                 if (value is ILocalReferenceOperation local && state.TryGetValue(local.Local, out var found))
@@ -179,7 +222,7 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
                 if (value is not IInvocationOperation call) return null;
                 if (call is { TargetMethod.Name: "Slice", Instance: { } receiver } && Borrow(receiver) is { } slice)
                     return slice with { Slice = true };
-                var summary = Describe(call.TargetMethod);
+                var summary = Resolve(call);
                 if (summary.Action is not (Effect.Alias or Effect.Slice) ||
                     Argument(call, summary.Slot) is not { } argument || Borrow(argument) is not { } original)
                     return null;
@@ -204,14 +247,20 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
                             if (pair.Value.Origin == value && !pair.Value.Released) state.Remove(pair.Key);
                         state[target.Local] = new Binding(value);
                     }
+                    else if (value is IDelegateCreationOperation { Target: IMethodReferenceOperation reference }
+                        && reference.Method.IsStatic && reference.Instance == null)
+                        state[target.Local] = new Binding(reference);
                     else if (Borrow(value) is { } borrowed)
                         state[target.Local] = borrowed;
                     else state.Remove(target.Local);
                     return;
                 }
+                if (operation is ICompoundAssignmentOperation { Target: ILocalReferenceOperation changed }
+                    && changed.Type?.TypeKind == TypeKind.Delegate)
+                    state.Remove(changed.Local);
                 if (operation is IInvocationOperation call)
                 {
-                    var summary = Describe(call.TargetMethod);
+                    var summary = Resolve(call);
                     if (summary.Action == Effect.Release &&
                         Argument(call, summary.Slot) is ILocalReferenceOperation released)
                     {

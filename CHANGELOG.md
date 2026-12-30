@@ -1,5 +1,6 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Read bitfield positions from Clang, bound flexible array views, support Windows x64 receiver and callback declarations and track release through conditional helpers and local delegates.
 - Generate C structs, unions and numeric fixed buffers, preserve cdecl and stdcall callback conventions and follow local lifetimes through static helpers, ranges and simple finally cleanup.
 - Import selected C11 functions through Clang, analyze local use after release and extend borrowed pointer conversions and span views.
 - Generate partial C# handles, check fixed-address annotations with Roslyn and marshal Bool8 and Bool32 through LibraryImport.
