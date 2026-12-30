@@ -1,5 +1,6 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Add a single-window C# GLFW adapter with managed key dispatch and reusable desktop initialization.
 - Add optional C# source adapters for core units, native ownership, ordered lists, numerics, random sampling, UTF-8 strings, localization, logging and batch jobs.
 - Restore Afterglow speed-motor scripts with an explicit optics version and fix numerical cancellation at interpolation endpoints and small triangle-wave phases.
 - Trace closed glass meshes with refraction and total internal reflection. Add tangent-space normal mapping and replace both texture count caps with a storage-backed table.

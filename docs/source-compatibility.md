@@ -40,9 +40,21 @@ points[0] = float3.Transform(points[0], offset);
 Console.WriteLine(points[0].Length());
 ```
 
+## Stage 4 · GLFW
+
+Add `src/OpenBrutal.Compatibility.Glfw/OpenBrutal.Compatibility.Glfw.csproj` and install GLFW 3 for Windows or Linux. The adapter provides `Brutal.GlfwApi` initialization, no-client-API window creation, key callbacks, event polling, close flags and termination. Use the main thread and keep one window open at a time. For Vulkan presentation, pass the wrapper’s `Native` property to the OpenBRUTAL renderer. Dispose the renderer before closing the window.
+
+On Windows, if the desktop enlarges the requested logical client area to fit title-bar buttons, the wrapper uses a borderless window and reapplies the requested size when GLFW supports changing window attributes.
+
+The native callback queues up to 4,096 key events between polls. The managed event runs on return from polling. Only some key codes have named enum values. The adapter reports initialization failures using a local status and message. Native GLFW error numbers, shared OpenGL contexts, fullscreen monitors, multiple simultaneous windows and macOS are outside this implementation.
+
+## Remaining coverage
+
+The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) and HelloGlfw are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, SDL add-ons, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
+
 ## Verification
 
-Run the independent behavior tests on Windows or Linux. To check public sample source separately, point PowerShell at a local upstream sample directory. The script builds each file in a temporary project, replacing file-based package and property directives with project settings. It prints the temporary path and never executes the samples. No upstream files are shipped.
+Run the independent behavior tests on Windows or Linux. Set `OPENBRUTAL_REQUIRE_WSI=1` with GLFW 3 and a desktop session to include repeated initialization, polling, close requests and teardown. To check public sample source separately, point PowerShell at a local upstream sample directory. The script builds each file in a temporary project, replacing file-based package and property directives with project settings. It prints the temporary path and never executes the samples. No upstream files are shipped.
 
 ```powershell
 dotnet run --project tests/OpenBrutal.Contracts -c Release

@@ -28,5 +28,6 @@ static partial class Checks
         Console.WriteLine("Numeric and Afterglow contracts passed.");
         Foundations();
         Services();
+        WindowContract();
     }
 }

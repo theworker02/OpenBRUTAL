@@ -4,7 +4,7 @@ OpenBRUTAL is independent of Ahwoo and BRUTAL. No affiliation is implied. No sou
 
 | Surface | Current state |
 |---|---|
-| Source/API compatibility | [Opt-in C# foundation subset](docs/source-compatibility.md) with separate contract tests. No general compatibility |
+| Source/API compatibility | [Opt-in C# foundation and GLFW subset](docs/source-compatibility.md) with separate contract tests. No general compatibility |
 | Binary compatibility | Not implemented |
 | BRUTAL package substitution | Not supported |
 | Vulkan | Generated Vulkan 1.0 command subset from pinned 1.4.309 registry; optional version query; headless transfer on software driver |

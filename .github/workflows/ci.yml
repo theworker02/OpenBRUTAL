@@ -291,6 +291,7 @@ jobs:
       - name: Run strict Vulkan tests (including WSI) under Xvfb
         run: |
           set -euo pipefail
+          OPENBRUTAL_REQUIRE_WSI=1 xvfb-run -a dotnet run --project tests/OpenBrutal.Contracts -c Release --no-build
           OPENBRUTAL_REQUIRE_WSI=1 xvfb-run -a dotnet run --project tests/OpenBrutal.Tests -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/vulkan-tests.log"
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/vulkan-tests.log"; then exit 1; fi
       - name: Present temporally accumulated camera paths with UDP motion
