@@ -50,7 +50,7 @@ The native callback queues up to 4,096 key events between polls. The managed eve
 
 ## Stage 5 · Native handles and UTF-8
 
-The core adapter exposes the public names from [Brutal.Interop](https://github.com/ahwootech/BRUTAL/tree/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Interop). Implement `Pointer` and `IsNull()` explicitly. The marker attribute alone does not generate members. This example uses a 32-bit token. Use `nint` or `nuint` for a native pointer.
+The core adapter exposes the public names from [Brutal.Interop](https://github.com/ahwootech/BRUTAL/tree/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Interop). Implement `Pointer` and `IsNull()` explicitly or opt into the compiler project in stage 9. This example uses a 32-bit token. Use `nint` or `nuint` for a native pointer.
 
 ```csharp
 using Brutal.Interop;
@@ -147,9 +147,52 @@ Pass a readable TTF path as the first argument. Keep font operations on the init
 
 For a Windows x64 check, run `./tools/compatibility/Enable-SdlTests.ps1` in PowerShell 7 before the contract command below. It downloads and verifies three pinned archives into temporary storage and configures that session for headless testing. Set `OPENBRUTAL_FONT` to override Arial. Other hosts can provide native dependencies and set `OPENBRUTAL_REQUIRE_SDL3_MEDIA=1` and `OPENBRUTAL_FONT` themselves. Linux CI exercises the C probe but skips SDL3.
 
+## Stage 9 · Automatic handles
+
+In addition to the core adapter, reference the compiler project from the **consumer** project. Adjust the path relative to your project. Build with the .NET 10 SDK. The compiler project references the SDK's Roslyn assemblies directly and does not add a runtime dependency.
+
+```xml
+<ProjectReference Include="../../src/OpenBrutal.Generators/OpenBrutal.Generators.csproj"
+                  OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+```
+
+```csharp
+using Brutal.Interop;
+
+[InteropHandle]
+public readonly partial record struct TextureId : IInteropHandle<uint, TextureId>;
+```
+
+This generates an init-only `Pointer`, a token constructor and a default-token `IsNull()`. Declare your own null test for other sentinels. An existing positional `Pointer` on a readonly record needs only the null test. A complete manual handle remains valid. OBG001 flags a missing or ambiguous self contract or an incomplete declaration outside the supported top-level, non-generic partial struct subset. C# checks the member signatures. Keep the explicit `MarshalUsing` declarations from stage 5. Generation supplies the managed type, and the SDK LibraryImport generator handles native calls. No native header parsing, ownership inference or binding discovery is performed.
+
+## Stage 10 · Fixed-address checks
+
+The same compiler reference enables independent diagnostics based on the [Core attribute contracts](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Attributes.cs). Import `Brutal.Attributes`.
+
+```csharp
+static void Consume([Fixed] object storage) { }
+static void Forward([Fixed] object storage) => Consume(storage);
+static void Conditional<T>([FixedWhen(nameof(T))] object storage) { }
+```
+
+OBF001 warns when an argument or returned expression lacks evidence for a fixed-address requirement. Evidence includes annotated parameters, fields, properties, method returns and marked types or interfaces. Conditional contracts can name a method or enclosing type parameter or use `typeof`. OBF002 warns about unresolved parameter names. Warnings become errors under this repository's build settings.
+
+These checks trust annotations. They cannot pin memory, prove lifetimes, follow local aliases, check all assignments or guarantee safety across native callbacks. A local alias can trigger a warning even when safe. The IDs and coverage are specific to OpenBRUTAL. Run `dotnet run --project tests/OpenBrutal.CompilerTests -c Release` to exercise generated source and diagnostic locations in memory.
+
+## Stage 11 · Boolean ABI
+
+Use [Bool8](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Types/Bool8.cs) for an 8-bit integer flag and [Bool32](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Core/Types/Bool32.cs) for a 32-bit flag. Both live in `Brutal` and convert implicitly to and from `bool`. Check the C header before choosing a width. These wrappers represent truth values. To preserve arbitrary flag bits use the underlying integer type instead.
+
+```csharp
+[LibraryImport("device", EntryPoint = "set_enabled")]
+internal static partial Bool32 SetEnabled(Bool8 enabled);
+```
+
+Declare this method inside a partial class with the interop and Brutal namespaces imported. The built-in marshallers send zero or one and accept any nonzero return as true. No per-argument attributes are needed. Character formatting on the wrappers uses True/False. UTF-8 formatting supports lowercase with `"l"`. Import `Brutal.Extensions` for the Boolean span formatting extensions. The C fixture exercises both widths, including noncanonical true values.
+
 ## Remaining coverage
 
-The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
+The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover full upstream generation or analyzer parity, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
 
 ## Verification
 

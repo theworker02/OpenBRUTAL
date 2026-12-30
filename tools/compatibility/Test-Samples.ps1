@@ -10,6 +10,7 @@ $project=Join-Path $work "Check.csproj"
 $reference=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility/OpenBrutal.Compatibility.csproj")
 $logging=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Logging/OpenBrutal.Compatibility.Logging.csproj")
 $glfw=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Glfw/OpenBrutal.Compatibility.Glfw.csproj")
+$compiler=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Generators/OpenBrutal.Generators.csproj")
 $sdl=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Sdl/OpenBrutal.Compatibility.Sdl.csproj")
 @"
 <Project Sdk="Microsoft.NET.Sdk">
@@ -26,6 +27,7 @@ $sdl=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Sdl/
     <ProjectReference Include="$logging" />
     <ProjectReference Include="$glfw" />
     <ProjectReference Include="$sdl" />
+    <ProjectReference Include="$compiler" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath $project -Encoding utf8

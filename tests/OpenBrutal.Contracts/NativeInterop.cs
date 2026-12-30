@@ -6,20 +6,20 @@ using Brutal;
 using Brutal.Interop;
 
 [InteropHandle]
-internal readonly record struct ProbeToken(uint Pointer) : IInteropHandle<uint,ProbeToken>
-{
-    public bool IsNull() => Pointer==0;
-}
+internal readonly partial record struct ProbeToken : IInteropHandle<uint,ProbeToken>;
 
 [InteropHandle]
-internal readonly record struct ProbePointer(nuint Pointer) : IInteropHandle<nuint,ProbePointer>
-{
-    public bool IsNull() => Pointer==0;
-}
+internal readonly partial record struct ProbePointer(nuint Pointer) : IInteropHandle<nuint,ProbePointer>;
 
 static partial class Checks
 {
     private const string Probe="openbrutal_contract_fixture";
+
+    [LibraryImport(Probe,EntryPoint="ob_bool8")]
+    private static partial Bool8 Flag8(Bool8 value);
+
+    [LibraryImport(Probe,EntryPoint="ob_bool32")]
+    private static partial Bool32 Flag32(Bool32 value);
 
     [LibraryImport(Probe,EntryPoint="ob_token")]
     [return: MarshalUsing(typeof(InteropHandleMarshaller<ProbeToken,uint>))]
@@ -77,6 +77,16 @@ static partial class Checks
 
     private static unsafe void NativeInterop()
     {
+        Require(sizeof(Bool8)==1 && sizeof(Bool32)==4,"native bool widths");
+        Bool8 yes=true;
+        Bool32 no=false;
+        Span<byte> utf8=stackalloc byte[5];
+        Span<char> chars=stackalloc char[5];
+        Require(yes.TryFormat(utf8,out int size,"l") && utf8[..size].SequenceEqual("true"u8),"lowercase UTF-8");
+        Require(!no.TryFormat(utf8[..4],out size) && size==0,"short output");
+        Require(no.TryFormat(chars,out size) && chars[..size].SequenceEqual("False"),"character format");
+        Require(Brutal.Extensions.BoolExtensions.TryFormat(false,chars,out size,"l") &&
+            chars[..size].SequenceEqual("false"),"bool extension");
         Require(default(ProbeToken).IsNull() && new ProbeToken(1).IsNotNull(),"typed null");
         Require(InteropHandleMarshaller<ProbeToken,uint>.ConvertToManaged(42).Pointer==42,"token");
         Require(InteropNullableStringMarshaller.ManagedToUnmanagedOut.ConvertToManaged(null)==null,"nullable");
@@ -92,6 +102,7 @@ static partial class Checks
         // One process-lifetime handle. LibraryImport caches its function addresses.
         nint library=NativeLibrary.Load(path);
         NativeLibrary.SetDllImportResolver(typeof(Checks).Assembly,(name,_,_)=>name==Probe ? library : 0);
+        Require(Flag8(true) && !Flag8(false) && Flag32(true) && !Flag32(false),"noncanonical native booleans");
         Require(Token(new(uint.MaxValue)).Pointer==uint.MaxValue && Token(default).IsNull(),"C token roundtrip");
         Require(Pointer(new(nuint.MaxValue-7)).Pointer==nuint.MaxValue-7,"native width");
         Require(Length(null)==nuint.MaxValue && Length("")==0 && Length("ä🌙")==6,"UTF-8 short inputs");
@@ -99,6 +110,6 @@ static partial class Checks
         Throws<ArgumentException>(()=>Length("prefix\0tail"));
         Require(NullableResult(0)==null && Result(0)=="" && Result(1)=="café","borrowed C strings");
         Require(Apply(11,&Triple)==33,"reverse call");
-        Console.WriteLine("C ABI passed: uint32, pointer width, UTF-8, nulls and callback.");
+        Console.WriteLine("C ABI passed: Bool8, Bool32, uint32, pointer width, UTF-8, nulls and callback.");
     }
 }

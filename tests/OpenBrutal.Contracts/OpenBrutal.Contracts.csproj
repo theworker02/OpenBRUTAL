@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/OpenBrutal.Generators/OpenBrutal.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/OpenBrutal.Compatibility.Glfw/OpenBrutal.Compatibility.Glfw.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Compatibility.Logging/OpenBrutal.Compatibility.Logging.csproj" />
     <ProjectReference Include="../../src/OpenBrutal.Compatibility/OpenBrutal.Compatibility.csproj" />
