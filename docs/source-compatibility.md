@@ -92,9 +92,36 @@ clang -shared -Wall -Werror tools/compatibility/interop-probe.c -o $env:OPENBRUT
 dotnet run --project tests/OpenBrutal.Contracts -c Release
 ```
 
+## Stage 7 · SDL3 native video
+
+Reference `src/OpenBrutal.Compatibility.Sdl/OpenBrutal.Compatibility.Sdl.csproj`. Install a trusted SDL3 shared library (3.2 or newer) matching your process architecture. This adapter uses generated .NET imports to call SDL3 directly. The existing OpenBrutal.Platform library continues to target SDL2. The two APIs have different event layouts and must never exchange handles.
+
+The [HelloSdl](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/Hello/HelloSdl.cs) subset supports video initialization, hidden and resizable windows, UTF-8 titles, renderer selection, VSync requests, fill rectangles, debug text, presentation and keyboard or quit events. Observe boolean results because individual drivers may decline a request. The diagnostic `Sdl.Render.ReadPixel` copies the backbuffer and is intended for occasional checks before presenting.
+
+```csharp
+using Brutal.SdlApi;
+
+Sdl.Init.Initialize(SdlInitFlags.Video);
+try
+{
+    using var window = Sdl.Video.CreateWindow("Preview", 640, 360, SdlWindowFlags.Resizable);
+    using var renderer = window.CreateRenderer(null);
+    renderer.SetRenderDrawColor(16, 24, 32, 255);
+    renderer.RenderClear();
+    renderer.SetRenderDrawColor(255, 255, 255, 255);
+    renderer.RenderDebugText(20, 20, "OpenBRUTAL");
+    renderer.RenderPresent();
+}
+finally { Sdl.Init.Quit(); }
+```
+
+This one-frame example exits immediately. For an interactive program, poll events and draw repeatedly until a quit or close event. Run all operations on the initializing main thread. Dispose renderers before windows. The adapter also invalidates child handles when their parent closes and ignores repeated disposal. Only handles returned by these creation methods are valid. The managed lifetime tag makes their struct layout different from the native token. Use the typed marshaller for C calls.
+
+Set `OPENBRUTAL_REQUIRE_SDL3=1` and `SDL_VIDEO_DRIVER=dummy` for the headless contract checks. They read pixels inside and outside a rectangle, round-trip a Unicode title, push an Escape event, reject cross-thread access and exercise repeated lifetimes.
+
 ## Remaining coverage
 
-The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) and HelloGlfw are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, SDL add-ons, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
+The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw and HelloSdl are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, SDL add-ons, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
 
 ## Verification
 

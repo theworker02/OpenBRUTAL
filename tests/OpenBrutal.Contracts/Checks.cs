@@ -30,5 +30,6 @@ static partial class Checks
         Services();
         WindowContract();
         NativeInterop();
+        SdlContract();
     }
 }
