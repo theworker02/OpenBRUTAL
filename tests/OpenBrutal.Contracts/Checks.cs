@@ -27,5 +27,6 @@ static partial class Checks
         Throws<FormatException>(()=>AfterglowContract.HasOptics("# afterglow-v3"));
         Console.WriteLine("Numeric and Afterglow contracts passed.");
         Foundations();
+        Services();
     }
 }

@@ -1,13 +1,14 @@
 # Compile local copies of public single-file C# examples. Never execute their code.
 param(
     [Parameter(Mandatory)][string]$HelloDirectory,
-    [string[]]$Samples=@("Core","Memory","Collections","Numerics")
+    [string[]]$Samples=@("Core","Memory","Collections","Numerics","Strings","Maths","Localization","Concurrency","Logging")
 )
 $ErrorActionPreference="Stop"
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $work=[IO.Directory]::CreateTempSubdirectory("openbrutal-samples-").FullName
 $project=Join-Path $work "Check.csproj"
 $reference=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility/OpenBrutal.Compatibility.csproj")
+$logging=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibility.Logging/OpenBrutal.Compatibility.Logging.csproj")
 @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -18,12 +19,15 @@ $reference=[Security.SecurityElement]::Escape("$root/src/OpenBrutal.Compatibilit
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="$reference" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$reference" />
+    <ProjectReference Include="$logging" />
+  </ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath $project -Encoding utf8
 Write-Output "Compile-only workspace $work"
 # These projects need only SDK packs. Restore once from the empty local source.
-dotnet restore $project --source $work -v:q
+dotnet restore $project --source $work -m:1 -v:minimal
 if ($LASTEXITCODE) { throw "Sample restore failed" }
 foreach ($name in $Samples) {
     if ($name -notmatch '^[A-Za-z0-9]+$') { throw "Invalid sample name" }
@@ -31,7 +35,7 @@ foreach ($name in $Samples) {
     $body=Get-Content -LiteralPath $path -Raw
     $body -replace '(?m)^#:(package|property) .*$', '' |
         Set-Content -LiteralPath (Join-Path $work "Sample.cs") -Encoding utf8
-    dotnet build $project --no-restore -c Release -m:1 --nologo -v:q
+    dotnet build $project -p:UseSharedCompilation=false --no-restore -c Release -m:1 --nologo -v:q
     if ($LASTEXITCODE) { throw "Hello$name failed to compile" }
     Write-Output "PASS Hello$name"
 }

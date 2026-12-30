@@ -3,6 +3,7 @@ using System.Numerics;
 namespace Brutal.Numerics;
 
 public readonly record struct int2(int X,int Y);
+public readonly record struct float2(float X,float Y);
 
 public readonly record struct float3(float X,float Y,float Z)
 {
