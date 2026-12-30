@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -26,7 +28,7 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
             var mem = start.Compilation.GetTypeByMetadataName("Brutal.Memory.Mem");
             var owner = start.Compilation.GetTypeByMetadataName("Brutal.Memory.PtrOwner`1");
             if (mem == null || owner == null) return;
-            start.RegisterOperationBlockAction(new Rules(mem, owner).Analyze);
+            start.RegisterOperationBlockAction(new Rules(mem, owner, start.Compilation).Analyze);
         });
     }
 
@@ -47,16 +49,78 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private sealed class Rules(INamedTypeSymbol mem, INamedTypeSymbol owner)
+    private sealed class Rules(INamedTypeSymbol mem, INamedTypeSymbol owner, Compilation compilation)
     {
         private static bool Same(ISymbol? a, ISymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
+
+        // Only summarize a single unconditional expression with a direct parameter.
+        // The cache is scoped to one compilation. Unknown or recursive wrappers stay opaque.
+        private enum Effect { None, Release, Alias, Slice }
+        private readonly record struct Summary(Effect Action, int Slot);
+        private readonly ConcurrentDictionary<IMethodSymbol, Summary> cache = new(SymbolEqualityComparer.Default);
+
+        private Summary Describe(IMethodSymbol method, int depth = 0)
+        {
+            method = method.OriginalDefinition;
+            if (method.Name == "Free" && Same(method.ContainingType, mem))
+                return new Summary(Effect.Release, 0);
+            if (method.Name == "Dispose" && Same(method.ContainingType, owner))
+                return new Summary(Effect.Release, -1);
+            if (!method.IsStatic || method.MethodKind != MethodKind.Ordinary || method.IsAsync ||
+                method.DeclaringSyntaxReferences.Length != 1 || depth >= 6) return default;
+            // Nested lookups have a smaller depth budget. Never reuse a top-level
+            // result there or diagnostics could depend on concurrent analysis order.
+            if (depth == 0 && cache.TryGetValue(method, out var known)) return known;
+            if (method.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax declaration ||
+                !compilation.ContainsSyntaxTree(declaration.SyntaxTree)) return default;
+
+            var expression = declaration.ExpressionBody?.Expression ?? declaration.Body?.Statements switch
+            {
+                [ExpressionStatementSyntax statement] => statement.Expression,
+                [ReturnStatementSyntax statement] => statement.Expression,
+                _ => null
+            };
+            if (expression == null) return default;
+            var operation = compilation.GetSemanticModel(expression.SyntaxTree).GetOperation(expression);
+            var action = Effect.Alias;
+            if (operation is IInvocationOperation invocation)
+            {
+                var summary = Describe(invocation.TargetMethod, depth + 1);
+                if (summary.Action == Effect.None)
+                {
+                    if (invocation.TargetMethod.Name != "Slice" || invocation.Instance is not IParameterReferenceOperation)
+                        return default;
+                    action = Effect.Slice;
+                    operation = invocation.Instance;
+                }
+                else
+                {
+                    action = summary.Action;
+                    operation = Argument(invocation, summary.Slot);
+                }
+            }
+            else if (operation is IImplicitIndexerReferenceOperation range && range.Argument is IRangeOperation)
+            {
+                action = Effect.Slice;
+                operation = range.Instance;
+            }
+            if (operation is not IParameterReferenceOperation parameter || parameter.Parameter.RefKind != RefKind.None)
+                return default;
+            var result = new Summary(action, parameter.Parameter.Ordinal);
+            if (depth == 0) cache.TryAdd(method, result);
+            return result;
+        }
+
+        private static IOperation? Argument(IInvocationOperation call, int slot) =>
+            slot == -1 ? call.Instance : call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == slot)?.Value;
 
         public void Analyze(OperationBlockAnalysisContext context)
         {
             foreach (var body in context.OperationBlocks.OfType<IBlockOperation>())
             {
-                if (!body.Descendants().OfType<IInvocationOperation>().Any(i =>
-                    i.TargetMethod.Name is "Free" or "Dispose")) continue;
+                if (!body.Descendants().Any(op =>
+                    op is IObjectCreationOperation creation && Same(creation.Type?.OriginalDefinition, owner) ||
+                    op is IInvocationOperation { TargetMethod.Name: "AllocZeroed" })) continue;
                 var graph = context.GetControlFlowGraph(body);
                 var inputs = new State?[graph.Blocks.Length];
                 var pending = new Queue<BasicBlock>();
@@ -73,8 +137,18 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
                     void Propagate(ControlFlowBranch? branch)
                     {
                         if (branch?.Destination is not { IsReachable: true } next) return;
-                        // Finally bodies can reassign or release locals on this edge.
-                        var state = branch.FinallyRegions.IsEmpty ? output : new State();
+                        var state = output;
+                        foreach (var region in branch.FinallyRegions)
+                        {
+                            // Replay straight-line cleanup only on normal exits from the try.
+                            if (region.FirstBlockOrdinal != region.LastBlockOrdinal)
+                            {
+                                state = new State();
+                                break;
+                            }
+                            state = new State(state);
+                            Transfer(graph.Blocks[region.FirstBlockOrdinal], state, null);
+                        }
                         if (inputs[next.Ordinal] is { } input)
                         {
                             if (!input.Intersect(state)) return;
@@ -95,6 +169,23 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
             foreach (var operation in block.Operations) Visit(operation);
             if (block.BranchValue != null) Visit(block.BranchValue);
 
+            Binding? Borrow(IOperation value)
+            {
+                if (value is ILocalReferenceOperation local && state.TryGetValue(local.Local, out var found))
+                    return found;
+                if (value is IImplicitIndexerReferenceOperation range && range.Argument is IRangeOperation &&
+                    Borrow(range.Instance) is { } view)
+                    return view with { Slice = true };
+                if (value is not IInvocationOperation call) return null;
+                if (call is { TargetMethod.Name: "Slice", Instance: { } receiver } && Borrow(receiver) is { } slice)
+                    return slice with { Slice = true };
+                var summary = Describe(call.TargetMethod);
+                if (summary.Action is not (Effect.Alias or Effect.Slice) ||
+                    Argument(call, summary.Slot) is not { } argument || Borrow(argument) is not { } original)
+                    return null;
+                return original with { Slice = original.Slice || summary.Action == Effect.Slice };
+            }
+
             void Visit(IOperation operation)
             {
                 if (operation is ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment)
@@ -113,28 +204,20 @@ public sealed class LifetimeAnalyzer : DiagnosticAnalyzer
                             if (pair.Value.Origin == value && !pair.Value.Released) state.Remove(pair.Key);
                         state[target.Local] = new Binding(value);
                     }
-                    else if (value is ILocalReferenceOperation source && state.TryGetValue(source.Local, out var binding))
-                        state[target.Local] = binding;
-                    else if (value is IInvocationOperation { TargetMethod.Name: "Slice",
-                        Instance: ILocalReferenceOperation receiver } &&
-                        state.TryGetValue(receiver.Local, out var parent))
-                        state[target.Local] = parent with { Slice = true };
+                    else if (Borrow(value) is { } borrowed)
+                        state[target.Local] = borrowed;
                     else state.Remove(target.Local);
                     return;
                 }
                 if (operation is IInvocationOperation call)
                 {
-                    var method = call.TargetMethod;
-                    if (method.Name == "Free" && Same(method.ContainingType, mem) &&
-                        call.Arguments is [{ Value: ILocalReferenceOperation span }])
+                    var summary = Describe(call.TargetMethod);
+                    if (summary.Action == Effect.Release &&
+                        Argument(call, summary.Slot) is ILocalReferenceOperation released)
                     {
-                        Release(span);
-                        return;
-                    }
-                    if (method.Name == "Dispose" && Same(method.ContainingType.OriginalDefinition, owner)
-                        && call.Instance is ILocalReferenceOperation instance)
-                    {
-                        Release(instance);
+                        foreach (var argument in call.Arguments)
+                            if (argument.Value != released) Visit(argument);
+                        Release(released);
                         return;
                     }
                 }

@@ -26,6 +26,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Verify generated C bindings
+        shell: bash
         run: |
           python -B tools/compatibility/test_bind.py
           python tools/compatibility/bind.py tools/compatibility/interop-probe.h tests/OpenBrutal.Contracts/Probe.g.cs ob_bool8 ob_bool32 ob_pointer ob_token ob_length ob_borrowed ob_apply ob_scale ob_layout ob_adjust ob_reverse --library openbrutal_contract_fixture --class-name ProbeNative --verify

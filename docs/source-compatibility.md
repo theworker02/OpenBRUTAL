@@ -215,7 +215,7 @@ owner.Dispose();
 // alias.Dispose();                // OBL002
 ```
 
-The analyzer intersects facts at control-flow joins. It deliberately misses a release made on only one branch. Reassignment starts a new lifetime. Loops are analyzed to a stable state. It does not generally follow fields, captures, helper methods, range syntax, exceptions, automatic disposal or calls through interfaces. It drops facts across finally edges and ref/out reassignment. Dynamic zero lengths and untracked alias changes can produce false positives. Treat diagnostics as an aid to code review. Use try/finally or using to ensure cleanup even when no warning appears. The compiler test project checks both warning locations and safe paths.
+The analyzer intersects facts at control-flow joins. It deliberately misses a release made on only one branch. Reassignment starts a new lifetime. Loops are analyzed to a stable state. Stage 17 extends this to simple helpers, ranges and cleanup. Fields, captures, exceptional paths, automatic disposal and calls through interfaces are still outside general coverage. Complex finally edges and ref/out reassignment can drop facts. Dynamic zero lengths and untracked alias changes can produce false positives. Treat diagnostics as an aid to code review. Use try/finally or using to ensure cleanup even when no warning appears. The compiler test project checks both warning locations and safe paths.
 
 ## Stage 14 · Borrowed pointers
 
@@ -255,6 +255,23 @@ python tools/compatibility/bind.py tools/compatibility/windows-probe.h tests/Ope
 ```
 
 Both CI platforms regenerate this Windows binding with `--verify`. Only Windows calls the two exports. Windows x64 uses a shared machine ABI. The checks exercise the declarations and reverse calls without validating x86 stack cleanup. The optional target triple selects Clang parsing for x64 Windows or Linux. It does not install target headers or change the runtime. Other calling conventions such as vectorcall and decorated x86 symbols remain unsupported.
+
+## Stage 17 · Lifetime analysis across helper calls
+
+The stage 9 analyzer now follows up to six ordinary static helper methods in the current C# compilation. It recognizes single-expression or single-statement methods that directly release, return or slice a parameter. Named arguments are matched by parameter position. A range view or a chain of slices borrows the allocation. Explicit release through a full alias expires these views too.
+
+```csharp
+static void Release<T>(Span<T> items) where T : unmanaged => Mem.Free(items);
+static Span<int> Tail(Span<int> items) => items[1..];
+
+var values = Mem.AllocZeroed<int>(new ElementCount(4));
+var tail = Tail(values);
+try { tail[0] = 7; }
+finally { Release(values); }
+// Reading tail[0] here triggers OBL001.
+```
+
+The analysis applies straight-line finally cleanup on normal exit. It does not model general exception flow, conditional cleanup helpers, indirect calls or recursive ownership policies. It leaves deeper call chains unknown. Use `dotnet run --project tests/OpenBrutal.CompilerTests -c Release` to check warning IDs and locations, including the depth boundary. The tests compile examples in memory and never execute the invalid memory operations.
 
 ## Remaining coverage
 
