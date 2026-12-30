@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 
 namespace OpenBrutal.Graphics;
-/// <summary>Reads 2D uncompressed unsigned-byte R, RG, RGB, BGR, RGBA and BGRA KTX 1 textures into RGBA. Missing color channels are zero and missing alpha is opaque. Metadata is not retained; pixel order is preserved. KTX 2, arrays, cubemaps, 3D and compressed formats are unsupported.</summary>
+/// <summary>Reads 2D uncompressed unsigned-byte R, RG, RGB, BGR, RGBA, BGRA, alpha, luminance and luminance-alpha KTX 1 textures into RGBA. Legacy alpha and luminance are expanded according to OpenGL semantics. Other missing color channels are zero and missing alpha is opaque. Metadata is not retained; pixel order is preserved. KTX 2, arrays, cubemaps, 3D and compressed formats are unsupported.</summary>
 public static class KtxTexture
 {
     private const int MaxDimension = 4096, MaxMetadataBytes = 16 * 1024 * 1024;
@@ -17,15 +17,19 @@ public static class KtxTexture
         uint type = U32(header[16..20], little), typeSize = U32(header[20..24], little);
         uint format = U32(header[24..28], little), internalFormat = U32(header[28..32], little);
         uint baseFormat = U32(header[32..36], little);
-        int channels = format switch { 0x1903 => 1, 0x8227 => 2, 0x1907 or 0x80E0 => 3, 0x1908 or 0x80E1 => 4, _ => 0 };
+        int channels = format switch { 0x1903 or 0x1906 or 0x1909 => 1, 0x8227 or 0x190A => 2, 0x1907 or 0x80E0 => 3, 0x1908 or 0x80E1 => 4, _ => 0 };
         bool bgr = format is 0x80E0 or 0x80E1;
-        bool supported = (channels == 1 && (internalFormat is 0x1903 or 0x8229)) ||
+        bool legacy = format is 0x1906 or 0x1909 or 0x190A;
+        bool supported = (!legacy && ((channels == 1 && (internalFormat is 0x1903 or 0x8229)) ||
             (channels == 2 && (internalFormat is 0x8227 or 0x822B)) ||
             (channels == 3 && (internalFormat is 0x1907 or 0x8051 or 0x8C41)) ||
             (channels == 4 && (internalFormat is 0x1908 or 0x8058 or 0x8C43)) ||
-            bgr && internalFormat == format;
+            bgr && internalFormat == format)) ||
+            (format == 0x1906 && (internalFormat is 0x1906 or 0x803C)) ||
+            (format == 0x1909 && (internalFormat is 0x1909 or 0x8040)) ||
+            (format == 0x190A && (internalFormat is 0x190A or 0x8045));
         if (type != 0x1401 || typeSize != 1 || baseFormat != format || !supported)
-            throw new InvalidDataException("Only unsigned-byte R, RG, RGB, BGR, RGBA or BGRA KTX 1 is supported.");
+            throw new InvalidDataException("Only supported uncompressed unsigned-byte KTX 1 formats are accepted.");
         uint width = U32(header[36..40], little), height = U32(header[40..44], little);
         if (width is 0 or > MaxDimension || height is 0 or > MaxDimension ||
             U32(header[44..48], little) != 0 || U32(header[48..52], little) != 0 || U32(header[52..56], little) != 1)
@@ -50,13 +54,13 @@ public static class KtxTexture
             ReadExactly(input, sizeBytes);
             if (U32(sizeBytes, little) != size) throw new InvalidDataException("Invalid KTX image size.");
             levels[i] = new byte[w * h * 4];
-            if (channels < 4 || bgr) ReadComponents(input, levels[i], w, h, channels, bgr);
+            if (channels < 4 || bgr) ReadComponents(input, levels[i], w, h, channels, bgr, format);
             else ReadExactly(input, levels[i]);
                 }
         var result = TextureData.FromArchive((int)width, (int)height, levels, internalFormat is 0x8C43 or 0x8C41, 0);
         return declaredLevels == 0 ? result.WithMipmaps() : result;
     }
-    private static void ReadComponents(Stream input, byte[] rgba, int width, int height, int channels, bool bgr)
+    private static void ReadComponents(Stream input, byte[] rgba, int width, int height, int channels, bool bgr, uint format)
     {
         byte[] row = new byte[(width * channels + 3) & ~3];
         for (int y = 0; y < height; y++)
@@ -66,8 +70,18 @@ public static class KtxTexture
             {
                 int source = x * channels, target = (y * width + x) * 4;
                 row.AsSpan(source, channels).CopyTo(rgba.AsSpan(target, channels));
-                if (bgr) (rgba[target], rgba[target + 2]) = (rgba[target + 2], rgba[target]);
-                if (channels < 4) rgba[target + 3] = 255;
+                if (format == 0x1906)
+                {
+                    rgba[target] = 0;
+                    rgba[target + 3] = row[source];
+                }
+                else if (format is 0x1909 or 0x190A)
+                {
+                    rgba[target + 1] = rgba[target + 2] = rgba[target];
+                    rgba[target + 3] = format == 0x190A ? row[source + 1] : (byte)255;
+                }
+                else if (bgr) (rgba[target], rgba[target + 2]) = (rgba[target + 2], rgba[target]);
+                if (channels < 4 && format is not (0x1906 or 0x1909 or 0x190A)) rgba[target + 3] = 255;
             }
         }
     }
