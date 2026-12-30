@@ -1,0 +1,8 @@
+# Current health, incoming damage and fractional armor resistance
+input health;
+input damage;
+input armor;
+fn absorbed(hit, resistance) = hit * clamp(resistance, 0, 1);
+let taken = damage - absorbed(damage, armor);
+health = max(0, health - max(0, taken));
+return health;

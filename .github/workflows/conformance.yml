@@ -1,0 +1,27 @@
+name: C++20 conformance
+on:
+  push:
+    branches: [cpp]
+  pull_request:
+    branches: [cpp]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test runtime, collision replay and packet compatibility
+        shell: bash
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
+          ./build/openbrutal --script samples/health.obr 100 40 0.25
+          ./build/openbrutal --scene samples/photon.obr 360 replay.svg
+          cmp preview.svg replay.svg
