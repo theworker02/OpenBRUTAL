@@ -1,7 +1,7 @@
 namespace Brutal.SdlApi;
 
 /// <summary>SDL 3.2+ video subset. Initialize, draw, poll and release on the main thread.</summary>
-public static unsafe class Sdl
+public static unsafe partial class Sdl
 {
     private static readonly HashSet<SdlWindow> Windows=[];
     private static readonly Dictionary<SdlRenderer,SdlWindow> Renderers=[];
@@ -123,14 +123,14 @@ public static unsafe class Sdl
         public static (byte R,byte G,byte B,byte A) ReadPixel(SdlRenderer renderer,int x,int y)
         {
             var surface=Native.RenderReadPixels(Live(renderer),0);
-            if (surface==0) throw new SdlException(Native.GetError());
+            if (surface==null) throw new SdlException(Native.GetError());
             try
             {
-                if (Native.ReadSurfacePixel(surface,x,y,out var r,out var g,out var b,out var a)==0)
+                if (PInvoke.ReadSurfacePixel(surface,x,y,out var r,out var g,out var b,out var a)==0)
                     throw new SdlException(Native.GetError());
                 return (r,g,b,a);
             }
-            finally { Native.DestroySurface(surface); }
+            finally { PInvoke.DestroySurface(surface); }
         }
     }
 

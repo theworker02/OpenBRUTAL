@@ -60,6 +60,7 @@ jobs:
           }
           if ($LASTEXITCODE) { throw 'Failed to compile the C ABI fixture' }
           $env:OPENBRUTAL_INTEROP_PROBE = $probe
+          if ($IsWindows) { ./tools/compatibility/Enable-SdlTests.ps1 }
           dotnet run --project tests/OpenBrutal.Contracts -c Release --no-build
       - name: Package and test the extracted Playground
         shell: pwsh

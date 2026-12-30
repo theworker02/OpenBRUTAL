@@ -1,7 +1,7 @@
 # Compile local copies of public single-file C# examples. Never execute their code.
 param(
     [Parameter(Mandatory)][string]$HelloDirectory,
-    [string[]]$Samples=@("Core","Memory","Collections","Numerics","Strings","Maths","Localization","Concurrency","Logging","Glfw","Sdl")
+    [string[]]$Samples=@("Core","Memory","Collections","Numerics","Strings","Maths","Localization","Concurrency","Logging","Glfw","Sdl","SdlImage","SdlTtf")
 )
 $ErrorActionPreference="Stop"
 $root=(Resolve-Path "$PSScriptRoot/../..").Path

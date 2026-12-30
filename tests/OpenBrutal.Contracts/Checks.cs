@@ -31,5 +31,6 @@ static partial class Checks
         WindowContract();
         NativeInterop();
         SdlContract();
+        SdlMedia();
     }
 }

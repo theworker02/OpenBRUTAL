@@ -1,5 +1,6 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Add typed native bindings, UTF-8 and handle marshalling, a C ABI fixture and opt-in SDL3 window, event, rendering, image and font adapters.
 - Add a single-window C# GLFW adapter with managed key dispatch and reusable desktop initialization.
 - Add optional C# source adapters for core units, native ownership, ordered lists, numerics, random sampling, UTF-8 strings, localization, logging and batch jobs.
 - Restore Afterglow speed-motor scripts with an explicit optics version and fix numerical cancellation at interpolation endpoints and small triangle-wave phases.

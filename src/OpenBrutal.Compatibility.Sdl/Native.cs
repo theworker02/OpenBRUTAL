@@ -67,11 +67,6 @@ internal static unsafe partial class Native
     internal static partial byte RenderPresent([MarshalUsing(typeof(InteropHandleMarshaller<SdlRenderer,nint>))] SdlRenderer renderer);
 
     [LibraryImport("SDL3",EntryPoint="SDL_RenderReadPixels")]
-    internal static partial nint RenderReadPixels([MarshalUsing(typeof(InteropHandleMarshaller<SdlRenderer,nint>))] SdlRenderer renderer,nint rect);
+    internal static partial SdlSurface* RenderReadPixels([MarshalUsing(typeof(InteropHandleMarshaller<SdlRenderer,nint>))] SdlRenderer renderer,nint rect);
 
-    [LibraryImport("SDL3",EntryPoint="SDL_ReadSurfacePixel")]
-    internal static partial byte ReadSurfacePixel(nint surface,int x,int y,out byte r,out byte g,out byte b,out byte a);
-
-    [LibraryImport("SDL3",EntryPoint="SDL_DestroySurface")]
-    internal static partial void DestroySurface(nint surface);
 }

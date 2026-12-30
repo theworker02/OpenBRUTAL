@@ -119,9 +119,37 @@ This one-frame example exits immediately. For an interactive program, poll event
 
 Set `OPENBRUTAL_REQUIRE_SDL3=1` and `SDL_VIDEO_DRIVER=dummy` for the headless contract checks. They read pixels inside and outside a rectangle, round-trip a Unicode title, push an Escape event, reject cross-thread access and exercise repeated lifetimes.
 
+## Stage 8 · SDL3 images and fonts
+
+The same SDL project covers [HelloSdlImage](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/Hello/HelloSdlImage.cs) and [HelloSdlTtf](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/Hello/HelloSdlTtf.cs). Enable unsafe blocks and put SDL3, SDL3_image and SDL3_ttf on the native library search path. Windows x64 CI tests versions 3.4.22, 3.4.10 and 3.2.2 respectively.
+
+```csharp
+using Brutal.SdlApi;
+using Brutal.SdlApi.Image;
+using Brutal.SdlApi.Ttf;
+
+unsafe
+{
+    SdlTtf.Init();
+    try
+    {
+        using var font = SdlTtf.OpenFont(args[0], 24);
+        var text = SdlTtf.RenderTextBlended(font, "Café", 0,
+            new SdlColor { r = 255, g = 200, b = 40, a = 255 });
+        try { SdlImage.SavePNG(text, "caption.png"); }
+        finally { Sdl.PInvoke.DestroySurface(text); }
+    }
+    finally { SdlTtf.Quit(); }
+}
+```
+
+Pass a readable TTF path as the first argument. Keep font operations on the initializing thread. Zero selects the entire NUL-terminated string. Explicit lengths count UTF-8 bytes and should end at a character boundary. The caller owns each raw surface returned by creation, image loading or text rendering and must destroy it exactly once.
+
+For a Windows x64 check, run `./tools/compatibility/Enable-SdlTests.ps1` in PowerShell 7 before the contract command below. It downloads and verifies three pinned archives into temporary storage and configures that session for headless testing. Set `OPENBRUTAL_FONT` to override Arial. Other hosts can provide native dependencies and set `OPENBRUTAL_REQUIRE_SDL3_MEDIA=1` and `OPENBRUTAL_FONT` themselves. Linux CI exercises the C probe but skips SDL3.
+
 ## Remaining coverage
 
-The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw and HelloSdl are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, SDL add-ons, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
+The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) plus HelloGlfw, HelloSdl, HelloSdlImage and HelloSdlTtf are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, the full SDL API, SDL_mixer, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
 
 ## Verification
 
