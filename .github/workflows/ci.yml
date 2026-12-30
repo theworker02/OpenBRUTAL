@@ -292,6 +292,12 @@ jobs:
           set -euo pipefail
           OPENBRUTAL_REQUIRE_WSI=1 xvfb-run -a dotnet run --project tests/OpenBrutal.Tests -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/vulkan-tests.log"
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/vulkan-tests.log"; then exit 1; fi
+      - name: Present three Radiance frames with indirect lighting and moving geometry
+        run: |
+          set -euo pipefail
+          timeout 180 xvfb-run -a dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --radiance samples/scripts/radiance.obr --live 3 2>&1 | tee "$RUNNER_TEMP/radiance.log"
+          if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/radiance.log"; then exit 1; fi
+          grep -F 'Presented 3 frames.' "$RUNNER_TEMP/radiance.log"
       - name: Render Forge with scripted materials and compact UDP snapshots
         run: |
           set -euo pipefail
@@ -337,6 +343,7 @@ jobs:
             ${{ runner.temp }}/solstice.png
             ${{ runner.temp }}/eclipse.png
             ${{ runner.temp }}/eclipse.log
+            ${{ runner.temp }}/radiance.log
             ${{ runner.temp }}/solstice.log
             ${{ runner.temp }}/forge.log
             ${{ runner.temp }}/relay.png

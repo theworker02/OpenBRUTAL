@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Eclipse from source](#eclipse). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Radiance from source](#radiance). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -119,6 +119,39 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
 
+## Radiance
+
+Watch warm and cool light spill onto the floor as a pair of thrusters moves two satellites around a motor-driven ring. These images show the same physics tick and camera. Both include shadows and specular reflections.
+
+| Direct lighting | With one diffuse bounce |
+| --- | --- |
+| ![Direct lighting in the Radiance chamber](docs/gallery/radiance-direct.png) | ![Indirect lighting carries wall color to the floor](docs/gallery/radiance.png) |
+
+Build with .NET 10 from the repository root. Use a Vulkan driver and allow local UDP sockets. The live window also requires GLFW 3 on the native library path.
+
+```sh
+dotnet build OpenBrutal.sln -c Release
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --radiance samples/scripts/radiance.obr --live
+```
+
+Press **Escape** to close. The program captures 120 ticks through two loopback UDP sockets, then plays the received motion forward and backward. It samples the motion at the display time and traces shadows, reflections and diffuse rays for each frame. The window displays a 640×360 render at 1280×720. Append a positive frame count after `--live` to stop automatically.
+
+To measure performance or save a higher-quality still without opening a window, run either command below. Choose an unused PNG filename.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --radiance samples/scripts/radiance.obr --bench
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --radiance samples/scripts/radiance.obr radiance.png
+```
+
+| Mode | Internal resolution | Diffuse rays | Shadow samples per light |
+| --- | --- | --- | --- |
+| Live and benchmark | 640×360 | 2 | 1 |
+| Still at tick 85.5 | 1920×1080, resolved to 960×540 | 16 | 6 |
+
+The benchmark warms up once and times 60 offscreen frames including pose sampling, moving geometry, GPU work and readback. Startup, UDP capture and desktop presentation are outside the timer. On a Radeon RX 7800 XT, three local Release runs measured 109.1–113.7 fps. Results depend on hardware, drivers and workload.
+
+Edit [radiance.obr](samples/scripts/radiance.obr) to change the forces, ring speed or indirect strength. Set the last return value to zero to reproduce the left image. See the [renderer guide](docs/specifications/persistent-renderer.md#indirect-lighting) for how rays are traced and the [runtime guide](docs/runtime.md#radiance-motion) for the script and physics APIs.
+
 ## Eclipse
 
 Three rings turn around a mirror sphere. A fourth motor sweeps a light over the floor. Compare the ring silhouettes, the shadow beneath the sphere and the reflected pillars at two points in the same simulation.
@@ -138,7 +171,7 @@ The optional tick ranges from 0 through 118 and defaults to 118. Both runs simul
 
 1. Edit [eclipse.obr](samples/scripts/eclipse.obr). Negative inputs −1 through −3 control the rings. Set the −4 result to zero to stop the moving key light. Positive inputs paint the panorama.
 2. The physics solver limits each change in angular velocity by available torque and inertia. The sender packs the four angles into UDP snapshots. The receiver restores tick order before sampling each angle along the shorter arc.
-3. [EclipseDemo](samples/OpenBrutal.Playground/EclipseDemo.cs) builds transforms and lighting from those samples. The renderer rebuilds a bounding volume hierarchy (BVH) for the current transforms and traces the same geometry for shadows and reflections.
+3. [EclipseDemo](samples/OpenBrutal.Playground/EclipseDemo.cs) builds transforms and lighting from those samples. The renderer maintains a bounding volume hierarchy (BVH) for the current transforms and traces the same geometry for shadows and reflections.
 
 For a faster preview, set `ShadowSamples` and `ReflectionBounces` to 1 in the demo and rebuild. The [renderer guide](docs/specifications/persistent-renderer.md#triangle-visibility-and-environments) explains storage, quality settings and limits.
 

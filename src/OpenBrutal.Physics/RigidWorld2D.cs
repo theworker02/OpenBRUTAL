@@ -163,6 +163,16 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { AngularVelocity = spin };
     }
 
+    /// <summary>Integrate body-local force for a timestep. An offset nozzle also generates torque.</summary>
+    public void ApplyThruster(int id, Vector2 force, Vector2 nozzle, float seconds)
+    {
+        var body = _bodies[id];
+        if (body.InvMass == 0) throw new ArgumentException("Thruster requires a dynamic body.",nameof(id));
+        if (!(seconds > 0 && float.IsFinite(seconds))) throw new ArgumentOutOfRangeException(nameof(seconds));
+        Vector2 Rotate(Vector2 v) => body.X*v.X+body.Y*v.Y;
+        ApplyImpulse(id,Rotate(force)*seconds,body.Center+Rotate(nozzle));
+    }
+
     /// <summary>Apply a world-space impulse. Omitting the point applies it at the center.</summary>
     public void ApplyImpulse(int id, Vector2 impulse, Vector2? point = null)
     {

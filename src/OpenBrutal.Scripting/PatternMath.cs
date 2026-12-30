@@ -52,7 +52,14 @@ public sealed partial class BrutalScript
             : (value/2 - start/2) / (end/2 - start/2);
     }
 
-    private static double SmoothStep(double low, double high, double x)
+    private static double Hermite(double start, double end, double initialSlope, double finalSlope, double t)
+    {
+        double delta = end-start;
+        return start + t*(initialSlope + t*(3*delta-2*initialSlope-finalSlope +
+            t*(initialSlope+finalSlope-2*delta)));
+    }
+
+    private static double SmoothStep(double low, double high, double x, bool quintic=false)
     {
         if (low >= high) throw new ArgumentException("smoothstep requires increasing edges.");
         if (x <= low) return 0;
@@ -60,7 +67,7 @@ public sealed partial class BrutalScript
         double t = double.IsFinite(high - low)
             ? (x - low) / (high - low)
             : (x/2 - low/2) / (high/2 - low/2);
-        return t * t * (3 - 2*t);
+        return quintic ? t*t*t*(10+t*(6*t-15)) : t*t*(3-2*t);
     }
 
     private static double Noise(double x, double y)

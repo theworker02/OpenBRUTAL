@@ -13,9 +13,74 @@ public static unsafe partial class VulkanRuntime
         public uint MaxRayBufferBytes { get; private set; }
 
         private readonly record struct RayTriangle(Vector3 A, Vector3 B, Vector3 C,
-            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness)
+            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness, int Source, float Emission)
         {
             public Vector3 Center => (A+B+C)/3;
+        }
+
+        private static readonly Comparison<RayTriangle>[] AxisOrder =
+        [
+            (a,b) => a.Center.X.CompareTo(b.Center.X),
+            (a,b) => a.Center.Y.CompareTo(b.Center.Y),
+            (a,b) => a.Center.Z.CompareTo(b.Center.Z)
+        ];
+        private Vector4[] tree = [];
+        private RayTriangle[] ordered = [];
+        private int[] permutation = [];
+        private MeshDraw[] previous = [];
+        private ulong revision;
+        private int consecutiveRefits;
+        public ulong TreeBuilds { get; private set; }
+        public ulong TreeRefits { get; private set; }
+        public ulong TreeReuses { get; private set; }
+
+        private Vector4[] UpdateTree(ReadOnlySpan<MeshDraw> rays)
+        {
+            if (tree.Length != 0 && rays.SequenceEqual(previous))
+            {
+                TreeReuses++;
+                return tree;
+            }
+
+            bool refit = tree.Length != 0 && rays.Length == previous.Length && consecutiveRefits < 120;
+            for (int i=0; refit && i<rays.Length; i++) refit = rays[i].Mesh == previous[i].Mesh;
+            if (!refit)
+            {
+                (tree,ordered) = AllocateTree(rays);
+                permutation = new int[ordered.Length];
+                previous = new MeshDraw[rays.Length];
+            }
+            try
+            {
+                int cursor = 0;
+                for (int i=0; i<rays.Length; i++)
+                {
+                    if (refit && rays[i] == previous[i])
+                        cursor += geometrySources[rays[i].Mesh].Indices.Length/3;
+                    else PackTriangles(ordered,rays[i],ref cursor,refit);
+                }
+                if (cursor != 0) BuildTree(tree,ordered,0,cursor,0,refit);
+                if (refit)
+                {
+                    TreeRefits++;
+                    consecutiveRefits++;
+                }
+                else
+                {
+                    for (int i=0; i<ordered.Length; i++) permutation[ordered[i].Source] = i;
+                    TreeBuilds++;
+                    consecutiveRefits = 0;
+                }
+                rays.CopyTo(previous);
+                revision++;
+                return tree;
+            }
+            catch
+            {
+                // A failed transform may have overwritten some leaves. Force a rebuild.
+                tree = [];
+                throw;
+            }
         }
 
         private MeshData[] geometrySources = [];
@@ -73,7 +138,7 @@ public static unsafe partial class VulkanRuntime
             return (data,new RayTriangle[count]);
         }
 
-        private void PackTriangles(RayTriangle[] triangles, MeshDraw draw, ref int cursor)
+        private void PackTriangles(RayTriangle[] triangles, MeshDraw draw, ref int cursor, bool refit)
         {
             var mesh = geometrySources[draw.Mesh];
             var tint = draw.ReflectionColor;
@@ -87,31 +152,47 @@ public static unsafe partial class VulkanRuntime
             }
             var m = draw.Material ?? new SurfaceMaterial(.5f,0);
             for (int i=0; i<mesh.Indices.Length; i+=3)
-                triangles[cursor++] = new(World(i),World(i+1),World(i+2),tint,draw.Visibility,
-                    m.Metallic*(1-m.Roughness),m.Roughness);
+            {
+                int source = cursor++;
+                triangles[refit ? permutation[source] : source] = new(World(i),World(i+1),World(i+2),
+                    tint,draw.Visibility,m.Metallic*(1-m.Roughness),m.Roughness,source,m.Emission);
+            }
         }
 
         // Preorder layout. Each node points just past its subtree, so the shader needs no stack.
-        private static int BuildTree(Vector4[] data, RayTriangle[] triangles, int start, int count, int offset)
+        private static int BuildTree(Vector4[] data, RayTriangle[] triangles, int start, int count, int offset, bool refit)
         {
             int node = HeaderWords+offset;
-            if (offset == 0) data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords);
             Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
             var span = triangles.AsSpan(start,count);
-            foreach (ref readonly var t in span)
+            if (!refit || count <= LeafSize)
             {
-                lo = Vector3.Min(lo,Vector3.Min(t.A,Vector3.Min(t.B,t.C)));
-                hi = Vector3.Max(hi,Vector3.Max(t.A,Vector3.Max(t.B,t.C)));
+                foreach (ref readonly var t in span)
+                {
+                    lo = Vector3.Min(lo,Vector3.Min(t.A,Vector3.Min(t.B,t.C)));
+                    hi = Vector3.Max(hi,Vector3.Max(t.A,Vector3.Max(t.B,t.C)));
+                }
             }
             int next = offset+2;
             if (count > LeafSize)
             {
-                var size = hi-lo;
-                int axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
-                span.Sort((a,b) => a.Center[axis].CompareTo(b.Center[axis]));
+                if (!refit)
+                {
+                    var size = hi-lo;
+                    int axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
+                    span.Sort(AxisOrder[axis]);
+                }
                 int half = count/2;
-                next = BuildTree(data,triangles,start,half,next);
-                next = BuildTree(data,triangles,start+half,count-half,next);
+                int left = HeaderWords+next;
+                next = BuildTree(data,triangles,start,half,next,refit);
+                int right = HeaderWords+next;
+                next = BuildTree(data,triangles,start+half,count-half,next,refit);
+                if (refit)
+                {
+                    static Vector3 XYZ(Vector4 v) => new(v.X,v.Y,v.Z);
+                    lo = Vector3.Min(XYZ(data[left]),XYZ(data[right]));
+                    hi = Vector3.Max(XYZ(data[left+1]),XYZ(data[right+1]));
+                }
             }
             else
             {
@@ -120,7 +201,7 @@ public static unsafe partial class VulkanRuntime
                     data[HeaderWords+next++] = new(t.A,(int)t.Flags);
                     data[HeaderWords+next++] = new(t.B,t.Mirror);
                     data[HeaderWords+next++] = new(t.C,t.Roughness);
-                    data[HeaderWords+next++] = new(t.Tint,0);
+                    data[HeaderWords+next++] = new(t.Tint,t.Emission);
                 }
             }
             data[node] = new(lo,BitConverter.Int32BitsToSingle(next));

@@ -82,6 +82,7 @@ Milestones are targets, not release promises. Proposed changes require benchmark
 - [x] Add hexadecimal literals, RGBA operations and a full-color texture host.
 - [x] Add Vulkan bilinear and trilinear texture sampling with fractional mip tests.
 - [x] Add a CPU lighting reference for sphere materials, colored lights, approximate soft shadows, reflections and bloom.
+- [x] Add Radiance playback with per-frame BVH refits, diffuse indirect light and a reusable readback buffer.
 - [x] Replace fixed triangle arrays with a frame-local BVH and trace multiple bounces and sampled shadows in Eclipse.
 - [x] Trace indexed triangles, switch panorama maps and drive mesh visibility from replicated planar motion.
 - [x] Add Vulkan point lights, per-draw materials, proxy shadows and reflections with frame-local buffers.

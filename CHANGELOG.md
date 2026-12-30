@@ -1,5 +1,8 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Add Radiance with one diffuse bounce, live GLFW playback, a 60-frame benchmark and supersampled PNG export.
+- Refit moving geometry, reuse static BVHs and allow caller-owned Vulkan readback storage.
+- Add offset thrusters, smooth planar snapshot interpolation and the `smootherstep` and `hermite` script functions.
 - Remove the fixed ray geometry caps with growable per-slot Vulkan storage and stackless BVH traversal.
 - Add Eclipse, torus generation, up to eight reflection bounces and up to sixteen triangle shadow samples per light.
 - Add torque-limited motors, reordered snapshot insertion and script functions `approachAngle` and `brakeSpeed`.

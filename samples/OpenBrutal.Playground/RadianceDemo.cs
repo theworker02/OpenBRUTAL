@@ -1,0 +1,138 @@
+using System.Diagnostics;
+using System.Numerics;
+using OpenBrutal.Graphics;
+using OpenBrutal.Networking;
+using OpenBrutal.Physics;
+using OpenBrutal.Scripting;
+using OpenBrutal.Vulkan;
+
+internal static class RadianceDemo
+{
+    public static void Run(string file, string output, int frameLimit)
+    {
+        var script = BrutalScript.Parse(File.ReadAllText(file));
+        if (!script.InputNames.SequenceEqual(new[]{"channel","time"}))
+            throw new ArgumentException("Expected inputs channel, time.");
+        var world = new RigidWorld2D();
+        world.AddCircle(new(new(-2.65f,0)),.42f);
+        world.AddCircle(new(new(2.65f,0)),.42f);
+        world.AddCircle(new(new(0,0)),1.18f);
+        // Keep GLFW on the entry thread, including after UDP capture.
+        var (history,sent) = ScenePlayback.Simulate(tick =>
+        {
+            const float dt = 1f/60;
+            for (int i=0; i<2; i++)
+                world.ApplyThruster(i,new((float)script.Run(i,tick*dt),0),new(0,.14f),dt);
+            world.ApplyMotor(2,(float)script.Run(2,tick*dt),2,dt);
+            world.Step(dt,default);
+            var poses = new Pose[3];
+            for (int i=0; i<3; i++) poses[i] = new(i,new(world[i].Position,world[i].Angle));
+            return new((ulong)tick,poses);
+        },true).GetAwaiter().GetResult();
+
+        bool live = output == "--live", bench = output == "--bench";
+        int width = live || bench ? 640 : 1920, height = width*9/16;
+        using var window = live ? GlfwWindow.TryCreate(1280,720,"OpenBRUTAL | Radiance",out var why)
+            ?? throw new InvalidOperationException(why) : null;
+        MeshData[] meshes = [MeshData.Cube(),MeshData.Sphere(80,40),MeshData.Torus(.064f,96,12)];
+        Vector3[] palette = [new(.34f,.38f,.45f),new(.95f,.16f,.035f),new(.025f,.63f,1),
+            new(.78f,.81f,.88f),new(.055f,.066f,.11f),new(.006f,.009f,.018f)];
+        var textures = palette.Select(c => TextureData.Solid((byte)(255*c.X),(byte)(255*c.Y),(byte)(255*c.Z))).ToArray();
+        var status = VulkanRuntime.SceneRenderer.TryCreate(width,height,meshes,textures,TextureFilter.Trilinear,
+            out var renderer,out var error,window:window);
+        if (status!=VulkanSmokeStatus.Succeeded || renderer==null)
+            throw new InvalidOperationException(error ?? "Vulkan unavailable.");
+        using (renderer)
+        {
+            var eye = new Vector3(0,2.6f,8);
+            var vp = SceneCamera.Perspective(eye,new(0,1.35f,0),.6f,16f/9);
+            var draws = new List<MeshDraw>();
+            void Box(int color, Vector3 size, Vector3 position, float emission=0)
+            {
+                var model = Matrix4x4.CreateScale(size)*Matrix4x4.CreateTranslation(position);
+                draws.Add(new(0,color,model) { Material=new(.21f,color==0 ? .57f : .08f,emission),
+                    Visibility=MeshVisibility.All, ReflectionColor=palette[color] });
+            }
+            Box(0,new(18,.1f,20),new(0,-.05f,0));
+            Box(4,new(18,12,.2f),new(0,4,-4));
+            for (int side=-1; side<=1; side+=2)
+            {
+                int color = side<0 ? 1 : 2;
+                Box(color,new(.15f,7,10),new(side*4.55f,3,-1));
+                for (int i=0; i<6; i++)
+                {
+                    float h = 1.1f+i*.72f;
+                    Box(color,new(.105f,h,.1f),new(side*(2.2f+i*.39f),h/2,-3.82f),3);
+                }
+            }
+            int ring = draws.Count;
+            for (int i=0; i<4; i++) draws.Add(default);
+            var instances = draws.ToArray();
+            var center = new Vector3(0,1.55f,0);
+            SceneFrame Frame(double tick)
+            {
+                var whole = (ulong)tick;
+                Vector3 PoseAt(int id) => history.TrySampleSmoothPlanar(id,whole,tick-whole,out var p)
+                    ? p : throw new InvalidDataException("Missing playback sample.");
+                var rotation = Matrix4x4.CreateRotationX(1.28f)*Matrix4x4.CreateRotationY(.62f*MathF.Sin(PoseAt(2).Z));
+                instances[ring] = new(2,3,Matrix4x4.CreateScale(1.36f)*rotation*Matrix4x4.CreateTranslation(center))
+                    { Material=new(.12f,.9f), Visibility=MeshVisibility.All, ReflectionColor=palette[3] };
+                var spheres = new LitSphere[3];
+                var lights = new StudioLight[3];
+                for (int i=0; i<2; i++)
+                {
+                    var p = PoseAt(i);
+                    var at = new Vector3(p.X,.56f+.18f*MathF.Sin(p.Z*4),1.1f+p.Y);
+                    spheres[i] = new(at,.41f,palette[i+1],.22f,.38f);
+                    lights[i] = new(new(i==0 ? -3.5f : 3.5f,2.35f+p.Y,1),palette[i+1]*48,.44f);
+                }
+                lights[2] = new(new(0,5,-1.7f),new(65,70,90),.6f);
+                spheres[2] = new(center,.87f,palette[3],.07f,.94f);
+                for (int i=0; i<3; i++)
+                {
+                    var s = spheres[i];
+                    instances[ring+1+i] = new(1,i+1,Matrix4x4.CreateScale(s.Radius)*Matrix4x4.CreateTranslation(s.Center))
+                        { Material=new(s.Roughness,s.Metal,0,i+1) };
+                }
+                return new(vp,default,0,instances) { Lighting=new SceneLighting(eye,new(.018f),1.25f,lights,spheres),
+                    EnvironmentTexture=5, ReflectionBounces=3, ShadowSamples=live || bench ? 1 : 6,
+                    IndirectSamples=live || bench ? 2 : 16, IndirectStrength=(float)script.Run(3,tick/60) };
+            }
+            if (live)
+            {
+                var clock = Stopwatch.StartNew();
+                int presented = 0;
+                while ((frameLimit == 0 || presented < frameLimit) && !window!.ShouldClose && !window.IsKeyDown(256))
+                {
+                    window.PollEvents();
+                    double tick = 118-Math.Abs(clock.Elapsed.TotalSeconds*60%236-118);
+                    var result = renderer.PresentFrame(Frame(tick));
+                    if (result.Status is VulkanPresentStatus.Failed or VulkanPresentStatus.Unavailable)
+                        throw new InvalidOperationException(result.Error);
+                    if (result.Status == VulkanPresentStatus.Presented) presented++;
+                    if (result.Status == VulkanPresentStatus.RecreateRequired) Thread.Sleep(16);
+                }
+                Console.WriteLine($"Presented {presented} frames.");
+            }
+            else if (bench)
+            {
+                byte[] rgba = new byte[width*height*4];
+                renderer.CollectInto(renderer.SubmitFrame(Frame(0)),rgba);
+                var clock = Stopwatch.StartNew();
+                for (int i=0; i<60; i++)
+                    renderer.CollectInto(renderer.SubmitFrame(Frame(2*i+.5)),rgba);
+                clock.Stop();
+                Console.WriteLine($"640x360, 60 frames, {60000/clock.Elapsed.TotalMilliseconds:F1} fps including readback, " +
+                    $"{renderer.TreeBuilds} BVH build(s), {renderer.TreeRefits} refits.");
+            }
+            else
+            {
+                var image = renderer.Render(Frame(85.5));
+                var linear = new TextureData(width,height,image.Rgba.Span).WithMipmaps().GetMipLevel(1);
+                using var stream = File.Open(output,FileMode.CreateNew,FileAccess.Write);
+                SceneAssetLoader.WritePng(stream,linear.ToSrgb());
+            }
+            Console.WriteLine($"Radiance on {renderer.DeviceName}: {history.Count} snapshots, {sent-history.Count} retries.");
+        }
+    }
+}

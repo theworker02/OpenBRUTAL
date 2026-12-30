@@ -262,6 +262,13 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Spring control
 
+### Radiance motion
+
+- `world.ApplyThruster(id, force, nozzle, seconds)` converts body-local force and nozzle offset to a world impulse. Apply it before stepping a dynamic body with the same timestep. Offset nozzles also produce torque.
+- `timeline.TrySampleSmoothPlanar(id, tick, fraction, out pose)` uses four adjacent samples for monotone cubic interpolation of XY and shortest-arc rotation. A missing outer neighbor selects linear interpolation. Missing bracketing poses or ticks fail without extrapolation.
+- `smootherstep(low, high, x)` uses a clamped quintic transition with zero first and second derivatives at both edges. Use increasing edges.
+- `hermite(start, end, initialSlope, finalSlope, t)` evaluates a cubic with slopes per unit of normalized time. A value of t outside [0,1] extrapolates.
+
 ### Motors and reordered playback
 
 Use `world.ApplyMotor(id, speed, maxTorque, seconds)` before each step to target signed radians per second. The allowed change in angular velocity is torque × timestep × inverse inertia. A zero torque budget lets the shaft coast. Zero-mass bodies reject motor commands.

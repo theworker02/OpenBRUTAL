@@ -12,7 +12,7 @@ layout(push_constant) uniform Draw {
 } drawData;
 layout(location=2) in vec3 worldPosition;
 layout(set=0,binding=2) uniform sampler2D panorama;
-struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; };
+struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; float emission; };
 struct Light { vec4 centerRadius; vec4 power; };
 struct Proxy { vec4 centerRadius; vec4 colorEmitter; };
 layout(std430,set=0,binding=1) readonly buffer Lighting {
@@ -67,7 +67,7 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
             float t = dot(f,q)/det;
             if (t<=0.001 || t>=hit.t) continue;
             if (flag == 2) return true;
-            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w);
+            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w,scene.tree[j+3].w);
             found = true;
         }
     }
@@ -108,34 +108,84 @@ float visibility(vec3 p, vec3 l, float distanceToLight, Light source, int self) 
     return visible;
 }
 
+bool closest(vec3 p, vec3 ray, float rough, int self, out Hit hit, out int sphere, out float coverage) {
+    hit.t = 1e20;
+    sphere = -1;
+    coverage = 1;
+    for (int i=0; i<int(scene.counts.x); ++i) {
+        if (i == self) continue;
+        Proxy s = scene.spheres[i];
+        vec3 offset = s.centerRadius.xyz-p;
+        float along = dot(offset,ray);
+        float r = s.centerRadius.w;
+        vec3 side = offset-along*ray;
+        float disc = r*r-dot(side,side);
+        if (disc <= 0) continue;
+        float t = along-sqrt(disc);
+        if (t <= 0.001 || t >= hit.t) continue;
+        hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1,max(s.colorEmitter.a,0));
+        sphere = i;
+        coverage = smoothstep(0.0,rough,disc/(r*r));
+    }
+    if (traceMeshes(p,ray,4,hit)) {
+        sphere = -1;
+        coverage = 1;
+    }
+    return hit.t < 1e20;
+}
+
+// Cosine-weighted hemisphere quadrature. A diffuse secondary hit sees the direct lights.
+vec3 indirect(vec3 p, vec3 n, int self) {
+    int samples = int(scene.settings.z);
+    vec3 u = normalize(cross(n,abs(n.y)<0.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    vec3 v = cross(n,u);
+    vec3 total = vec3(0);
+    // Stable screen-space rotations break up aligned hemisphere sample boundaries.
+    float rotation = 6.2831853*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+    for (int i=0; i<samples; ++i) {
+        float r2 = (i+0.5)/samples;
+        float angle = rotation+i*2.399963;
+        vec3 ray = sqrt(r2)*(u*cos(angle)+v*sin(angle)) + n*sqrt(1-r2);
+        Hit hit;
+        int sphere;
+        float coverage;
+        if (!closest(p,ray,1,self,hit,sphere,coverage)) {
+            total += environment(ray,0.55);
+            continue;
+        }
+        if (sphere >= 0 && hit.emission > 0) {
+            total += hit.tint;
+            continue;
+        }
+        vec3 at = p+ray*hit.t;
+        vec3 normal = faceforward(hit.normal,ray,hit.normal);
+        vec3 irradiance = vec3(0);
+        for (int j=0; j<int(scene.ambientCount.w); ++j) {
+            Light source = scene.lights[j];
+            vec3 delta = source.centerRadius.xyz-at;
+            float d = max(length(delta),0.001);
+            vec3 l = delta/d;
+            float cosine = dot(normal,l);
+            if (cosine <= 0) continue;
+            float radius = source.centerRadius.w;
+            source.centerRadius.w = 0; // one shadow query per secondary light
+            float visible = visibility(at,l,d,source,sphere);
+            irradiance += source.power.rgb * (visible*cosine/(3.14159265*(d*d+radius*radius)));
+        }
+        total += hit.tint*(hit.emission+(1-hit.mirror)*irradiance);
+    }
+    return total*(scene.settings.w/float(samples));
+}
+
 vec3 reflection(vec3 p, vec3 ray, float rough, int self) {
     vec3 sum = vec3(0);
     float weight = 1;
     for (int depth=0; depth<int(scene.settings.x); ++depth) {
         vec3 sky = environment(ray,rough);
         Hit hit;
-        hit.t = 1e20;
-        int sphere = -1;
-        float coverage = 1;
-        for (int i=0; i<int(scene.counts.x); ++i) {
-            if (i == self) continue;
-            Proxy s = scene.spheres[i];
-            vec3 offset = s.centerRadius.xyz-p;
-            float along = dot(offset,ray);
-            float r = s.centerRadius.w;
-            vec3 side = offset-along*ray;
-            float disc = r*r-dot(side,side);
-            if (disc <= 0) continue;
-            float t = along-sqrt(disc);
-            if (t <= 0.001 || t >= hit.t) continue;
-            hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1);
-            sphere = i;
-            coverage = smoothstep(0.0,rough,disc/(r*r));
-        }
-        if (traceMeshes(p,ray,4,hit)) {
-            sphere = -1;
-            coverage = 1;
-        } else if (sphere == -1) {
+        int sphere;
+        float coverage;
+        if (!closest(p,ray,rough,self,hit,sphere,coverage)) {
             sum += weight*sky;
             break;
         }
@@ -211,6 +261,8 @@ void main() {
         float direct = nl*visibility(p,l,sqrt(d2),light,self)/(d2+radius*radius);
         sum += (diffuse+spec)*light.power.rgb*direct;
     }
+    if (scene.settings.z > 0 && scene.settings.w > 0 && metal < 1)
+        sum += base.rgb*(1-metal)*(1-fresnel(f0,nv))*indirect(p,n,self);
     sum += fresnel(f0,nv)*reflection(p,reflect(-v,n),rough,self)*(1.0-rough);
     vec3 hdr = sum * scene.eyeExposure.w;
     color = vec4(hdr/(1.0+hdr),base.a);

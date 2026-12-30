@@ -21,6 +21,8 @@ public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws)
 {
     public int ReflectionBounces { get; init; } = 1;
+    public int IndirectSamples { get; init; }
+    public float IndirectStrength { get; init; } = 1;
     public int ShadowSamples { get; init; } = 1;
     public int? EnvironmentTexture { get; init; }
     public float EnvironmentRotation { get; init; }
@@ -76,6 +78,7 @@ public static unsafe partial class VulkanRuntime
         private sealed class Slot
         {
             internal int Index, Environment;
+            internal ulong TreeRevision;
             internal ulong Pool,Fence,Framebuffer,QueryPool,Acquire,AcquireFence;
             internal nint Command;
             internal ImageResource Color,Depth;
@@ -494,16 +497,11 @@ public static unsafe partial class VulkanRuntime
                 throw new ArgumentException("Invalid environment or missing scene lighting.");
             if (frame.ReflectionBounces is < 1 or > 8 || frame.ShadowSamples is < 1 or > 16)
                 throw new ArgumentException("Expected 1-8 reflection bounces and 1-16 shadow samples.");
-            Vector4[]? data = null;
-            RayTriangle[] triangles = [];
-            if (frame.Lighting != null)
-            {
-                (data,triangles) = AllocateTree(frame.Draws.Span);
-                data[SceneLighting.Words] = new(frame.ReflectionBounces,frame.ShadowSamples,0,0);
-                frame.Lighting.Data.CopyTo(data,0);
-                data[2].Z = frame.EnvironmentTexture.HasValue ? mipCounts[env] : 0;
-                data[2].W = frame.EnvironmentRotation;
-            }
+            if (frame.IndirectSamples != 0 && frame.Lighting == null)
+                throw new ArgumentException("Indirect light requires SceneLighting.");
+            if (frame.IndirectSamples is < 0 or > 16 || !(frame.IndirectStrength is >= 0 and <= 8))
+                throw new ArgumentException("Expected 0-16 indirect samples and strength in [0,8].");
+            var rays = frame.Lighting == null ? Array.Empty<MeshDraw>() : new MeshDraw[frame.Draws.Length];
             int visible = 0, cursor = 0;
             var draws=new (MeshDraw,Push)[frame.Draws.Length];
             for(int i=0;i<draws.Length;i++)
@@ -526,15 +524,25 @@ public static unsafe partial class VulkanRuntime
                 }
                 if ((draw.Visibility & (MeshVisibility.Shadow | MeshVisibility.Reflection)) != 0)
                 {
-                    if (data == null) throw new ArgumentException("Ray visibility requires SceneLighting.");
-                    PackTriangles(triangles,draw,ref cursor);
+                    if (frame.Lighting == null) throw new ArgumentException("Ray visibility requires SceneLighting.");
+                    rays[cursor++] = draw;
                 }
                 if ((draw.Visibility & MeshVisibility.Camera) == 0 || Outside(draw.Mesh,mvp)) continue;
                 draws[visible++]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,m.M41),
                     N1=new(normal.M21,normal.M22,normal.M23,m.M42),N2=new(normal.M31,normal.M32,normal.M33,m.M43),
                     Light=packed});
             }
-            if (cursor != 0) BuildTree(data!,triangles,0,cursor,0);
+            Vector4[]? data = null;
+            if (frame.Lighting != null)
+            {
+                data = UpdateTree(rays.AsSpan(0,cursor));
+                frame.Lighting.Data.CopyTo(data,0);
+                data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords);
+                data[2].Z = frame.EnvironmentTexture.HasValue ? mipCounts[env] : 0;
+                data[2].W = frame.EnvironmentRotation;
+                data[SceneLighting.Words] = new(frame.ReflectionBounces,frame.ShadowSamples,
+                    frame.IndirectSamples,frame.IndirectStrength);
+            }
             Array.Resize(ref draws,visible);
             return new(draws,data,env);
         }
@@ -544,7 +552,9 @@ public static unsafe partial class VulkanRuntime
             {
                 EnsureCapacity(s,(uint)data.Length*16);
                 BindEnvironment(s,prepared.Environment);
-                WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(data.AsSpan()));
+                int words = s.TreeRevision == revision ? HeaderWords : data.Length;
+                WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(data.AsSpan(0,words)));
+                s.TreeRevision = revision;
             }
             var draws = prepared.Draws;
             nint cmd=s.Command;
@@ -593,14 +603,24 @@ public static unsafe partial class VulkanRuntime
         }
         public SceneImage Collect(FrameTicket ticket)
         {
+            var pixels = new byte[checked(Width*Height*4)];
+            var gpu = CollectInto(ticket,pixels);
+            return new(Width,Height,pixels,gpu);
+        }
+
+        /// <summary>Wait for a frame and reuse caller-owned RGBA storage. Returns GPU milliseconds when available.</summary>
+        public double? CollectInto(FrameTicket ticket, Span<byte> destination)
+        {
+            int length = checked(Width*Height*4);
+            if (destination.Length < length) throw new ArgumentException("RGBA destination too small.",nameof(destination));
             CheckUsable();if(ticket.Renderer!=owner||(uint)ticket.Slot>=(uint)slots.Length)throw new ArgumentException("Foreign frame ticket.",nameof(ticket));
             var s=slots[ticket.Slot];if(!s.Busy||s.Serial!=ticket.Serial)throw new InvalidOperationException("Stale or already collected frame ticket.");
             try
             {
                 Wait(s.Fence);s.Pending=false;
                 double? gpu=GpuTime(s);void* p=null;Check(D<vkMapMemory>()(device,s.Readback.Memory,0,s.Readback.Size,0,&p),"vkMapMemory(scene readback)");
-                byte[] pixels;try{pixels=new ReadOnlySpan<byte>(p,checked((int)s.Readback.Size)).ToArray();}finally{D<vkUnmapMemory>()(device,s.Readback.Memory);}
-                s.Busy=false;return new(Width,Height,pixels,gpu);
+                try{new ReadOnlySpan<byte>(p,length).CopyTo(destination);}finally{D<vkUnmapMemory>()(device,s.Readback.Memory);}
+                s.Busy=false;return gpu;
             }
             catch{faulted=true;throw;}
         }

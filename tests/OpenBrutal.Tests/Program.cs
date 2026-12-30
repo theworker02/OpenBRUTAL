@@ -116,6 +116,26 @@ var tests = new (string Name, Func<Task> Run)[]
         Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[new(default,new(-1))],[]));
         Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[],[new(default,0,default)]));
     })),
+    ("Radiance script curves, local thrust and angular momentum",Sync(()=>{
+        Eq(.103515625,BrutalScript.Parse("return smootherstep(0,1,0.25);").Run());
+        Eq(.625,BrutalScript.Parse("return hermite(0,1,1,0,0.5);").Run());
+        var world = new RigidWorld2D();
+        int id = world.AddCircle(new(default,Angle:MathF.PI/2),1,2);
+        world.ApplyThruster(id,new(4,0),Vector2.UnitY,.5f);
+        True(Vector2.Distance(world[id].Velocity,Vector2.UnitY)<1e-5);
+        True(Math.Abs(world[id].AngularVelocity+2)<1e-5);
+        Throws<ArgumentException>(()=>world.ApplyThruster(id,new(float.NaN,0),default,1));
+    })),
+    ("Cubic planar playback handles reversals, seams and incomplete windows",Sync(()=>{
+        var history = new SnapshotTimeline();
+        history.Append(new(0,[new(7,new(0,0,3))]));
+        history.Append(new(1,[new(7,new(1,0,3.1f))]));
+        history.Append(new(2,[new(7,new(2,0,-3.1f))]));
+        True(history.TrySampleSmoothPlanar(7,1,.5,out var edge) && edge.X==1.5f);
+        history.Append(new(3,[new(7,new(1,0,-3))]));
+        True(history.TrySampleSmoothPlanar(7,1,.5,out var p) && p.X==1.625f && Math.Abs(p.Z)>3.13f);
+        True(!history.TrySampleSmoothPlanar(7,3,.5,out _));
+    })),
     ("Torus wraps UV seams and preserves outward winding",Sync(()=>{
         var mesh=MeshData.Torus(.1f,24,8);
         Eq(24*8*6,mesh.Indices.Length);
@@ -200,6 +220,23 @@ var tests = new (string Name, Func<Task> Run)[]
             int Pixel(SceneImage image,int c=0)=>image.Rgba.Span[(48*96+48)*4+c];
             Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.All) with { ReflectionBounces=9 }));
             Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.All) with { ShadowSamples=0 }));
+            var diffuse = Frame(MeshVisibility.None) with {
+                Lighting=new SceneLighting(new(0,0,2),default,1,[],[]), IndirectSamples=4 };
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(diffuse with { IndirectSamples=17 }));
+            var ambient=renderer.Render(diffuse);
+            var unlit=renderer.Render(diffuse with { IndirectStrength=0 });
+            True(Pixel(ambient)>Pixel(unlit)+80 && renderer.TreeReuses>0);
+            var panel = diffuse.Draws.ToArray();
+            panel[1]=new(0,0,Matrix4x4.CreateScale(8)*Matrix4x4.CreateTranslation(0,0,.75f))
+                { Material=new(.8f,0,2), Visibility=MeshVisibility.Reflection, ReflectionColor=Vector3.UnitY };
+            var bounce = renderer.Render(diffuse with { Draws=panel });
+            True(Pixel(bounce,1)>120 && Pixel(bounce)<20);
+            // A non-emissive green wall transfers light from a point source behind the receiver.
+            panel[1] = panel[1] with { Material=new(.8f,0) };
+            var transfer = diffuse with { Draws=panel,
+                Lighting=new SceneLighting(new(0,0,2),default,1,[new(new(0,0,-1),new(24))],[]) };
+            var reflectedLight = renderer.Render(transfer);
+            True(Pixel(reflectedLight,1)>50 && Pixel(reflectedLight)<20);
             var dense=Frame(MeshVisibility.Reflection,mesh:2,mirror:true);
             var instances=dense.Draws.ToArray().ToList();
             instances[1]=instances[1] with { Model=Matrix4x4.CreateScale(.2f)*Matrix4x4.CreateTranslation(0,0,.75f) };
@@ -209,6 +246,16 @@ var tests = new (string Name, Func<Task> Run)[]
             var empty=renderer.SubmitFrame(Frame(MeshVisibility.None,mirror:true));
             True(Pixel(renderer.Collect(empty))>100);
             True(Pixel(renderer.Collect(large),2)>100);
+            var moving = instances.ToArray();
+            var animated = dense with { Draws=moving };
+            renderer.Render(animated);
+            var builds = renderer.TreeBuilds;
+            moving[1] = moving[1] with { Model=Matrix4x4.CreateTranslation(10,0,0) };
+            var ticket = renderer.SubmitFrame(animated);
+            Throws<ArgumentException>(()=>renderer.CollectInto(ticket,new byte[1]));
+            var pixels = new byte[96*96*4];
+            renderer.CollectInto(ticket,pixels);
+            True(pixels[(48*96+48)*4]>100 && renderer.TreeRefits>0 && renderer.TreeBuilds==builds);
 
             var path=Frame(MeshVisibility.Reflection,mirror:true);
             var surfaces=path.Draws.ToArray().ToList();

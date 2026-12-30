@@ -9,10 +9,19 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--relay" or "--lumen" or "--forge" or "--solstice" or "--eclipse", ..])
+if (args is ["--relay" or "--lumen" or "--forge" or "--solstice" or "--eclipse" or "--radiance", ..])
 {
     try
     {
+        if (args[0] == "--radiance")
+        {
+            int frames = 0;
+            if (args.Length is < 3 or > 4 || (args.Length == 4 &&
+                (args[2] != "--live" || !int.TryParse(args[3],out frames) || frames <= 0)))
+                throw new ArgumentException("Usage: --radiance file.obr new.png|--live [frames]|--bench");
+            RadianceDemo.Run(args[1],args[2],frames);
+            return 0;
+        }
         if (args[0] == "--eclipse")
         {
             int tick = 118;

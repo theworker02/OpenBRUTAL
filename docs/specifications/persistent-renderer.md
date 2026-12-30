@@ -49,9 +49,19 @@ With `SceneLighting`, combine `Camera` (1), `Shadow` (2) and `Reflection` (4). A
 
 ### Storage and traversal
 
-The CPU rebuilds a world-space BVH on every lit submission. Each split sorts triangle centers along the longest bounds axis and divides at the median. Leaves hold up to six triangles. An escape offset points beyond each subtree so a missed bounding box skips all its descendants without a GPU traversal stack. The shader accepts two-sided intersections farther than 0.001 world units.
+The first lit submission builds a world-space BVH. Identical ray draws reuse it. For matching mesh IDs in the same order, changed transforms or materials update the affected triangles and refit bounds from the leaves up. The renderer rebuilds after 120 consecutive refits or a topology change. A frame slot that already holds the current geometry revision receives only the lighting header. `TreeBuilds`, `TreeRefits` and `TreeReuses` count preparation work. Each split sorts triangle centers along the longest bounds axis and divides at the median. Leaves hold up to six triangles. An escape offset points beyond each subtree so a missed bounding box skips all its descendants without a GPU traversal stack. The shader accepts two-sided intersections farther than 0.001 world units.
 
 The frame uses an 800-byte header, 32 bytes per node and 64 bytes per triangle. The former 32-group and 288-triangle caps are gone. `renderer.MaxRayBufferBytes` reports the smaller of the device storage range and the managed span byte limit. A frame exceeding this range fails during preparation. Available host and device memory, mesh import limits and the existing 16,384-draw limit still apply. The renderer keeps CPU mesh data and temporary build arrays. Each slot grows its own buffer as needed and reuses it after its fence completes.
+
+### Indirect lighting
+
+Set `SceneFrame.IndirectSamples` to 1–16 and supply `SceneLighting`. Zero disables diffuse tracing by default. `IndirectStrength` scales the contribution from zero to eight and defaults to one.
+
+Each nonmetallic receiver traces cosine-weighted hemisphere rays. The first hit uses the same BVH and sphere proxies as reflections. Triangle hits use linear `ReflectionColor` as their diffuse color and the material's emission multiplier. The secondary surface receives direct illumination with one shadow query per front-facing light. Misses sample the environment. The shader combines the result with diffuse albedo and Fresnel weighting.
+
+This estimates one diffuse bounce in a Vulkan fragment shader. It requires no hardware ray tracing extensions. Samples rotate per screen pixel to break up banding. Low counts can leave grain in motion. There is no temporal denoiser. Large moving scenes can benefit from simpler reflection meshes.
+
+For offscreen playback, allocate a byte array of at least `Width * Height * 4` once. Call `renderer.CollectInto(ticket, pixels)` to reuse it after submission. A short destination fails before consuming the ticket. A successful call returns optional GPU milliseconds and frees the slot.
 
 ### Controlling quality
 

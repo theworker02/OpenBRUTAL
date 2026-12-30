@@ -60,7 +60,21 @@ public sealed class SnapshotTimeline
     public bool TrySamplePlanar(int id, ulong tick, double fraction, out Vector3 pose, ulong maxGap = 1) =>
         Sample(id,tick,fraction,out pose,maxGap,true);
 
-    private bool Sample(int id, ulong tick, double fraction, out Vector3 position, ulong maxGap, bool planar)
+    /// <summary>Monotone cubic interpolation between adjacent planar updates. Falls back to linear at boundaries.</summary>
+    public bool TrySampleSmoothPlanar(int id, ulong tick, double fraction, out Vector3 pose) =>
+        Sample(id,tick,fraction,out pose,1,true,true);
+
+    private static double Cubic(double a, double b, double c, double d, double t, bool angle = false)
+    {
+        static double Slope(double left, double right) =>
+            left*right <= 0 ? 0 : 2*left*right/(left+right);
+        double Delta(double x) => angle ? Math.IEEERemainder(x,Math.Tau) : x;
+        double step = Delta(c-b);
+        double m0 = Slope(Delta(b-a),step), m1 = Slope(step,Delta(d-c));
+        return Delta(b + t*(m0 + t*(3*step-2*m0-m1 + t*(m0+m1-2*step))));
+    }
+
+    private bool Sample(int id, ulong tick, double fraction, out Vector3 position, ulong maxGap, bool planar, bool smooth=false)
     {
         if (!(fraction >= 0 && fraction < 1)) throw new ArgumentOutOfRangeException(nameof(fraction));
         position = default;
@@ -76,6 +90,13 @@ public sealed class SnapshotTimeline
             if (gap > maxGap || !Find(right, id, out var b)) return false;
             // Subtract ticks as integers before converting to preserve sub-tick precision.
             double t = (tick - left.Tick + fraction) / gap;
+            if (smooth && age+1 < Count && age >= 2 && left.Tick-At(age+1).Tick == 1 &&
+                At(age-2).Tick-right.Tick == 1 && Find(At(age+1),id,out var prev) && Find(At(age-2),id,out var next))
+            {
+                position = new((float)Cubic(prev.X,a.X,b.X,next.X,t),
+                    (float)Cubic(prev.Y,a.Y,b.Y,next.Y,t),(float)Cubic(prev.Z,a.Z,b.Z,next.Z,t,true));
+                return true;
+            }
             position = new((float)double.Lerp(a.X,b.X,t), (float)double.Lerp(a.Y,b.Y,t),
                 planar ? (float)Math.IEEERemainder(a.Z+t*Math.IEEERemainder((double)b.Z-a.Z,Math.Tau),Math.Tau)
                        : (float)double.Lerp(a.Z,b.Z,t));
