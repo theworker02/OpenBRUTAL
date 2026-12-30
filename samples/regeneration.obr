@@ -1,0 +1,19 @@
+# Repeated recovery pulses stop at the cap. Poison weakens recovery below half health.
+input health;
+input pulses;
+input poisoned;
+const cap = 100;
+if (health <= 0 || health >= cap) {
+    return clamp(health, 0, cap);
+}
+repeat (pulses) {
+    let amount = 8;
+    if (poisoned && health < 50) {
+        amount /= 2;
+    } else {
+        amount += 2;
+    }
+    health += amount;
+    if (health >= cap) { return cap; }
+}
+return health;

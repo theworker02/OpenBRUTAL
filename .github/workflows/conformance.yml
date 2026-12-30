@@ -1,0 +1,28 @@
+name: Lua 5.4 conformance
+on:
+  push:
+    branches: [lua]
+  pull_request:
+    branches: [lua]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Test runtime, collision replay and packet compatibility
+        shell: bash
+        run: |
+          lua5.4 tests/run.lua
+          lua5.4 tests/physics.lua
+          lua5.4 tests/wire.lua
+          lua5.4 main.lua --script samples/health.obr 100 40 0.25
+          lua5.4 main.lua --scene samples/photon.obr 360 replay.svg
+          cmp preview.svg replay.svg
