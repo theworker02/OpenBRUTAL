@@ -19,6 +19,7 @@ using OpenBrutal.Physics;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("KTX 1 RGBA8 loading", Sync(KtxTests.Run)),
     ("script optics, gloss and cosine oscillation have defined limits", Sync(()=>{
         Near(.04f,(float)BrutalScript.Parse("return reflectance(1.5);").Run());
         Eq(1d,BrutalScript.Parse("return iorFresnel(0,1.5);").Run());
