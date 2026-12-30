@@ -29,7 +29,7 @@ public static class GlbMesh
         if (header.Length < 8 || BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != type)
             throw new FormatException("Unexpected GLB chunk.");
         int length = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (length <= 0 || length % 4 != 0 || length > remaining.Length - 8)
+        if (length < 0 || length % 4 != 0 || length > remaining.Length - 8)
             throw new FormatException("Invalid GLB chunk length.");
         var chunk = remaining.Slice(8, length);
         remaining = remaining[(8 + length)..];
@@ -45,7 +45,13 @@ public static class GlbMesh
         var json = Chunk(ref remaining, 0x4E4F534A);
         if (json.Length > 8 * 1024 * 1024) throw new FormatException("GLB metadata too large.");
         var binary = Chunk(ref remaining, 0x004E4942).Span;
-        if (!remaining.IsEmpty) throw new FormatException("Extra GLB chunks are unsupported.");
+        while (!remaining.IsEmpty)
+        {
+            if (remaining.Length < 8) throw new FormatException("Invalid GLB chunk header.");
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(remaining.Span[4..]);
+            if (type == 0x4e4f534a || type == 0x004e4942) throw new FormatException("Duplicate GLB chunk.");
+            _ = Chunk(ref remaining, type);
+        }
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         var buffers = root.GetProperty("buffers");
@@ -56,22 +62,23 @@ public static class GlbMesh
         int size = Int(buffers[0], "byteLength");
         if (size <= 0 || binary.Length - size is < 0 or > 3) throw new FormatException("Invalid binary length.");
         var primitive = root.GetProperty("meshes")[meshIndex].GetProperty("primitives")[primitiveIndex];
-        if (Int(primitive, "mode", 4) != 4) throw new FormatException("Expected TRIANGLES.");
+        int mode = Int(primitive, "mode", 4);
+        if (mode is not (4 or 5 or 6)) throw new FormatException("Expected triangle primitive.");
         var attributes = primitive.GetProperty("attributes");
 
-        Accessor Get(JsonElement index, string type, int elements)
+        Accessor Get(JsonElement index, string type, int elements, bool normalizedUv = false)
         {
             var a = root.GetProperty("accessors")[index.GetInt32()];
             bool scalar = type == "SCALAR";
             int component = Int(a, "componentType");
             int width = component switch
             {
-                5121 when scalar => 1, 5123 when scalar => 2, 5125 when scalar => 4,
+                5121 when scalar || normalizedUv => 1, 5123 when scalar || normalizedUv => 2, 5125 when scalar => 4,
                 5126 when !scalar => 4,
                 _ => throw new FormatException("Unsupported component type.")
             };
             if (a.GetProperty("type").GetString() != type || a.TryGetProperty("sparse", out _) ||
-                (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()))
+                (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()) != (normalizedUv && component != 5126))
                 throw new FormatException("Unsupported accessor format.");
             var view = root.GetProperty("bufferViews")[a.GetProperty("bufferView").GetInt32()];
             int start = Int(view, "byteOffset"), bytes = Int(view, "byteLength");
@@ -89,12 +96,12 @@ public static class GlbMesh
 
         var positions = Get(attributes.GetProperty("POSITION"), "VEC3", 3);
         var normals = Get(attributes.GetProperty("NORMAL"), "VEC3", 3);
-        var uv = attributes.TryGetProperty("TEXCOORD_0", out var coord) ? Get(coord, "VEC2", 2) : default;
+        var uv = attributes.TryGetProperty("TEXCOORD_0", out var coord) ? Get(coord, "VEC2", 2, true) : default;
         if (positions.Count != normals.Count || (uv.Count != 0 && uv.Count != positions.Count))
             throw new FormatException("Mismatched vertex counts.");
         var ids = primitive.TryGetProperty("indices", out var index) ? Get(index, "SCALAR", 1) : default;
         int count = ids.Count == 0 ? positions.Count : ids.Count;
-        if (count % 3 != 0) throw new FormatException("Incomplete triangle.");
+        if (mode == 4 ? count % 3 != 0 : count < 3 || (long)(count - 2) * 3 > 12_000_000) throw new FormatException("Invalid triangle count.");
         var indices = new uint[count];
         for (int i = 0; i < count; i++)
         {
@@ -107,6 +114,17 @@ public static class GlbMesh
             if (indices[i] >= positions.Count) throw new FormatException("Invalid vertex index.");
         }
 
+        if (mode != 4)
+        {
+            var triangles = new uint[(count - 2) * 3];
+            for (int i = 0; i < count - 2; i++)
+            {
+                triangles[3 * i] = mode == 6 ? indices[0] : indices[i + (i & 1)];
+                triangles[3 * i + 1] = mode == 6 ? indices[i + 1] : indices[i + 1 - (i & 1)];
+                triangles[3 * i + 2] = indices[i + 2];
+            }
+            indices = triangles;
+        }
         var vertices = new MeshVertex[positions.Count];
         for (int i = 0; i < vertices.Length; i++)
         {
@@ -115,10 +133,16 @@ public static class GlbMesh
             var t = binary[(uv.Offset + i * uv.Stride)..];
             vertices[i] = new(new Vector3(F(p), F(p[4..]), F(p[8..])),
                 new Vector3(F(n), F(n[4..]), F(n[8..])),
-                uv.Count == 0 ? Vector2.Zero : new Vector2(F(t), F(t[4..])));
+                uv.Count == 0 ? Vector2.Zero : ReadUv(t, uv.Width));
         }
         return new MeshData(vertices, indices);
     }
+
+    private static Vector2 ReadUv(ReadOnlySpan<byte> bytes, int width) =>
+        width == 1 ? new Vector2(bytes[0] / 255f, bytes[1] / 255f) :
+        width == 2 ? new Vector2(BinaryPrimitives.ReadUInt16LittleEndian(bytes) / 65535f,
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[2..]) / 65535f) :
+        new Vector2(F(bytes), F(bytes[4..]));
 
     private static float F(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadSingleLittleEndian(bytes);
 }
