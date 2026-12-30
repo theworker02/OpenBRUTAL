@@ -13,7 +13,7 @@ public static unsafe partial class VulkanRuntime
         public uint MaxRayBufferBytes { get; private set; }
 
         private readonly record struct RayTriangle(Vector3 A, Vector3 B, Vector3 C,
-            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness, int Source, float Emission, Vector2 U, Vector2 V, Vector2 W, int Instance)
+            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness, int Source, float Emission, Vector2 U, Vector2 V, Vector2 W, int Instance, Vector3 Normals)
         {
             public Vector3 Center => (A+B+C)/3;
         }
@@ -117,7 +117,7 @@ public static unsafe partial class VulkanRuntime
         private static long TreeWords(int count)
         {
             if (count == 0) return 0;
-            if (count <= LeafSize) return 2 + 6*count;
+            if (count <= LeafSize) return 2 + 7*count;
             int half = count/2;
             return 2 + TreeWords(half) + TreeWords(count-half);
         }
@@ -149,13 +149,22 @@ public static unsafe partial class VulkanRuntime
                 if (!float.IsFinite(v.LengthSquared())) throw new ArgumentException("Ray transform overflow.");
                 return v;
             }
+            Matrix4x4.Invert(draw.Model,out var inverse);
+            var normalMatrix=Matrix4x4.Transpose(inverse);
+            float Normal(int i)
+            {
+                var n=Vector3.Normalize(Vector3.TransformNormal(mesh.Vertices[(int)mesh.Indices[i]].Normal,normalMatrix));
+                static int Encode(float component) => (int)MathF.Round((component+1)*511.5f);
+                return BitConverter.Int32BitsToSingle(Encode(n.X) | (Encode(n.Y)<<10) | (Encode(n.Z)<<20));
+            }
             Vector2 UV(int i) => mesh.Vertices[(int)mesh.Indices[i]].UV;
             var m = draw.Material ?? new SurfaceMaterial(.5f,0);
             for (int i=0; i<mesh.Indices.Length; i+=3)
             {
                 int source = cursor++;
                 triangles[refit ? permutation[source] : source] = new(World(i),World(i+1),World(i+2),
-                    tint,draw.Visibility,m.Metallic*(1-m.Roughness),m.Roughness,source,m.Emission,UV(i),UV(i+1),UV(i+2),instance);
+                    tint,draw.Visibility,m.Metallic*(1-m.Roughness),m.Roughness,source,m.Emission,UV(i),UV(i+1),UV(i+2),instance,
+                    draw.PathMaterial?.Transmission>0 ? new(Normal(i),Normal(i+1),Normal(i+2)) : default);
             }
         }
 
@@ -204,6 +213,7 @@ public static unsafe partial class VulkanRuntime
                     data[HeaderWords+next++] = new(t.Tint,t.Emission);
                     data[HeaderWords+next++] = new(t.U.X,t.U.Y,t.V.X,t.V.Y);
                     data[HeaderWords+next++] = new(t.W,t.Instance,0);
+                    data[HeaderWords+next++] = new(t.Normals,0);
                 }
             }
             data[node] = new(lo,BitConverter.Int32BitsToSingle(next));

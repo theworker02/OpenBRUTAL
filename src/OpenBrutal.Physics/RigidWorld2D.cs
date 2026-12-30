@@ -163,6 +163,18 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { AngularVelocity = spin };
     }
 
+    /// <summary>Track the shortest arc with an exponential response, speed limit and torque budget.</summary>
+    public void ApplyAngleDrive(int id, float target, float halfLife, float maxSpeed, float maxTorque, float seconds)
+    {
+        if (!float.IsFinite(target)) throw new ArgumentOutOfRangeException(nameof(target));
+        if (!(halfLife>0 && float.IsFinite(halfLife))) throw new ArgumentOutOfRangeException(nameof(halfLife));
+        if (!(maxSpeed>=0 && float.IsFinite(maxSpeed))) throw new ArgumentOutOfRangeException(nameof(maxSpeed));
+        if (!(seconds>0 && float.IsFinite(seconds))) throw new ArgumentOutOfRangeException(nameof(seconds));
+        double arc=Math.IEEERemainder((double)target-this[id].Angle,Math.Tau);
+        double speed=-arc*double.ExpM1(-Math.Log(2)*seconds/halfLife)/seconds;
+        ApplyMotor(id,(float)Math.Clamp(speed,-maxSpeed,maxSpeed),maxTorque,seconds);
+    }
+
     /// <summary>Follow a moving anchor. Without saturation, positional error halves every halfLife seconds.</summary>
     public void ApplyTrackingDrive(int id, Vector2 anchor, Vector2 feedForward, float halfLife, float maxForce, float seconds)
     {

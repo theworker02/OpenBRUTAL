@@ -70,6 +70,34 @@ var tests = new (string Name, Func<Task> Run)[]
         foreach(float bad in new[]{32f,-32.1f,float.NaN,float.PositiveInfinity})
             Throws<ArgumentOutOfRangeException>(()=>CompactSnapshot.Encode(0,[new(1,new(bad,0,0))]));
     })),
+    ("Script refraction normalizes rays and detects total internal reflection",Sync(()=>{
+        True(Math.Abs(BrutalScript.Parse("return refractX(3,-4,0,1,0.5);").Run()-.3)<1e-10);
+        True(Math.Abs(BrutalScript.Parse("return refractY(3,-4,0,-1,0.5);").Run()+Math.Sqrt(.91))<1e-10);
+        Eq(0d,BrutalScript.Parse("return refractX(4,-3,0,1,1.5);").Run());
+        Throws<ArgumentException>(()=>BrutalScript.Parse("return refractY(0,0,0,1,1);").Run());
+    })),
+    ("Angle drive takes the shortest arc with torque and speed limits",Sync(()=>{
+        var w=new RigidWorld2D();
+        int id=w.AddCircle(new(default,Angle:3),1,2);
+        w.ApplyAngleDrive(id,-3,.1f,.5f,1,.1f);
+        True(Math.Abs(w[id].AngularVelocity-.1f)<1e-5);
+        w.ApplyAngleDrive(id,-3,.1f,.5f,100,.1f);
+        Eq(.5f,w[id].AngularVelocity);
+        Throws<ArgumentOutOfRangeException>(()=>w.ApplyAngleDrive(id,-3,0,1,1,1));
+    })),
+    ("Grouped playback holds all actors together and never publishes partial data",Sync(()=>{
+        var h=new SnapshotTimeline();
+        h.Append(new(1,[new(1,new(1,0,0))]));
+        h.Append(new(2,[new(1,new(2,0,0)),new(2,new(7,0,0))]));
+        Vector3[] group=new Vector3[2];
+        True(h.TryPlayPlanarGroup([1,2],group,5,0,2));
+        True(group[0].X==2 && group[1].X==7);
+        h.Append(new(3,[new(1,new(3,0,0)),new(2,new(6,0,0))]));
+        True(!h.TryPlayPlanarGroup([1,3],group,6,0,2));
+        True(group[0].X==2 && group[1].X==7);
+        True(h.TryPlayPlanarGroup([1,2],group,6,0,2));
+        True(group[0].X==4 && group[1].X==5);
+    })),
     ("Tracking drive halves error independently of step size and limits force",Sync(()=>{
         foreach (int steps in new[]{1,10})
         {
@@ -283,8 +311,13 @@ var tests = new (string Name, Func<Task> Run)[]
         bool required=Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_RAY_QUERY")=="1";
         foreach(var backend in new[]{RayBackend.Portable,required ? RayBackend.RequireHardware : RayBackend.PreferHardware})
         {
-            var status=VulkanRuntime.SceneRenderer.TryCreate(65,65,[MeshData.Quad()],
-                [TextureData.Solid(0,0,0),new TextureData(2,1,[255,0,0,45,0,255,0,240])],
+            var textures=Enumerable.Range(0,257).Select(i=>TextureData.Solid((byte)i,0,0)).ToArray();
+            textures[1]=new TextureData(2,1,[255,0,0,45,0,255,0,240]);
+            textures[2]=TextureData.Solid(255,128,136);
+            textures[3]=new TextureData(1,1,[128,128,255,255],true);
+            textures[4]=new TextureData(2,1,[255,0,0,255,0,0,0,255]).WithMipmaps();
+            textures[256]=TextureData.Solid(255,255,255);
+            var status=VulkanRuntime.SceneRenderer.TryCreate(65,65,[MeshData.Quad(),MeshData.Cube()],textures,
                 TextureFilter.Nearest,out var renderer,out var error,backend:backend);
             if(status==VulkanSmokeStatus.Unavailable && !required &&
                 Environment.GetEnvironmentVariable("OPENBRUTAL_REQUIRE_VULKAN")!="1")return;
@@ -308,6 +341,32 @@ var tests = new (string Name, Func<Task> Run)[]
                 var tiled=renderer.Render(Wall(panel with {PathMaterial=new(new(2,1))}));
                 True(Red(tiled,18)==0 && Red(tiled,46)>=126);
                 Throws<ArgumentException>(()=>renderer.Render(Wall(panel with {PathMaterial=new(Vector2.Zero)})));
+                var white=panel with {Texture=256,PathMaterial=new(Vector2.One)};
+                int tagged=Red(renderer.Render(Wall(white with {Texture=3})));
+                True(tagged is >=43 and <=47);
+                var mip=white with {Texture=4,PathMaterial=new(Vector2.One,LodBias:1)};
+                True(Red(renderer.Render(Wall(mip))) is >=83 and <=87);
+                var many=Enumerable.Range(0,12).Select(i=>white with {
+                    Texture=i,Model=Matrix4x4.CreateTranslation(10+i,0,0)}).Append(white).ToArray();
+                True(Red(renderer.Render(Wall(white) with {Draws=many}))>=126);
+                var lit=Wall(white with {Material=new(1,0)}) with {
+                    Lighting=new SceneLighting(eye,default,1,[new(eye,new Vector3(30))],[]) };
+                int flat=Red(renderer.Render(lit));
+                var bump=lit.Draws.Span[0] with {PathMaterial=new(Vector2.One,NormalTexture:2)};
+                True(flat>100 && Red(renderer.Render(lit with {Draws=new[]{bump}}))<40);
+                Throws<ArgumentException>(()=>renderer.Render(Wall(white with {PathMaterial=new(Vector2.One,NormalTexture:3)})));
+                var glass=new MeshDraw(1,256,Matrix4x4.Identity) {
+                    Visibility=MeshVisibility.All,PathMaterial=new(Vector2.One,Transmission:1,Ior:1) };
+                var behind=white with {Model=Matrix4x4.CreateTranslation(0,0,-1),Visibility=MeshVisibility.Reflection};
+                var through=Wall(glass) with {Draws=new[]{glass,behind},PathDepth=3};
+                True(Red(renderer.Render(through))>=126);
+                True(Red(renderer.Render(through with {PathDepth=2}))==0);
+                // A slab bends the ray at x=43 onto the narrow emitter behind its right edge.
+                var edge=behind with {Model=Matrix4x4.CreateTranslation(-.035f,0,-1)};
+                var dense=glass with {PathMaterial=new(Vector2.One,Transmission:1,Ior:2)};
+                True(Red(renderer.Render(through with {Draws=new[]{glass,edge}}),43)==0);
+                True(Red(renderer.RenderAccumulated(through with {Draws=new[]{dense,edge}},16),43)>65);
+                Throws<ArgumentException>(()=>renderer.Render(Wall(glass with {PathMaterial=new(Vector2.One,Ior:.5f)})));
                 var first=renderer.SubmitFrame(Frame(0));
                 var next=renderer.SubmitFrame(Frame(1));
                 True(Red(renderer.Collect(next))==0);

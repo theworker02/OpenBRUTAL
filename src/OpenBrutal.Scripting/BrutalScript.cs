@@ -997,7 +997,7 @@ public sealed partial class BrutalScript
                 "triangle" or "ease" => 1,
                 "checker2" or "tileEdge" or "panoramaU" or "halton" or "pingPong" or "wrap" or "deltaAngle" => 2,
                 "decay" or "smootherstep" or "smoothstep" or "mixAngle" or "inverseLerp" => 3,
-                "remapClamped" or "hermite" => 5,
+                "refractX" or "refractY" or "remapClamped" or "hermite" => 5,
                 "bezier" or "damp" => 4,
                 "rotateX" or "rotateY" => 3,
                 "lengthSq2" => 2,
@@ -1094,6 +1094,8 @@ public sealed partial class BrutalScript
                         "lengthSq2" => a * a + b * b,
                         "circleSdf" => c > 0 ? double.Hypot(a, b) - c : throw new ArgumentOutOfRangeException("radius"),
                         "boxSdf" => BoxDistance(a, b, c, d),
+                        "refractX" => RefractAxis(a,b,c,d,args[4](frame)),
+                        "refractY" => RefractAxis(b,a,d,c,args[4](frame)),
                         "reflectX" => ReflectAxis(a, b, c, d),
                         "reflectY" => ReflectAxis(b, a, d, c),
                         "pulse" => c is >= 0 and <= 1 ? (Wrap(a, b) < b * c ? 1 : 0)

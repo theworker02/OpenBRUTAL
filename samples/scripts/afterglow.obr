@@ -1,12 +1,12 @@
-# Velocity targets, ring motor and indirect gain
+# Velocity targets, ring target angle and indirect gain
 input channel;
 input time;
 if (channel == 0) { return 0.9 * cos(2 * time); }
 if (channel == 1) { return -1.2 * cos(1.7 * time); }
-if (channel == 2) { return 1.2 + sin(time); }
+if (channel == 2) { return 1.7 * sin(1.6 * time); }
 if (channel == 3) { return 0.9; }
 # Path depth, samples per frame, history length and filter radius
-if (channel == 4) { return 5; }
+if (channel == 4) { return 7; }
 if (channel == 5) { return 2; }
 if (channel == 6) { return 32; }
 if (channel == 7) { return 2; }
@@ -17,5 +17,9 @@ if (channel == 10) { return remapClamped(sin(time), -1, 1, -1.6, 1.6); }
 if (channel == 11) { return 0.82; }
 if (channel == 12) { return checker2(floor(time / 128), floor(time / 32768)); }
 if (channel == 13) { return tileEdge((time + 0.5) / 128, (floor(time / 256) + 0.5) / 128); }
+# Glass index, transmission and bevel strength
+if (channel == 14) { return 1.46; }
+if (channel == 15) { return 0.96; }
+if (channel == 16) { return 0.65; }
 # Low-discrepancy emitter heights
 return 1.1 + 3.5 * halton(channel - 19, 3);

@@ -1,5 +1,7 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Trace closed glass meshes with refraction and total internal reflection. Add tangent-space normal mapping and replace both texture count caps with a storage-backed table.
+- Add `refractX`, `refractY`, torque-limited angle tracking and grouped UDP pose playback. Update the Afterglow scene and measurements.
 - Trace repeating UV maps, packed roughness and clearcoat through camera and reflected hits. Reproject moving meshes by instance.
 - Add script functions `checker2` and `tileEdge`, a force-limited tracking drive and a configurable prediction horizon for packet stalls.
 - Add Afterglow with full camera-ray paths on both Vulkan backends, temporal accumulation, motion rejection and a cross-bilateral resolve.

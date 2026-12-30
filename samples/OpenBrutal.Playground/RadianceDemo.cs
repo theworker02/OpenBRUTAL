@@ -30,6 +30,24 @@ internal static class RadianceDemo
         return new TextureData(side,side,pixels).WithMipmaps();
     }
 
+    private static TextureData Bevels()
+    {
+        const int side=256;
+        var pixels=new byte[side*side*4];
+        static float Slope(int x) => (x%128) switch { 0 or 1 => -.45f, 126 or 127 => .45f, _ => 0 };
+        for (int y=0;y<side;y++)
+        for (int x=0;x<side;x++)
+        {
+            var n=Vector3.Normalize(new(Slope(x),Slope(y),1));
+            int i=4*(x+y*side);
+            pixels[i]=(byte)MathF.Round((1+n.X)*127.5f);
+            pixels[i+1]=(byte)MathF.Round((1+n.Y)*127.5f);
+            pixels[i+2]=(byte)MathF.Round((1+n.Z)*127.5f);
+            pixels[i+3]=255;
+        }
+        return new TextureData(side,side,pixels).WithMipmaps();
+    }
+
     public static void Run(string file, string output, int frameLimit, bool photon=false, RayBackend backend=RayBackend.Portable, bool afterglow=false)
     {
         var script = BrutalScript.Parse(File.ReadAllText(file));
@@ -55,7 +73,8 @@ internal static class RadianceDemo
                         new((float)script.Run(i,tick*dt),(float)script.Run(8+i,tick*dt)),.65f,2.6f,dt);
                 else world.ApplyThruster(i,new((float)script.Run(i,tick*dt),0),new(0,.14f),dt);
             }
-            world.ApplyMotor(2,(float)script.Run(2,tick*dt),2,dt);
+            if (afterglow) world.ApplyAngleDrive(2,(float)script.Run(2,tick*dt),.18f,3,5,dt);
+            else world.ApplyMotor(2,(float)script.Run(2,tick*dt),2,dt);
             world.Step(dt,default);
             var poses = new Pose[3];
             for (int i=0; i<3; i++) poses[i] = new(i,new(world[i].Position,world[i].Angle));
@@ -101,6 +120,10 @@ internal static class RadianceDemo
             double Sample(int channel,int index) => script.Run(channel,index);
             textures[0]=Inlay(Sample,false);
             textures[3]=Inlay(Sample,true);
+            textures=[..textures,Bevels(),TextureData.Solid(224,251,255)];
+            // Each pin light has its own map, including indices above the old sampler limit.
+            textures=[..textures,..Enumerable.Range(0,16).Select(i=>
+                TextureData.Solid(255,(byte)(165+6*i),(byte)(255-4*i)))];
         }
         var status = VulkanRuntime.SceneRenderer.TryCreate(width,height,meshes,textures,TextureFilter.Trilinear,
             out var renderer,out var error,window:window,backend:backend);
@@ -117,7 +140,7 @@ internal static class RadianceDemo
                 var model = Matrix4x4.CreateScale(size)*Matrix4x4.CreateTranslation(position);
                 draws.Add(new(0,color,model) { Material=new(.21f,color==0 ? .57f : .08f,emission),
                     Visibility=MeshVisibility.All, ReflectionColor=palette[color],
-                    PathMaterial=afterglow && color==0 ? new(new(6,7),coat,true,1) : null });
+                    PathMaterial=afterglow && color==0 ? new(new(6,7),coat,true,1,6,(float)script.Run(16,0)) : null });
             }
             Box(0,new(18,.1f,20),new(0,-.05f,0));
             Box(4,new(18,12,.2f),new(0,4,-4));
@@ -137,6 +160,7 @@ internal static class RadianceDemo
                 {
                     float y=(float)script.Run(20+i,0);
                     Box(i%2+1,new(.058f,.058f,.058f),new((i-7.5f)*.44f,y,-3.7f),6);
+                    draws[^1]=draws[^1] with {Texture=8+i,PathMaterial=new(Vector2.One)};
                 }
                 for (int i=0;i<2;i++)
                 {
@@ -160,6 +184,9 @@ internal static class RadianceDemo
             for (int i=0; i<4; i++) draws.Add(default);
             var instances = draws.ToArray();
             var center = new Vector3(0,1.55f,0);
+            var group=new Vector3[3];
+            var glass=afterglow ? new PathSurface(Vector2.One,Transmission:(float)script.Run(15,0),
+                Ior:(float)script.Run(14,0)) : null;
             double lead = 0;
             SceneFrame Frame(double tick)
             {
@@ -169,11 +196,14 @@ internal static class RadianceDemo
                     vp=SceneCamera.Perspective(eye,new(0,1.35f,0),.6f,16f/9);
                 }
                 var whole = (ulong)tick;
+                if (afterglow && live && !history.TryPlayPlanarGroup([0,1,2],group,whole,tick-whole,2) &&
+                    !history.TryPlayPlanarGroup([0,1,2],group,whole,tick-whole,0,0))
+                    throw new InvalidDataException("Missing a complete pose group.");
                 Vector3 PoseAt(int id)
                 {
                     if (photon && live)
                     {
-                        if (afterglow && history.TryPlayPlanar(id,whole,tick-whole,2,out var delayed,1.5)) return delayed;
+                        if (afterglow) return group[id];
                         if (history.TryPredictPlanar(id,lead,out var predicted) ||
                             history.TryPredictPlanar(id,0,out predicted)) return predicted;
                     }
@@ -201,7 +231,13 @@ internal static class RadianceDemo
                     instances[ring+1+i] = new(1,i+1,Matrix4x4.CreateScale(s.Radius)*Matrix4x4.CreateTranslation(s.Center))
                         { Material=new(s.Roughness,s.Metal,0,i+1) };
                 }
-                return new(vp,default,0,instances) { Lighting=new SceneLighting(eye,new(.018f),1.25f,lights,spheres),
+                if (afterglow)
+                    instances[ring+3]=new(1,7,Matrix4x4.CreateScale(.87f)*Matrix4x4.CreateTranslation(center))
+                    {
+                        Material=new(.05f,0), PathMaterial=glass,
+                        Visibility=MeshVisibility.Camera|MeshVisibility.Reflection
+                    };
+                return new(vp,default,0,instances) { Lighting=new SceneLighting(eye,new(.018f),1.25f,lights,spheres.AsSpan(0,afterglow ? 2 : 3)),
                     CameraPaths=camera, EnvironmentTexture=5, PathDepth=(int)depth, ReflectionBounces=3, ShadowSamples=live || bench ? 1 : 6,
                     IndirectSamples=live || bench ? 2 : 16, IndirectStrength=(float)script.Run(3,tick/60) };
             }
@@ -223,6 +259,7 @@ internal static class RadianceDemo
                     if (result.Status == VulkanPresentStatus.RecreateRequired) Thread.Sleep(16);
                 }
                 Console.WriteLine($"Presented {presented} frames.");
+                stream?.Drain();
                 if (stream != null) Console.WriteLine($"Received {stream.Received} of {stream.Sent} live UDP updates.");
             }
             else if (bench)

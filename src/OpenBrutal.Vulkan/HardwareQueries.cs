@@ -45,6 +45,8 @@ public static unsafe partial class VulkanRuntime
 
         private void CheckQuerySupport(VkPhysicalDeviceProperties properties,VkQueueFamilyProperties queueInfo)
         {
+            if (properties.limits.maxPerStageDescriptorStorageBuffers<5 || properties.limits.maxDescriptorSetStorageBuffers<5)
+                throw new VulkanUnavailableException("Hardware camera paths require five storage buffers.");
             if (properties.apiVersion < Vulkan12 || (queueInfo.queueFlags & VK_QUEUE_COMPUTE_BIT)==0)
                 throw new VulkanUnavailableException("Ray queries require Vulkan 1.2 and a compute-capable graphics queue.");
             VkFormatProperties positionFormat = default;

@@ -1,4 +1,5 @@
 using System.Numerics;
+using OpenBrutal.Graphics;
 using System.Runtime.InteropServices;
 using OpenBrutal.Vulkan.Generated;
 using static OpenBrutal.Vulkan.Generated.VkConstants;
@@ -77,35 +78,57 @@ public static unsafe partial class VulkanRuntime
 
         private ulong CameraSet(Slot slot) => descriptorSets[slot.Index*views.Length];
 
-        // Fixed sampler slots use constant shader indices on devices without descriptor indexing.
-        private const int MapSlots=8, InstanceWords=5;
-        private readonly int[] maps=new int[MapSlots];
+        private const int InstanceWords=6;
+        private TextureData[] mapSources=[];
+        private BufferResource mapBuffer;
 
-        private void SelectMaps(ReadOnlySpan<MeshDraw> rays)
+        private void ValidateMaps(ReadOnlySpan<MeshDraw> rays)
         {
-            Array.Fill(maps,-1);
-            int count=0;
             foreach (var draw in rays)
             {
                 if (draw.PathMaterial is not { } m) continue;
                 if (!(m.Repeat.X>0 && m.Repeat.Y>0 && float.IsFinite(m.Repeat.LengthSquared()) &&
-                    m.Clearcoat is >=0 and <=1 && m.LodBias is >=-16 and <=16))
-                    throw new ArgumentException("Invalid UV repeat, clearcoat or mip bias.");
-                if (Array.IndexOf(maps,draw.Texture)>=0) continue;
-                if (count==MapSlots) throw new ArgumentException($"Camera paths support {MapSlots} distinct surface maps per frame.");
-                maps[count++]=draw.Texture;
+                    m.Clearcoat is >=0 and <=1 && m.LodBias is >=-16 and <=16 &&
+                    m.Transmission is >=0 and <=1 && m.Ior is >=1 and <=4 && m.NormalStrength is >=0 and <=8))
+                    throw new ArgumentException("Invalid path material.");
+                if (m.NormalTexture is int id && ((uint)id>=mapSources.Length || mapSources[id].IsSrgb))
+                    throw new ArgumentException("A normal map must reference a linear texture.");
             }
         }
 
+        // One immutable table for both traversal backends. Offsets count 32-bit words.
+        // Mips follow each other in descending resolution, with no row padding.
         private void BindMaps(Slot slot)
         {
-            VkDescriptorImageInfo* images=stackalloc VkDescriptorImageInfo[MapSlots];
-            for (int i=0;i<MapSlots;i++)
-                images[i]=new(){sampler=sampler,imageView=views[Math.Max(0,maps[i])],
-                    imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            if (mapBuffer.Buffer==0)
+            {
+                int words=mapSources.Sum(t=>4+t.ByteLength/4);
+                if (words>MaxRayBufferBytes/4)
+                    throw new ArgumentException("Camera texture table exceeds device storage range.");
+                var data=new uint[words];
+                int cursor=4*mapSources.Length;
+                for (int i=0;i<mapSources.Length;i++)
+                {
+                    var t=mapSources[i];
+                    data[i*4]=(uint)cursor;
+                    data[i*4+1]=(uint)t.Width;
+                    data[i*4+2]=(uint)t.Height;
+                    data[i*4+3]=(uint)(t.MipCount | (t.IsSrgb ? 256 : 0) | ((int)Filter<<16));
+                    for (int level=0;level<t.MipCount;level++)
+                    {
+                        var pixels=MemoryMarshal.Cast<byte,uint>(t.GetMipLevel(level).Rgba);
+                        pixels.CopyTo(data.AsSpan(cursor));
+                        cursor+=pixels.Length;
+                    }
+                }
+                var buffer=Own(CreateBuffer((ulong)words*4,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),DestroyBuffer);
+                WriteBuffer(buffer,MemoryMarshal.AsBytes(data.AsSpan()));
+                mapBuffer=buffer;
+            }
+            VkDescriptorBufferInfo info=new(){buffer=mapBuffer.Buffer,range=mapBuffer.Size};
             VkWriteDescriptorSet write=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                dstSet=CameraSet(slot),dstBinding=7,descriptorCount=MapSlots,
-                descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=images};
+                dstSet=CameraSet(slot),dstBinding=7,descriptorCount=1,
+                descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,pBufferInfo=&info};
             D<vkUpdateDescriptorSets>()(device,1,&write,0,null);
         }
 
@@ -143,9 +166,10 @@ public static unsafe partial class VulkanRuntime
                     if ((historyGeometry[i] with {Model=current.Model})!=current) reuse=false;
                     int offset=data.Length-(previous.Length-i)*InstanceWords;
                     var m=current.PathMaterial;
-                    int map=m==null ? -1 : Array.IndexOf(maps,current.Texture);
+                    int map=m==null ? -1 : current.Texture;
                     data[offset]=new(m?.Repeat ?? Vector2.One,map,m?.Clearcoat ?? 0);
                     data[offset+1]=new(m?.RoughnessFromAlpha==true ? 1 : 0,m?.LodBias ?? 0,current.Material?.Metallic ?? 0,0);
+                    data[offset+5]=new(m?.NormalTexture ?? -1,m?.NormalStrength ?? 0,m?.Transmission ?? 0,m?.Ior ?? 1);
                     Matrix4x4.Invert(current.Model,out var inverseModel);
                     var motion=Matrix4x4.Transpose(inverseModel*historyGeometry[i].Model);
                     data[offset+2]=new(motion.M11,motion.M12,motion.M13,motion.M14);

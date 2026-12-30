@@ -4,7 +4,14 @@ layout(set=0,binding=3) uniform accelerationStructureEXT world;
 layout(std430,set=0,binding=4) readonly buffer Geometry { uint words[]; } mesh;
 #endif
 layout(set=0,binding=2) uniform sampler2D panorama;
-struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; float emission; vec2 uv; int instance; };
+struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; float emission; vec2 uv; int instance; vec4 tangent; vec3 shading; };
+// Tangent follows increasing U. The sign preserves mirrored UV islands.
+vec4 tangentFrame(vec3 e, vec3 f, vec2 a, vec2 b) {
+    float determinantUV = a.x*b.y-a.y*b.x;
+    vec3 t = b.y*e-a.y*f;
+    if (abs(determinantUV)<1e-10 || dot(t,t)<1e-18) return vec4(0);
+    return vec4(normalize(t),1)*sign(determinantUV);
+}
 struct Light { vec4 centerRadius; vec4 power; };
 struct Proxy { vec4 centerRadius; vec4 colorEmitter; };
 layout(std430,set=0,binding=1) readonly buffer Lighting {
@@ -59,16 +66,31 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     vec3 a = vertexAt(start,mesh.words[first]);
     vec3 b = vertexAt(start,mesh.words[first+1]);
     vec3 c = vertexAt(start,mesh.words[first+2]);
-    mat3 inverseModel = mat3(rayQueryGetIntersectionWorldToObjectEXT(query,true));
-    vec3 normal = normalize(transpose(inverseModel)*cross(b-a,c-a));
+    mat3 model = mat3(rayQueryGetIntersectionObjectToWorldEXT(query,true));
+    vec3 e = model*(b-a), f = model*(c-a);
+    vec3 normal = normalize(cross(e,f));
     vec2 st = rayQueryGetIntersectionBarycentricsEXT(query,true);
-    vec2 uv = (1-st.x-st.y)*uvAt(start,mesh.words[first])+
-              st.x*uvAt(start,mesh.words[first+1])+st.y*uvAt(start,mesh.words[first+2]);
+    vec2 origin = uvAt(start,mesh.words[first]);
+    vec2 du = uvAt(start,mesh.words[first+1])-origin, dv = uvAt(start,mesh.words[first+2])-origin;
+    vec2 uv = origin+st.x*du+st.y*dv;
+    vec3 shading = vec3(0);
+#ifdef CAMERA
+    if (scene.tree[floatBitsToInt(scene.counts.y)+6*(slot/2)+5].z>0) {
+        mat3 nm = transpose(mat3(rayQueryGetIntersectionWorldToObjectEXT(query,true)));
+        shading = (1-st.x-st.y)*normalize(nm*vertexAt(start+3,mesh.words[first]))+
+                   st.x*normalize(nm*vertexAt(start+3,mesh.words[first+1]))+
+                   st.y*normalize(nm*vertexAt(start+3,mesh.words[first+2]));
+    }
+#endif
     hit = Hit(rayQueryGetIntersectionTEXT(query,true),normal,scene.tree[slot].rgb,
-              surface.z,surface.w,scene.tree[slot].w,uv,slot/2);
+              surface.z,surface.w,scene.tree[slot].w,uv,slot/2,tangentFrame(e,f,du,dv),shading);
     return true;
 }
 #else
+vec3 unpackNormal(float packedNormal) {
+    uint bits = floatBitsToUint(packedNormal);
+    return vec3(uvec3(bits,bits>>10,bits>>20)&1023u)/511.5-1;
+}
 // Two-sided Moller-Trumbore intersections after a world-space slab test.
 bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     bool found = false;
@@ -83,7 +105,7 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
         index = floatBitsToInt(low.w);
         if (max(max(lo.x,lo.y),max(lo.z,0.0)) > min(min(hi.x,hi.y),min(hi.z,hit.t))) continue;
         if (high.w == 0) { index = first; continue; }
-        for (int j=first; j<index; j+=6) {
+        for (int j=first; j<index; j+=7) {
             vec3 origin = scene.tree[j].xyz;
             if ((int(scene.tree[j].w) & flag) == 0) continue;
             vec3 e = scene.tree[j+1].xyz-origin;
@@ -102,7 +124,11 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
             if (flag == 2) return true;
             vec4 ab = scene.tree[j+4], ci = scene.tree[j+5];
             vec2 uv = (1-u-v)*ab.xy+u*ab.zw+v*ci.xy;
-            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w,scene.tree[j+3].w,uv,int(ci.z));
+            vec3 packedNormals = scene.tree[j+6].xyz;
+            vec3 shading = vec3(0);
+            if (packedNormals.x!=0)
+                shading = (1-u-v)*unpackNormal(packedNormals.x)+u*unpackNormal(packedNormals.y)+v*unpackNormal(packedNormals.z);
+            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w,scene.tree[j+3].w,uv,int(ci.z),tangentFrame(e,f,ab.zw-ab.xy,ci.xy-ab.xy),shading);
             found = true;
         }
     }
@@ -160,7 +186,7 @@ bool closestMasked(int flag, vec3 p, vec3 ray, float rough, int self, out Hit hi
         if (disc <= 0) continue;
         float t = along-sqrt(disc);
         if (t <= 0.001 || t >= hit.t) continue;
-        hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1,max(s.colorEmitter.a,0),vec2(0),-1);
+        hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1,max(s.colorEmitter.a,0),vec2(0),-1,vec4(0),vec3(0));
         sphere = i;
         coverage = smoothstep(0.0,rough,disc/(r*r));
     }

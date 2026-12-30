@@ -125,7 +125,9 @@ Afterglow traces every primary ray from a moving perspective camera. A GPU compu
 
 | One frame, filter off | 32 frames, edge-aware filter |
 | --- | --- |
-| ![Raw camera rays with two samples per pixel](docs/gallery/afterglow-raw.png) | ![Accumulated camera rays with cyan and amber rings reflected in the center sphere](docs/gallery/afterglow.png) |
+| ![Raw camera rays with two samples per pixel](docs/gallery/afterglow-raw.png) | ![Accumulated camera rays with cyan and amber rings refracted through the central glass sphere](docs/gallery/afterglow.png) |
+
+The central sphere is a closed glass mesh. Rays bend at entry and exit, reflect at grazing angles and can bounce inside the glass. The floor uses a tangent-space normal map to catch the light on each tile edge. Both tracing backends use the same texture table. The previous eight-map and 256-texture caps are gone. [Memory costs and device requirements](docs/specifications/persistent-renderer.md#textured-surfaces) determine how many textures fit.
 
 The tiled floor and rotating inner ring use the same geometry and UVs for direct hits and reflections. The [scene script](samples/scripts/afterglow.obr) generates the tile pattern. RGB controls the surface tint, and alpha controls roughness. The clearcoat adds a sharper reflection at grazing angles. Moving meshes carry their previous transforms so the renderer can follow the same surface across frames.
 
@@ -145,7 +147,7 @@ For the live view, put GLFW 3 on the native library path. Escape closes the wind
 dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --afterglow samples/scripts/afterglow.obr --live auto
 ```
 
-The default still traces two samples per pixel per frame at 960×540. The camera and simulation stay fixed at tick 85.5 for 32 frames, giving 64 primary samples per pixel. The renderer filters and reads back only the final frame. In live mode the camera moves while a force-limited drive steers each satellite. The receiver samples two ticks behind the sender to smooth out packet timing. On a stall, the receiver predicts up to 1.5 ticks ahead and holds that pose until updates resume.
+The default still traces two samples per pixel per frame at 960×540. The camera and simulation stay fixed at tick 85.5 for 32 frames, giving 64 primary samples per pixel. The renderer filters and reads back only the final frame. In live mode the camera moves while a force-limited drive steers each satellite. A torque-limited drive turns the ring toward its scripted angle. The receiver plays all three poses as a group. The receiver samples two ticks behind the sender to smooth out packet timing. On a stall, the receiver predicts up to 1.5 ticks ahead and holds that pose until updates resume.
 
 ### Tune the script
 
@@ -153,7 +155,8 @@ In [afterglow.obr](samples/scripts/afterglow.obr), change the return value for a
 
 | Channel | Meaning | Default |
 | --- | --- | --- |
-| 4 | Maximum surface visits per camera path | 5 |
+| 2 | Ring target angle in radians | Scripted sweep |
+| 4 | Maximum surface visits per camera path | 7 |
 | 5 | Primary samples per pixel per frame | 2 |
 | 6 | History length in frames | 32 |
 | 7 | Filter radius in pixels | 2 |
@@ -161,6 +164,11 @@ In [afterglow.obr](samples/scripts/afterglow.obr), change the return value for a
 | 11 | Clearcoat strength from 0 to 1 | 0.82 |
 | 12 | Alternating tile index | `checker2` |
 | 13 | Distance to a tile edge | `tileEdge` |
+| 14 | Glass index of refraction | 1.46 |
+| 15 | Transmission probability | 0.96 |
+| 16 | Floor normal strength | 0.65 |
+
+To see how glass changes the image, set channel 15 to 1 and render once with channel 14 at 1 and again at 1.46. Compare the light bars inside the sphere. Set channel 16 to zero to see the floor without bevels. Keep the path depth at three or more so a ray can enter, exit and reach the background.
 
 For channels 12 and 13, `time` is the row-major texel index in a 256×256 map. Try changing channel 11 to zero to isolate the base material. For your own meshes, follow the [textured surface example](docs/specifications/persistent-renderer.md#textured-surfaces).
 
@@ -168,7 +176,7 @@ Set channel 6 to 1 and channel 7 to 0 to reproduce the raw image. Set only chann
 
 ### Measured playback
 
-Three 60-frame Release runs on a Radeon RX 7800 XT at 640×360 measured **158.2–166.1 fps** with `hardware` and **31.2–34.3 fps** with `portable`. The benchmark includes pose sampling, scene updates, denoising and readback. It starts after UDP capture and one warmup frame. Desktop presentation and PNG export are outside the timer. Results apply to this workload and device.
+Three 60-frame Release runs on a Radeon RX 7800 XT at 640×360 measured **148.2–151.3 fps** with `hardware` and **20.9–23.9 fps** with `portable`. The benchmark includes pose sampling, scene updates, denoising and readback. It starts after UDP capture and one warmup frame. Desktop presentation and PNG export are outside the timer. Results apply to this workload and device.
 
 ## Photon
 

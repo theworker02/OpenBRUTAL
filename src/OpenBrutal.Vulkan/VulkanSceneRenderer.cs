@@ -14,7 +14,8 @@ public enum TextureFilter { Nearest, Bilinear, Trilinear }
 public enum MeshVisibility { None = 0, Camera = 1, Shadow = 2, Reflection = 4, All = 7 }
 
 /// <summary>Camera-path material. RGB modulates ReflectionColor. Optional alpha replaces roughness.</summary>
-public sealed record PathSurface(Vector2 Repeat, float Clearcoat=0, bool RoughnessFromAlpha=false, float LodBias=0);
+public sealed record PathSurface(Vector2 Repeat, float Clearcoat=0, bool RoughnessFromAlpha=false, float LodBias=0,
+    int? NormalTexture=null, float NormalStrength=1, float Transmission=0, float Ior=1.5f);
 
 public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 {
@@ -119,11 +120,11 @@ public static unsafe partial class VulkanRuntime
             ArgumentNullException.ThrowIfNull(meshes);ArgumentNullException.ThrowIfNull(textures);
             if(width is <16 or >4096||height is <16 or >4096)throw new ArgumentOutOfRangeException(nameof(width));
             if(frameSlots is <1 or >3)throw new ArgumentOutOfRangeException(nameof(frameSlots));
-            if(meshes.Count is <1 or >1024||textures.Count is <1 or >256)throw new ArgumentException("Expected bounded mesh/texture sets.");
+            if(meshes.Count is <1 or >1024||textures.Count<1)throw new ArgumentException("Expected bounded mesh/texture sets.");
             var meshSnapshot=meshes.ToArray();var textureSnapshot=textures.ToArray();
             if(meshSnapshot.Any(x=>x is null)||textureSnapshot.Any(x=>x is null))throw new ArgumentException("Null asset.");
             if(meshSnapshot.Sum(x=>(long)x.Vertices.Length*32+x.Indices.Length*4L)>256L*1024*1024 ||
-               textureSnapshot.Sum(x=>(long)x.ByteLength)>256L*1024*1024)throw new ArgumentException("Asset upload budget exceeded.");
+               textureSnapshot.Sum(x=>16L+x.ByteLength)>256L*1024*1024)throw new ArgumentException("Asset upload budget exceeded.");
             renderer=null;error=null;
             var candidate=new SceneRenderer(width,height,window) { Filter = filter, HardwareQueries = backend != RayBackend.Portable };
             try { candidate.Initialize(meshSnapshot,textureSnapshot,frameSlots);renderer=candidate;return VulkanSmokeStatus.Succeeded; }
@@ -326,8 +327,8 @@ public static unsafe partial class VulkanRuntime
                 for (int i=1;i<bindingCount;i++) bindings[i].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
                 bindings[bindingCount] = bindings[1]; bindings[bindingCount++].binding=5;
                 bindings[bindingCount] = bindings[1]; bindings[bindingCount++].binding=6;
-                bindings[bindingCount++]=new(){binding=7,descriptorCount=MapSlots,
-                    descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,stageFlags=VK_SHADER_STAGE_COMPUTE_BIT};
+                bindings[bindingCount++]=new(){binding=7,descriptorCount=1,
+                    descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,stageFlags=VK_SHADER_STAGE_COMPUTE_BIT};
             }
             VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=(uint)bindingCount,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
@@ -336,6 +337,7 @@ public static unsafe partial class VulkanRuntime
             VkSamplerCreateInfo si=new(){sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,magFilter=texel,minFilter=texel,mipmapMode=mip,
                 addressModeU=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeV=VK_SAMPLER_ADDRESS_MODE_REPEAT,addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT,maxAnisotropy=1,maxLod=textures.Max(t=>t.MipCount)-1};
             ulong s=0;Check(D<vkCreateSampler>()(device,&si,null,&s),"vkCreateSampler");sampler=Own(s,h=>D<vkDestroySampler>()(device,h,null));
+            mapSources=textures;
             var images=CreateTextureImages(textures);
             views = images.Select(i => i.View).ToArray();
             mipCounts = textures.Select(t => t.MipCount).ToArray();
@@ -349,8 +351,8 @@ public static unsafe partial class VulkanRuntime
                 cleanup.Push(() => DestroyBuffer(lightBuffers[index]));
             }
             VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[3];
-            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=(2u+(SupportsCameraPaths ? MapSlots : 0u))*(uint)count};
-            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=((HardwareQueries ? 2u : 1u)+(SupportsCameraPaths ? 2u : 0u))*(uint)count};
+            sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=2u*(uint)count};
+            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=((HardwareQueries ? 2u : 1u)+(SupportsCameraPaths ? 3u : 0u))*(uint)count};
             sizes[2]=new(){type=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,descriptorCount=(uint)count};
             VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=HardwareQueries ? 3u : 2u,pPoolSizes=sizes};
             ulong p=0;Check(D<vkCreateDescriptorPool>()(device,&pi,null,&p),"vkCreateDescriptorPool");descriptorPool=Own(p,h=>D<vkDestroyDescriptorPool>()(device,h,null));
@@ -593,7 +595,7 @@ public static unsafe partial class VulkanRuntime
             Vector4[]? data = null;
             if (frame.Lighting != null)
             {
-                if (frame.CameraPaths!=null) SelectMaps(rays.AsSpan(0,cursor));
+                if (frame.CameraPaths!=null) ValidateMaps(rays.AsSpan(0,cursor));
                 data = HardwareQueries ? UpdateInstances(rays.AsSpan(0,cursor)) : UpdateTree(rays.AsSpan(0,cursor));
                 frame.Lighting.Data.CopyTo(data,0);
                 data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords-InstanceWords*cursor);

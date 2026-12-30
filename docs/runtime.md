@@ -264,6 +264,10 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Afterglow steering and playback
 
+`ApplyAngleDrive(id, target, halfLife, maxSpeed, maxTorque, seconds)` steers along the shortest angular arc. The desired speed is capped in radians per second. Actual speed changes according to the torque budget and inertia. Call before each physics step.
+
+`TryPlayPlanarGroup(ids, poses, clock, fraction, delay, predictionHorizon)` writes up to 74 poses in ID order. If prediction is unavailable for one actor, the group holds the newest snapshot. If any requested actor is missing, it returns false and leaves the output untouched. The live demo allows up to 150 ms for queued UDP reads at shutdown.
+
 `ApplyTrackingDrive(id, anchor, feedForward, halfLife, maxForce, seconds)` adds a correction velocity to a moving target’s velocity. With a stationary anchor and no collisions or force saturation, the position error halves every `halfLife` seconds. The demo uses a 0.65 second half-life to keep both satellites near the camera.
 
 `ApplyVelocityDrive(id, target, maxForce, seconds)` moves the center velocity toward a world-space target. The vector impulse is limited to force times timestep, even for diagonal movement. A zero force budget preserves momentum. The drive leaves angular velocity unchanged.
@@ -272,6 +276,7 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 | Function | Result |
 | --- | --- |
+| `refractX(x, y, nx, ny, eta)`, `refractY(x, y, nx, ny, eta)` | Components of the normalized refracted direction. Pass incident index divided by transmitted index in (0, 100]. Both components return zero for total internal reflection. Ray and normal must be nonzero. |
 | `checker2(u, v)` | Alternates 0 and 1 on a unit grid. Negative coordinates use floor rounding. |
 | `tileEdge(u, v)` | Distance to the nearest grid line, from 0 to 0.5. |
 | `halton(index, radix)` | Radical inverse of a nonnegative 32-bit signed integer in base 2–65,536. Use different prime bases for different dimensions. |

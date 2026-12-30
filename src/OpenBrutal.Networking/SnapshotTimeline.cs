@@ -75,6 +75,36 @@ public sealed class SnapshotTimeline
         return true;
     }
 
+    /// <summary>Publish a whole pose group together. If any prediction is missing, hold the whole group.</summary>
+    public bool TryPlayPlanarGroup(ReadOnlySpan<int> ids, Span<Vector3> poses, ulong clock,
+        double fraction, int delay, double predictionHorizon=1.5)
+    {
+        if (ids.Length is <1 or >74 || poses.Length<ids.Length) throw new ArgumentException("Invalid pose group.");
+        if (delay<0 || delay>=Capacity) throw new ArgumentOutOfRangeException(nameof(delay));
+        if (!(fraction>=0 && fraction<1)) throw new ArgumentOutOfRangeException(nameof(fraction));
+        if (!(predictionHorizon>=0 && predictionHorizon<=2)) throw new ArgumentOutOfRangeException(nameof(predictionHorizon));
+        if (Count==0) return false;
+        Span<Vector3> group=stackalloc Vector3[ids.Length];
+        ulong tick=clock<(ulong)delay ? 0 : clock-(ulong)delay;
+        bool predict=tick>=At(0).Tick;
+        double lead=predict && clock>=(ulong)delay ? Math.Min(predictionHorizon,tick-At(0).Tick+fraction) : 0;
+        for (int i=0;i<ids.Length;i++)
+        {
+            if (!predict)
+            {
+                if (!TryPlayPlanar(ids[i],clock,fraction,delay,out group[i],predictionHorizon)) return false;
+            }
+            else if (!TryPredictPlanar(ids[i],lead,out group[i]))
+            {
+                for (int j=0;j<ids.Length;j++)
+                    if (!TryPredictPlanar(ids[j],0,out group[j])) return false;
+                break;
+            }
+        }
+        group.CopyTo(poses);
+        return true;
+    }
+
     /// <summary>Read behind the sender clock. Bridge short losses, predict briefly and hold after longer stalls.</summary>
     public bool TryPlayPlanar(int id, ulong clock, double fraction, int delay, out Vector3 pose,
         double? predictionHorizon=null)

@@ -9,6 +9,21 @@ public sealed partial class BrutalScript
         return double.Hypot(Math.Max(dx, 0), Math.Max(dy, 0)) + Math.Min(Math.Max(dx, dy), 0);
     }
 
+    // eta is the incident IOR divided by the transmitted IOR.
+    private static double RefractAxis(double x, double y, double nx, double ny, double eta)
+    {
+        if (!(eta is >0 and <=100)) throw new ArgumentOutOfRangeException(nameof(eta));
+        double rayScale=Math.Max(Math.Abs(x),Math.Abs(y)), normalScale=Math.Max(Math.Abs(nx),Math.Abs(ny));
+        if (rayScale==0 || normalScale==0) throw new ArgumentException("Refraction requires nonzero vectors.");
+        x/=rayScale; y/=rayScale; nx/=normalScale; ny/=normalScale;
+        double length=double.Hypot(x,y), normalLength=double.Hypot(nx,ny);
+        x/=length; y/=length; nx/=normalLength; ny/=normalLength;
+        double dot=x*nx+y*ny;
+        if (dot>0) { nx=-nx; dot=-dot; }
+        double k=1-eta*eta*Math.Max(0,1-dot*dot);
+        return k<0 ? 0 : eta*x-(eta*dot+Math.Sqrt(k))*nx;
+    }
+
     private static double ReflectAxis(double x, double y, double nx, double ny)
     {
         double scale = Math.Max(Math.Abs(nx), Math.Abs(ny));

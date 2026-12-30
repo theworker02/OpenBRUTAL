@@ -57,6 +57,18 @@ internal sealed class LivePoses : IDisposable
         return (Sent-1)+remainder;
     }
 
+    // At shutdown only, let queued datagrams finish without delaying the presentation loop.
+    public void Drain()
+    {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        try
+        {
+            while (Received<Sent && pending!=null && !deadline.IsCancellationRequested)
+                Accept(pending.WaitAsync(deadline.Token).GetAwaiter().GetResult());
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+    }
+
     public void Dispose()
     {
         stop.Cancel();
