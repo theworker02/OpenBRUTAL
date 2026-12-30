@@ -12,3 +12,6 @@ add_test(NAME conformance COMMAND reference WORKING_DIRECTORY "${CMAKE_SOURCE_DI
 add_executable(wire tests/wire.cpp)
 target_link_libraries(wire PRIVATE obr)
 add_test(NAME wire_format COMMAND wire WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+add_executable(pool tests/pool.cpp)
+target_link_libraries(pool PRIVATE obr)
+add_test(NAME index_pool COMMAND pool)
