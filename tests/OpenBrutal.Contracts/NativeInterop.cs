@@ -46,6 +46,9 @@ static partial class Checks
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
     private static int Triple(int value) => 3*value;
 
+    [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
+    private static int DoubleStdcall(int value) => 2*value;
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate uint TokenFn(uint token);
 
@@ -102,6 +105,27 @@ static partial class Checks
         // One process-lifetime handle. LibraryImport caches its function addresses.
         nint library=NativeLibrary.Load(path);
         NativeLibrary.SetDllImportResolver(typeof(Checks).Assembly,(name,_,_)=>name==Probe ? library : 0);
+        if (OperatingSystem.IsWindows())
+        {
+            Require(WindowsProbe.ob_dispatch(14,&DoubleStdcall)==29,"stdcall export and callback");
+            Require(WindowsProbe.ob_cdecl_dispatch(14,&DoubleStdcall)==27,"cdecl export and stdcall callback");
+        }
+        ReadOnlySpan<int> layout = [
+            sizeof(ProbeNative.ob_packet), sizeof(ProbeNative.ob_word),
+            (int)Marshal.OffsetOf<ProbeNative.ob_packet>("data"),
+            (int)Marshal.OffsetOf<ProbeNative.ob_packet>("codes"),
+            (int)Marshal.OffsetOf<ProbeNative.ob_packet>("cookie"),
+            (int)Marshal.OffsetOf<ProbeNative.ob_word>("scalar")
+        ];
+        for (int i=0; i<layout.Length; i++)
+            Require(ProbeNative.ob_layout(i)==(nuint)layout[i], $"C layout mismatch at index {i}");
+        var packet=new ProbeNative.ob_packet { tag=3, cookie=nuint.MaxValue };
+        packet.data.scalar=1.25f;
+        packet.codes[2]=9;
+        var adjusted=ProbeNative.ob_adjust(packet,0.75f);
+        Require(adjusted.data.bits==0x40000000 && adjusted.codes[2]==12 && adjusted.cookie==nuint.MaxValue-1 &&
+            packet.codes[2]==9 && packet.data.scalar==1.25f,"by-value record and union overlay");
+        Require(ProbeNative.ob_reverse(adjusted.data).bits==0xbfffffffu,"by-value union");
         Require(ProbeNative.ob_bool8(1)==255 && ProbeNative.ob_bool32(1)==0x80000000u,"generated flags");
         Require(ProbeNative.ob_pointer(nuint.MaxValue)==nuint.MaxValue &&
             ProbeNative.ob_token(uint.MaxValue)==uint.MaxValue,"generated unsigned ABI");

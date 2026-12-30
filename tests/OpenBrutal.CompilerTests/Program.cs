@@ -38,6 +38,51 @@ var check = Compile("""
     using Brutal.Memory;
     class Lifetimes
     {
+        static void Release<T>(System.Span<T> items) where T:unmanaged => Mem.Free(items);
+        static void Close(int tag, PtrOwner<int> owner) { owner.Dispose(); }
+        static void Forward(PtrOwner<int> item) => Close(owner:item, tag:1);
+        static void MaybeClose(PtrOwner<int> item, bool flag) { if (flag) item.Dispose(); }
+        static PtrOwner<int> Identity(PtrOwner<int> item) => item;
+        static System.Span<int> Tail(System.Span<int> items) => items[1..];
+        static void Recursive(PtrOwner<int> item) => Recursive(item);
+        static void Third(PtrOwner<int> x) => Forward(x);
+        static void Fourth(PtrOwner<int> x) => Third(x);
+        static void Fifth(PtrOwner<int> x) => Fourth(x);
+        static void Sixth(PtrOwner<int> x) => Fifth(x);
+        static void Seventh(PtrOwner<int> x) => Sixth(x);
+        void Depth()
+        {
+            var a = new PtrOwner<int>(1);
+            Sixth(a);
+            _ = a.Value; // OBL001
+            var b = new PtrOwner<int>(1);
+            Seventh(b);
+            _ = b.Value;
+        }
+        void Helpers(bool flag)
+        {
+            var numbers = Mem.AllocZeroed<int>(new Brutal.ElementCount(4));
+            var view = numbers[1..];
+            var other = Tail(numbers).Slice(1);
+            Release(numbers);
+            _ = view[0]; // OBL001
+            _ = other[0]; // OBL001
+            Release(numbers); // OBL002
+            var source = new PtrOwner<int>(1);
+            var copy = Identity(source);
+            MaybeClose(copy, flag);
+            _ = source.Value;
+            Forward(copy);
+            _ = source.Value; // OBL001
+            Close(2, copy); // OBL002
+            var x = new PtrOwner<int>(2);
+            try { _ = x.Value; }
+            finally { x.Dispose(); }
+            _ = x.Value; // OBL001
+            var last = new PtrOwner<int>(2);
+            Recursive(last);
+            _ = last.Value;
+        }
         void Check(bool condition)
         {
             var values = Mem.AllocZeroed<int>(new Brutal.ElementCount(2));
