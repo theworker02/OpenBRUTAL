@@ -12,4 +12,12 @@ internal static unsafe partial class @WindowsProbe
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int @ob_cdecl_dispatch(int arg0, delegate* unmanaged[Stdcall]<int, int> arg1);
 
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_fast")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int @ob_fast(int arg0, int arg1, delegate* unmanaged[Cdecl]<int, int, int> arg2);
+
+    [LibraryImport("openbrutal_contract_fixture", EntryPoint = "ob_member")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvThiscall)])]
+    internal static partial int @ob_member(int* arg0, int arg1);
+
 }

@@ -49,6 +49,9 @@ static partial class Checks
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
     private static int DoubleStdcall(int value) => 2*value;
 
+    [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
+    private static int FastSubtract(int a,int b) => a-b;
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate uint TokenFn(uint token);
 
@@ -107,6 +110,9 @@ static partial class Checks
         NativeLibrary.SetDllImportResolver(typeof(Checks).Assembly,(name,_,_)=>name==Probe ? library : 0);
         if (OperatingSystem.IsWindows())
         {
+            int instance=35;
+            Require(WindowsProbe.ob_member(&instance,7)==42,"thiscall receiver");
+            Require(WindowsProbe.ob_fast(37,5,&FastSubtract)==32,"fastcall callback");
             Require(WindowsProbe.ob_dispatch(14,&DoubleStdcall)==29,"stdcall export and callback");
             Require(WindowsProbe.ob_cdecl_dispatch(14,&DoubleStdcall)==27,"cdecl export and stdcall callback");
         }

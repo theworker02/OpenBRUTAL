@@ -17,12 +17,18 @@ TYPES = {
 }
 
 
-def convention(spelling):
+def convention(spelling, windows_x64):
     """Extract only a trailing ABI attribute on this function, not on a nested argument."""
     match = re.search(r" __attribute__\(\((\w+)\)\)$", spelling)
     if not match:
         return spelling, "Cdecl"
-    styles = {"cdecl": "Cdecl", "stdcall": "Stdcall"}
+    styles = {"cdecl": "Cdecl", "stdcall": "Stdcall",
+              "thiscall": "Thiscall"}
+    if match[1] in ("fastcall", "thiscall") and not windows_x64:
+        raise ValueError("fastcall and thiscall require explicit --target x86_64-pc-windows-msvc")
+    # Windows x64 ignores __fastcall. The CLR rejects CallConvFastcall at invocation.
+    if match[1] == "fastcall":
+        return spelling[:match.start()], "Cdecl"
     if match[1] not in styles:
         raise ValueError(f"unsupported calling convention {match[1]}")
     return spelling[:match.start()], styles[match[1]]
@@ -68,6 +74,7 @@ class Types:
 
     def __init__(self, nodes, reserved, command):
         self.command = command
+        self.windows_x64 = "--target=x86_64-pc-windows-msvc" in command
         self.layouts = None
         self.flexible = set()
         self.aliases = {}
@@ -194,7 +201,7 @@ class Types:
         if name.endswith("*"):
             base = name[:-1].strip()
             return ("byte" if base == "char" else self.managed(base, seen, True)) + "*"
-        name, abi = convention(name)
+        name, abi = convention(name, self.windows_x64)
         callback = re.fullmatch(r"([^()]+)\(\*\)\(([^()]+)\)", name)
         if callback:
             result, params = callback.groups()
@@ -236,7 +243,7 @@ def generate(header, library, classname, symbols, clang="clang", target=None):
         if symbol not in functions:
             raise ValueError(f"missing function {symbol}")
         fn = functions[symbol]
-        signature, abi = convention(fn["type"]["qualType"])
+        signature, abi = convention(fn["type"]["qualType"], types.windows_x64)
         children = fn.get("inner", [])
         if (fn.get("variadic") or fn.get("inline") or fn.get("storageClass") == "static"
                 or signature.endswith("()") or not signature.endswith(")")

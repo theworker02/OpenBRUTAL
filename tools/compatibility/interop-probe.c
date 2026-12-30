@@ -11,6 +11,16 @@
 #ifdef _WIN32
 #include "windows-probe.h"
 
+API int __fastcall ob_fast(int a, int b, ob_fast_callback callback)
+{
+    return callback(a, b);
+}
+
+API int __thiscall ob_member(const int *instance, int delta)
+{
+    return *instance + delta;
+}
+
 API int __stdcall ob_dispatch(int value, ob_callback callback)
 {
     return callback(value) + 1;

@@ -251,10 +251,10 @@ For example, `ProbeNative.ob_packet` contains a byte tag, an `ob_word` union ove
 Clang's explicit cdecl and stdcall attributes select the corresponding .NET call convention. An unannotated C prototype defaults to cdecl. Callback typedefs have their own convention independent of the exported function. Keep the managed callback's UnmanagedCallersOnly attribute consistent with its generated function pointer. This example uses a self-contained header and needs no Windows SDK headers.
 
 ```sh
-python tools/compatibility/bind.py tools/compatibility/windows-probe.h tests/OpenBrutal.Contracts/WindowsProbe.g.cs ob_dispatch ob_cdecl_dispatch --library openbrutal_contract_fixture --class-name WindowsProbe --target x86_64-pc-windows-msvc
+python tools/compatibility/bind.py tools/compatibility/windows-probe.h tests/OpenBrutal.Contracts/WindowsProbe.g.cs ob_dispatch ob_cdecl_dispatch ob_fast ob_member --library openbrutal_contract_fixture --class-name WindowsProbe --target x86_64-pc-windows-msvc
 ```
 
-Both CI platforms regenerate this Windows binding with `--verify`. Only Windows calls the two exports. Windows x64 uses a shared machine ABI. The checks exercise the declarations and reverse calls without validating x86 stack cleanup. The optional target triple selects Clang parsing for x64 Windows or Linux. It does not install target headers or change the runtime. Other calling conventions such as vectorcall and decorated x86 symbols remain unsupported.
+Both CI platforms regenerate this Windows binding with `--verify`. Only Windows calls the Windows-specific exports. Windows x64 uses a shared machine ABI. The checks exercise the declarations and reverse calls without validating x86 stack cleanup. The optional target triple selects Clang parsing for x64 Windows or Linux. It does not install target headers or change the runtime. Other calling conventions such as vectorcall and decorated x86 symbols remain unsupported.
 
 ## Stage 17 · Lifetime analysis across helper calls
 
@@ -287,6 +287,12 @@ samples[0] = 100;
 ```
 
 Use an unsafe context. Verify a native count before converting it to int. A raw pointer still needs a known allocation length. The [frame contract](../tests/OpenBrutal.Contracts/FrameContract.cs) checks native size, tail offset, signed extremes, padding, writeback and bounds. Other alignments, crossing word boundaries, anonymous tags, bitfield unions and flexible records passed by value are outside this subset.
+
+## Stage 19 · Windows x64 receiver and callback bindings
+
+With the explicit Windows target in stage 16, thiscall exports use CallConvThiscall with an explicit receiver pointer. For fastcall declarations and callback typedefs, the generator emits Cdecl on that target because [Windows x64 ignores the fastcall keyword](https://learn.microsoft.com/en-us/cpp/cpp/fastcall?view=msvc-170) and the CLR rejected CallConvFastcall during native testing. Use CallConvCdecl on the managed callback too. Tests pass a receiver pointing to an integer and verify callback argument order with subtraction.
+
+This mapping only applies to Windows x64. Do not reuse the generated declarations for x86. Vectorcall, C++ member pointers, decorated exports and cross-ABI thunks remain unsupported.
 
 ## Remaining coverage
 

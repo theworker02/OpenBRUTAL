@@ -66,6 +66,10 @@ class Bindings(unittest.TestCase):
             text = generate(path, "fixture", "Native", ["sample"], target=target)
             self.assertIn("typeof(CallConvCdecl)", text)
             self.assertIn("delegate* unmanaged[Stdcall]<int, int>", text)
+            path.write_text("typedef int (__fastcall *Fn)(int); int __thiscall sample(int *self, Fn cb);")
+            text = generate(path, "fixture", "Native", ["sample"], target=target)
+            self.assertIn("typeof(CallConvThiscall)", text)
+            self.assertIn("delegate* unmanaged[Cdecl]<int, int>", text)
             path.write_text("int __vectorcall sample(int);")
             with self.assertRaises(ValueError):
                 generate(path, "fixture", "Native", ["sample"], target=target)
