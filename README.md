@@ -11,6 +11,20 @@
 
 [Download](#downloads) · [Gallery](#gallery) · [Sample catalog](samples/README.md) · [Build from source](#get-started) · [Write a script](#write-a-script) · [Embed in C#](#embed-a-script) · [Render a scene](#render-a-textured-3d-scene) · [Troubleshooting](#troubleshooting) · [Roadmap](ROADMAP.md) · [Cite](#citing-openbrutal)
 
+## Choose an implementation
+
+**[Main · C# and .NET 10](https://github.com/theworker02/OpenBRUTAL/tree/main)** is the modern implementation and the reference for the engine, scripting language and compatibility work. The three experimental ports below are independent source trees. Each includes native source in its own language, tests and a runnable command line. No .NET runtime is required for the ports.
+
+| Branch | Build or run | Library entry point |
+|---|---|---|
+| [Rust](https://github.com/theworker02/OpenBRUTAL/tree/rust) | `cargo test --locked --offline` | `openbrutal::Script` |
+| [C++20](https://github.com/theworker02/OpenBRUTAL/tree/cpp) | `cmake -S . -B build` then `cmake --build build` | `openbrutal::Script` in `include/openbrutal.hpp` |
+| [Lua 5.4](https://github.com/theworker02/OpenBRUTAL/tree/lua) | `lua tests/run.lua` | `require("openbrutal").compile` |
+
+To keep your main checkout intact, clone a separate directory with `git clone --single-branch --branch rust https://github.com/theworker02/OpenBRUTAL.git OpenBRUTAL-rust`. Substitute `cpp` or `lua` in the branch and directory names for the other editions.
+
+All three ports evaluate eight original scripts against 30 numeric results from main. They include reusable entity indices, a 120 Hz disk simulation, an [SVG replay](https://github.com/theworker02/OpenBRUTAL/blob/rust/preview.svg) and OBQ1 snapshot encoding and decoding. The scene illustrates the shared interpreter and physics behavior. Full script syntax, the Vulkan renderer, asset pipeline, audio, networking transports and most engine APIs remain on main. See each branch README for tested coverage and limitations.
+
 ## About OpenBRUTAL
 
 OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine development. You choose which parts to use. A game can load damage formulas from text files without initializing a graphics driver. A renderer can submit textured meshes without adopting the entity system or scheduler.
