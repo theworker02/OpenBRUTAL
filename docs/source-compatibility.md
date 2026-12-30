@@ -48,6 +48,50 @@ On Windows, if the desktop enlarges the requested logical client area to fit tit
 
 The native callback queues up to 4,096 key events between polls. The managed event runs on return from polling. Only some key codes have named enum values. The adapter reports initialization failures using a local status and message. Native GLFW error numbers, shared OpenGL contexts, fullscreen monitors, multiple simultaneous windows and macOS are outside this implementation.
 
+## Stage 5 · Native handles and UTF-8
+
+The core adapter exposes the public names from [Brutal.Interop](https://github.com/ahwootech/BRUTAL/tree/53e63be7a9794a5995290397ed6b5b2f5666a9d2/Brutal.Interop). Implement `Pointer` and `IsNull()` explicitly. The marker attribute alone does not generate members. This example uses a 32-bit token. Use `nint` or `nuint` for a native pointer.
+
+```csharp
+using Brutal.Interop;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+
+[InteropHandle]
+readonly record struct TextureId(uint Pointer) : IInteropHandle<uint, TextureId>
+{
+    public bool IsNull() => Pointer == 0;
+}
+
+static partial class Native
+{
+    [LibraryImport("my_renderer", EntryPoint = "lookup")]
+    [return: MarshalUsing(typeof(InteropHandleMarshaller<TextureId, uint>))]
+    internal static partial TextureId Lookup([MarshalUsing(typeof(InteropStringMarshaller))] string name);
+}
+```
+
+Enable unsafe compilation for LibraryImport. Handles transport values only. Their owning binding decides when to destroy them. Both string adapters borrow UTF-8 inputs only for the call, distinguish null from empty and reject embedded NUL. Returned pointers must refer to readable, NUL-terminated borrowed bytes. A null result becomes an empty string with `InteropStringMarshaller` or remains null with `InteropNullableStringMarshaller`. The adapters never free native return storage. Owned returns and string ref parameters need a separate ownership policy.
+
+## Stage 6 · Dynamic native exports
+
+`NativeModule.Bind<TDelegate>(symbol)` resolves an export once per module, exact symbol and delegate type. Invoke it with `binding.Invoke(fn => fn(...))`. Use only trusted libraries and delegates matching the native calling convention and parameter widths. Never save the delegate or let asynchronous work use it after the callback returns. Disposal rejects new calls, clears cached references and delays unloading until active callbacks exit.
+
+The independent [C fixture](../tools/compatibility/interop-probe.c) covers pointer-width and 32-bit values, null and multibyte strings, the heap path, a C-to-managed callback, missing exports and concurrent disposal. On Linux, run from the repository root with the .NET 10 SDK and a C compiler.
+
+```sh
+cc -Wall -Werror -shared -fPIC tools/compatibility/interop-probe.c -o /tmp/libcontracts-interop.so
+OPENBRUTAL_INTEROP_PROBE=/tmp/libcontracts-interop.so dotnet run --project tests/OpenBrutal.Contracts -c Release
+```
+
+On Windows x64, use a matching clang installation from PowerShell.
+
+```powershell
+$env:OPENBRUTAL_INTEROP_PROBE = Join-Path $env:TEMP 'contracts-interop.dll'
+clang -shared -Wall -Werror tools/compatibility/interop-probe.c -o $env:OPENBRUTAL_INTEROP_PROBE
+dotnet run --project tests/OpenBrutal.Contracts -c Release
+```
+
 ## Remaining coverage
 
 The nine [foundation examples](https://github.com/ahwootech/BRUTAL/blob/53e63be7a9794a5995290397ed6b5b2f5666a9d2/samples/README.md#foundations) and HelloGlfw are the current compile targets. Existing OpenBRUTAL physics, networking, rendering and audio APIs remain independent. The adapters do not cover upstream interop generation, Roslyn analyzers, full allocator and job semantics, SDL add-ons, ImGui, Jolt, Box2D, RakNet, FMOD, VMA, ShaderC, Slang, OpenGL, RenderDoc or the compressed texture packages. See [coverage](../COMPATIBILITY.md) for the wider inventory.
