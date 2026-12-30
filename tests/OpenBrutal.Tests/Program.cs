@@ -2430,6 +2430,16 @@ var tests = new (string Name, Func<Task> Run)[]
         Throws<FormatException>(() => GlbMesh.Read(bytes[..^1]));
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(int.MaxValue)));
         Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(2)));
+        var uv8 = GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5121, normalized: true));
+        Eq(128f / 255f, uv8.Vertices[1].UV.X);
+        Eq(Vector2.UnitY, uv8.Vertices[2].UV);
+        var uv16 = GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5123, normalized: true));
+        Eq(32768f / 65535f, uv16.Vertices[1].UV.X);
+        Eq(Vector2.UnitY, uv16.Vertices[2].UV);
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5121)));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5123)));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(normalized: true)));
+        Throws<FormatException>(() => GlbMesh.Read(GlbFixture.Triangle(uvComponent: 5125, normalized: true)));
     })),
     ("script precedence, lazy branches and built-ins", Sync(()=>{
         Eq(8d, BrutalScript.Parse("return 1+2*3 >= 7 ? pow(2,3) : 1/0;").Run());

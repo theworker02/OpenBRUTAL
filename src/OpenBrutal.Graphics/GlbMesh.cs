@@ -59,19 +59,19 @@ public static class GlbMesh
         if (Int(primitive, "mode", 4) != 4) throw new FormatException("Expected TRIANGLES.");
         var attributes = primitive.GetProperty("attributes");
 
-        Accessor Get(JsonElement index, string type, int elements)
+        Accessor Get(JsonElement index, string type, int elements, bool normalizedUv = false)
         {
             var a = root.GetProperty("accessors")[index.GetInt32()];
             bool scalar = type == "SCALAR";
             int component = Int(a, "componentType");
             int width = component switch
             {
-                5121 when scalar => 1, 5123 when scalar => 2, 5125 when scalar => 4,
+                5121 when scalar || normalizedUv => 1, 5123 when scalar || normalizedUv => 2, 5125 when scalar => 4,
                 5126 when !scalar => 4,
                 _ => throw new FormatException("Unsupported component type.")
             };
             if (a.GetProperty("type").GetString() != type || a.TryGetProperty("sparse", out _) ||
-                (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()))
+                (a.TryGetProperty("normalized", out var norm) && norm.GetBoolean()) != (normalizedUv && component != 5126))
                 throw new FormatException("Unsupported accessor format.");
             var view = root.GetProperty("bufferViews")[a.GetProperty("bufferView").GetInt32()];
             int start = Int(view, "byteOffset"), bytes = Int(view, "byteLength");
@@ -89,7 +89,7 @@ public static class GlbMesh
 
         var positions = Get(attributes.GetProperty("POSITION"), "VEC3", 3);
         var normals = Get(attributes.GetProperty("NORMAL"), "VEC3", 3);
-        var uv = attributes.TryGetProperty("TEXCOORD_0", out var coord) ? Get(coord, "VEC2", 2) : default;
+        var uv = attributes.TryGetProperty("TEXCOORD_0", out var coord) ? Get(coord, "VEC2", 2, true) : default;
         if (positions.Count != normals.Count || (uv.Count != 0 && uv.Count != positions.Count))
             throw new FormatException("Mismatched vertex counts.");
         var ids = primitive.TryGetProperty("indices", out var index) ? Get(index, "SCALAR", 1) : default;
@@ -115,10 +115,16 @@ public static class GlbMesh
             var t = binary[(uv.Offset + i * uv.Stride)..];
             vertices[i] = new(new Vector3(F(p), F(p[4..]), F(p[8..])),
                 new Vector3(F(n), F(n[4..]), F(n[8..])),
-                uv.Count == 0 ? Vector2.Zero : new Vector2(F(t), F(t[4..])));
+                uv.Count == 0 ? Vector2.Zero : ReadUv(t, uv.Width));
         }
         return new MeshData(vertices, indices);
     }
+
+    private static Vector2 ReadUv(ReadOnlySpan<byte> bytes, int width) =>
+        width == 1 ? new Vector2(bytes[0] / 255f, bytes[1] / 255f) :
+        width == 2 ? new Vector2(BinaryPrimitives.ReadUInt16LittleEndian(bytes) / 65535f,
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[2..]) / 65535f) :
+        new Vector2(F(bytes), F(bytes[4..]));
 
     private static float F(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadSingleLittleEndian(bytes);
 }

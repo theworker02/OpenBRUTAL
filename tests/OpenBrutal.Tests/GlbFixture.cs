@@ -2,7 +2,7 @@ using System.Text;
 
 internal static class GlbFixture
 {
-    public static byte[] Triangle(int stride = 32)
+    public static byte[] Triangle(int stride = 32, int uvComponent = 5126, bool normalized = false)
     {
         string json = """
             {"asset":{"version":"2.0"},"buffers":[{"byteLength":99}],
@@ -10,10 +10,10 @@ internal static class GlbFixture
                             {"buffer":0,"byteOffset":96,"byteLength":3}],
              "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
                           {"bufferView":0,"byteOffset":12,"componentType":5126,"count":3,"type":"VEC3"},
-                          {"bufferView":0,"byteOffset":24,"componentType":5126,"count":3,"type":"VEC2"},
+                          {"bufferView":0,"byteOffset":24,"componentType":UVCOMP,"normalized":UVNORM,"count":3,"type":"VEC2"},
                           {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}],
              "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3}]}]}
-            """.Replace("STRIDE", stride.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            """.Replace("STRIDE", stride.ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("UVCOMP", uvComponent.ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("UVNORM", normalized ? "true" : "false");
         json = json.PadRight((json.Length + 3) & ~3);
         using var memory = new MemoryStream();
         using var writer = new BinaryWriter(memory);
@@ -29,7 +29,9 @@ internal static class GlbFixture
         {
             writer.Write(x); writer.Write(y); writer.Write(0f);
             writer.Write(0f); writer.Write(0f); writer.Write(1f);
-            writer.Write(x); writer.Write(y);
+            if (uvComponent == 5121) { writer.Write((byte)(x == 1f ? 128 : 0)); writer.Write((byte)(y == 1f ? 255 : 0)); writer.Write(new byte[6]); }
+            else if (uvComponent == 5123) { writer.Write((ushort)(x == 1f ? 32768 : 0)); writer.Write((ushort)(y == 1f ? 65535 : 0)); writer.Write(new byte[4]); }
+            else { writer.Write(x); writer.Write(y); }
         }
         writer.Write(new byte[]{0,2,1,0});
         return memory.ToArray();
