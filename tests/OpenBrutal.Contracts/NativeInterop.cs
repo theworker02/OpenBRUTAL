@@ -102,6 +102,15 @@ static partial class Checks
         // One process-lifetime handle. LibraryImport caches its function addresses.
         nint library=NativeLibrary.Load(path);
         NativeLibrary.SetDllImportResolver(typeof(Checks).Assembly,(name,_,_)=>name==Probe ? library : 0);
+        Require(ProbeNative.ob_bool8(1)==255 && ProbeNative.ob_bool32(1)==0x80000000u,"generated flags");
+        Require(ProbeNative.ob_pointer(nuint.MaxValue)==nuint.MaxValue &&
+            ProbeNative.ob_token(uint.MaxValue)==uint.MaxValue,"generated unsigned ABI");
+        byte* borrowed=ProbeNative.ob_borrowed(1);
+        Require(ProbeNative.ob_length(borrowed)==5 && ProbeNative.ob_borrowed(0)==null,"generated borrowed bytes");
+        Require(ProbeNative.ob_apply(5,&Triple)==15,"generated reverse callback");
+        float* samples=stackalloc float[] { -1, 2, 4 };
+        Require(ProbeNative.ob_scale(samples,2,1.5f)==1 && samples[0]==-1.5f &&
+            samples[1]==3 && samples[2]==4 && ProbeNative.ob_scale(null,1,1)==0,"generated buffer bounds");
         Require(Flag8(true) && !Flag8(false) && Flag32(true) && !Flag32(false),"noncanonical native booleans");
         Require(Token(new(uint.MaxValue)).Pointer==uint.MaxValue && Token(default).IsNull(),"C token roundtrip");
         Require(Pointer(new(nuint.MaxValue-7)).Pointer==nuint.MaxValue-7,"native width");

@@ -1,6 +1,4 @@
 /* Independent C ABI probe. No third-party headers or runtime dependencies. */
-#include <stdint.h>
-#include <stddef.h>
 
 #ifdef _WIN32
 #define API __declspec(dllexport)
@@ -8,8 +6,16 @@
 #define API __attribute__((visibility("default")))
 #endif
 
+#include "interop-probe.h"
+
 API uint8_t ob_bool8(uint8_t value) { return value == 1 ? UINT8_MAX : 0; }
 API uint32_t ob_bool32(uint32_t value) { return value == 1 ? UINT32_C(0x80000000) : 0; }
+API int ob_scale(float *values, size_t count, float factor)
+{
+    if (!values) return 0;
+    for (size_t i = 0; i < count; ++i) values[i] *= factor;
+    return 1;
+}
 API uintptr_t ob_pointer(uintptr_t token) { return token; }
 API uint32_t ob_token(uint32_t token) { return token; }
 API size_t ob_length(const char *input)
