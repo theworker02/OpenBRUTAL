@@ -47,6 +47,18 @@ class Bindings(unittest.TestCase):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 self.render(source)
 
+    def test_conventions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "abi.h"
+            path.write_text("typedef int (__stdcall *Fn)(int); int __cdecl sample(Fn cb);")
+            target = "x86_64-pc-windows-msvc"
+            text = generate(path, "fixture", "Native", ["sample"], target=target)
+            self.assertIn("typeof(CallConvCdecl)", text)
+            self.assertIn("delegate* unmanaged[Stdcall]<int, int>", text)
+            path.write_text("int __vectorcall sample(int);")
+            with self.assertRaises(ValueError):
+                generate(path, "fixture", "Native", ["sample"], target=target)
+
     def test_no_arguments(self):
         self.assertIn("int @sample();", self.render("int sample(void);"))
 

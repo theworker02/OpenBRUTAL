@@ -46,6 +46,9 @@ static partial class Checks
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
     private static int Triple(int value) => 3*value;
 
+    [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
+    private static int DoubleStdcall(int value) => 2*value;
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate uint TokenFn(uint token);
 
@@ -102,6 +105,11 @@ static partial class Checks
         // One process-lifetime handle. LibraryImport caches its function addresses.
         nint library=NativeLibrary.Load(path);
         NativeLibrary.SetDllImportResolver(typeof(Checks).Assembly,(name,_,_)=>name==Probe ? library : 0);
+        if (OperatingSystem.IsWindows())
+        {
+            Require(WindowsProbe.ob_dispatch(14,&DoubleStdcall)==29,"stdcall export and callback");
+            Require(WindowsProbe.ob_cdecl_dispatch(14,&DoubleStdcall)==27,"cdecl export and stdcall callback");
+        }
         ReadOnlySpan<int> layout = [
             sizeof(ProbeNative.ob_packet), sizeof(ProbeNative.ob_word),
             (int)Marshal.OffsetOf<ProbeNative.ob_packet>("data"),

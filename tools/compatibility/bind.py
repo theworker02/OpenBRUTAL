@@ -17,6 +17,17 @@ TYPES = {
 }
 
 
+def convention(spelling):
+    """Extract only a trailing ABI attribute on this function, not on a nested argument."""
+    match = re.search(r" __attribute__\(\((\w+)\)\)$", spelling)
+    if not match:
+        return spelling, "Cdecl"
+    styles = {"cdecl": "Cdecl", "stdcall": "Stdcall"}
+    if match[1] not in styles:
+        raise ValueError(f"unsupported calling convention {match[1]}")
+    return spelling[:match.start()], styles[match[1]]
+
+
 class Types:
     """Collect only the record graph reachable from requested declarations."""
 
@@ -89,16 +100,17 @@ class Types:
         if name.endswith("*"):
             base = name[:-1].strip()
             return ("byte" if base == "char" else self.managed(base, seen)) + "*"
+        name, abi = convention(name)
         callback = re.fullmatch(r"([^()]+)\(\*\)\(([^()]+)\)", name)
         if callback:
             result, params = callback.groups()
             args = [] if params == "void" else params.split(",")
             types = [self.managed(t, seen) for t in args + [result]]
-            return "delegate* unmanaged[Cdecl]<" + ", ".join(types) + ">"
+            return f"delegate* unmanaged[{abi}]<" + ", ".join(types) + ">"
         raise ValueError(f"unsupported C type {spelling!r}")
 
 
-def generate(header, library, classname, symbols, clang="clang"):
+def generate(header, library, classname, symbols, clang="clang", target=None):
     for identifier in [classname, *symbols]:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", identifier):
             raise ValueError(f"invalid identifier {identifier!r}")
@@ -108,6 +120,10 @@ def generate(header, library, classname, symbols, clang="clang"):
         raise ValueError("expected distinct functions and class name")
     command = [clang, "-x", "c", "-std=c11", "-Werror", "-fsyntax-only",
                "-Xclang", "-ast-dump=json", str(Path(header).resolve())]
+    if target is not None:
+        if target not in ("x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"):
+            raise ValueError(f"unsupported target {target}")
+        command.insert(1, "--target=" + target)
     tree = json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
     types = Types(tree["inner"], [classname, *symbols])
     functions = {}
@@ -126,10 +142,10 @@ def generate(header, library, classname, symbols, clang="clang"):
         if symbol not in functions:
             raise ValueError(f"missing function {symbol}")
         fn = functions[symbol]
-        signature = fn["type"]["qualType"]
+        signature, abi = convention(fn["type"]["qualType"])
         children = fn.get("inner", [])
         if (fn.get("variadic") or fn.get("inline") or fn.get("storageClass") == "static"
-                or signature.endswith("()") or "__attribute__" in signature
+                or signature.endswith("()") or not signature.endswith(")")
                 or fn.get("mangledName", symbol) != symbol
                 or any(n["kind"] in ("CompoundStmt", "AsmLabelAttr") for n in children)):
             raise ValueError(f"unsupported declaration for {symbol}: {signature}")
@@ -140,7 +156,7 @@ def generate(header, library, classname, symbols, clang="clang"):
         args = [types.managed(n["type"]["qualType"]) for n in children if n["kind"] == "ParmVarDecl"]
         parameters = ", ".join(f"{kind} arg{i}" for i, kind in enumerate(args))
         lines.extend([f'    [LibraryImport("{library}", EntryPoint = "{symbol}")]',
-                      "    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]",
+                      f"    [UnmanagedCallConv(CallConvs = [typeof(CallConv{abi})])]",
                       f"    internal static partial {ret} @{symbol}({parameters});", ""])
     lines[start:start] = [line for record in types.emitted.values() for line in record]
     return "\n".join(lines + ["}", ""])
@@ -154,10 +170,11 @@ def main():
     parser.add_argument("--library", required=True)
     parser.add_argument("--class-name", default="NativeMethods")
     parser.add_argument("--clang", default="clang")
+    parser.add_argument("--target", help="Clang target triple for x64 Windows or Linux")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     try:
-        source = generate(args.header, args.library, args.class_name, args.symbols, args.clang)
+        source = generate(args.header, args.library, args.class_name, args.symbols, args.clang, args.target)
         if args.verify:
             if args.output.read_text(encoding="utf8") != source:
                 raise ValueError(f"stale bindings: {args.output}")

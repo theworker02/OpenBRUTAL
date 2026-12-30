@@ -201,7 +201,7 @@ python -B tools/compatibility/test_bind.py
 
 Replace the two paths, function list, library and class name for a different header. Use a dedicated generated file as the command overwrites it. Pass `--clang PATH` to choose the compiler. The tool reads Clang's C11 syntax tree and emits only the requested declarations. The .NET SDK compiles the resulting LibraryImport methods. Consumers need unsafe compilation. Ordinary solution builds use the checked-in file without invoking Clang.
 
-The supported target is the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, unsupported aggregates, custom calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eleven portable fixture functions, including a callback and an in-place array operation.
+The portable fixture uses the default x64 C calling convention on Windows and Linux with standard integer widths. The mapping includes fixed-width integers, native sizes, floats, doubles, typedef aliases, raw pointers and simple callback signatures. Character pointers are byte pointers. Ownership, pinning, buffer lengths and text encoding remain the caller's responsibility. Variadic, inline, ambiguous, unprototyped and unsupported declarations fail generation. Avoid platform-dependent long, bitfields, unsupported aggregates, unrecognized calling conventions and nonstandard ABI attributes. Review generated signatures against the actual library. Parsing a header cannot check its binary exports. CI checks output drift and calls all eleven portable fixture functions, including a callback and an in-place array operation.
 
 ## Stage 13 · Local allocation lifetimes
 
@@ -245,6 +245,16 @@ Keep the pointer and every derived span inside the fixed block. The adapter deli
 The stage 12 command follows records reachable from selected functions. Each becomes a nested type on the generated class. Named tags and anonymous structures with typedef names are supported. The generator uses sequential layout for structs, explicit offset zero for union members and fixed buffers for one-dimensional arrays of supported numeric primitives. Named self-referential pointers are allowed. The Clang packed attribute selects Pack = 1. Bitfields, flexible arrays, pragma pack overrides, field alignment overrides and anonymous embedded members are unsupported.
 
 For example, `ProbeNative.ob_packet` contains a byte tag, an `ob_word` union overlaying a float and unsigned integer, three unsigned short codes and a native-width cookie. The native contracts compare two sizes and four offsets with the C compiler and exercise both by-value calls and returns. See [the native implementation](../tools/compatibility/interop-probe.c) and [the C# assertions](../tests/OpenBrutal.Contracts/NativeInterop.cs). Repeat these checks for each new ABI. An overlapping field does not tell you which union member is active.
+
+## Stage 16 · Export and callback conventions
+
+Clang's explicit cdecl and stdcall attributes select the corresponding .NET call convention. An unannotated C prototype defaults to cdecl. Callback typedefs have their own convention independent of the exported function. Keep the managed callback's UnmanagedCallersOnly attribute consistent with its generated function pointer. This example uses a self-contained header and needs no Windows SDK headers.
+
+```sh
+python tools/compatibility/bind.py tools/compatibility/windows-probe.h tests/OpenBrutal.Contracts/WindowsProbe.g.cs ob_dispatch ob_cdecl_dispatch --library openbrutal_contract_fixture --class-name WindowsProbe --target x86_64-pc-windows-msvc
+```
+
+Both CI platforms regenerate this Windows binding with `--verify`. Only Windows calls the two exports. Windows x64 uses a shared machine ABI. The checks exercise the declarations and reverse calls without validating x86 stack cleanup. The optional target triple selects Clang parsing for x64 Windows or Linux. It does not install target headers or change the runtime. Other calling conventions such as vectorcall and decorated x86 symbols remain unsupported.
 
 ## Remaining coverage
 

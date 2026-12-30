@@ -8,6 +8,20 @@
 
 #include "interop-probe.h"
 
+#ifdef _WIN32
+#include "windows-probe.h"
+
+API int __stdcall ob_dispatch(int value, ob_callback callback)
+{
+    return callback(value) + 1;
+}
+
+API int __cdecl ob_cdecl_dispatch(int value, ob_callback callback)
+{
+    return callback(value) - 1;
+}
+#endif
+
 API size_t ob_layout(int index)
 {
     const size_t layout[] = { sizeof(ob_packet), sizeof(ob_word), offsetof(ob_packet, data),
