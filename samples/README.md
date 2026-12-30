@@ -41,6 +41,8 @@ On the development build, try [Passages](scripts/passages.obr) with `--passages 
 
 ## Images, meshes and type
 
+Run [Eclipse](scripts/eclipse.obr) with `--eclipse samples/scripts/eclipse.obr eclipse.png` on Vulkan with local UDP enabled. Append a tick from 0 to 118 to sample the motor-driven rings and moving key light at a different time.
+
 Run [Solstice](scripts/solstice.obr) with `--solstice samples/scripts/solstice.obr solstice.png` on a Vulkan machine with UDP loopback. Inspect the pillars in the floor reflection, then change the script's visibility mask and render to another filename.
 
 Run [Forge](scripts/forge.obr) with `--forge samples/scripts/forge.obr forge.png` using the development build and a Vulkan driver. The [material guide](../README.md#forge-vulkan-lighting) explains the light colors, spring target and per-sphere gloss controls.

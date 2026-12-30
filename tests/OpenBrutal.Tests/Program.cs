@@ -116,6 +116,41 @@ var tests = new (string Name, Func<Task> Run)[]
         Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[new(default,new(-1))],[]));
         Throws<ArgumentException>(()=>new SceneLighting(default,default,1,[],[new(default,0,default)]));
     })),
+    ("Torus wraps UV seams and preserves outward winding",Sync(()=>{
+        var mesh=MeshData.Torus(.1f,24,8);
+        Eq(24*8*6,mesh.Indices.Length);
+        Eq(mesh.Vertices[0].Position,mesh.Vertices[24*9].Position);
+        Eq(mesh.Vertices[0].Position,mesh.Vertices[8].Position);
+        var a=mesh.Vertices[0];
+        var b=mesh.Vertices[(int)mesh.Indices[1]];
+        var c=mesh.Vertices[(int)mesh.Indices[2]];
+        True(Vector3.Dot(Vector3.Cross(b.Position-a.Position,c.Position-a.Position),a.Normal)>0);
+        Throws<ArgumentOutOfRangeException>(()=>MeshData.Torus(1));
+    })),
+    ("Torque-limited motors respect inertia and script step bounds",Sync(()=>{
+        var w=new RigidWorld2D();
+        int rotor=w.AddCircle(new(default),1,2);
+        int wall=w.AddCircle(new(new(4,0)),1,0);
+        w.ApplyMotor(rotor,10,2,.25f);
+        Eq(.5f,w[rotor].AngularVelocity);
+        w.ApplyMotor(rotor,-1,10,.25f);
+        Eq(-1f,w[rotor].AngularVelocity);
+        Throws<ArgumentException>(()=>w.ApplyMotor(wall,1,2,1));
+        Throws<ArgumentOutOfRangeException>(()=>w.ApplyMotor(rotor,1,-2,1));
+        Eq(3d,BrutalScript.Parse("return brakeSpeed(8,2,3);").Run());
+        True(BrutalScript.Parse("return approachAngle(3,-3,0.2);").Run() < -3);
+        Throws<ArgumentException>(()=>BrutalScript.Parse("return brakeSpeed(0,1,-1);").Run());
+    })),
+    ("Reordered snapshots fill holes across ring wrap without replacing duplicates",Sync(()=>{
+        var history=new SnapshotTimeline(3);
+        Snapshot Make(ulong t)=>new(t,[new(0,new((float)t,0,0))]);
+        foreach(ulong t in new ulong[]{5,1,3,4,6}) True(history.TryInsert(Make(t)));
+        True(!history.TryInsert(Make(3)) && !history.TryInsert(Make(5)));
+        True(history.TrySample(0,4,.5,out var pose) && pose.X==4.5f);
+        True(history.TrySample(0,5,.5,out pose) && pose.X==5.5f);
+        True(!history.TrySample(0,3,0,out _));
+        Throws<ArgumentException>(()=>history.Append(Make(5)));
+    })),
     ("Solstice script projects directions and wraps radians",Sync(()=>{
         Eq(5d,BrutalScript.Parse("return meshMask(1,0,1);").Run());
         Eq(.25,BrutalScript.Parse("return panoramaU(0,-1);").Run());
@@ -144,7 +179,7 @@ var tests = new (string Name, Func<Task> Run)[]
         True(pose.X==2 && Math.Abs(Math.Abs(pose.Z)-Math.PI)<1e-5);
         True(history.TrySample(id,8,0,out var xyz,2) && xyz.Z==0);
     })),
-    ("Vulkan trace flags, transforms, panorama slots and triangle budgets",Sync(()=>{
+    ("Vulkan trace flags, transforms, panorama slots, BVH growth and mirror paths",Sync(()=>{
         var tri=new MeshData([
             new(new(-.3f,-.3f,0),Vector3.UnitZ,default),
             new(new(.3f,-.3f,0),Vector3.UnitZ,default),
@@ -163,7 +198,27 @@ var tests = new (string Name, Func<Task> Run)[]
                 { Lighting=new SceneLighting(new(0,0,2),default,1,mirror ? [] : [new(new(0,0,1.25f),new(3),.1f)],[]),
                   EnvironmentTexture=env };
             int Pixel(SceneImage image,int c=0)=>image.Rgba.Span[(48*96+48)*4+c];
-            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.All,mesh:2)));
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.All) with { ReflectionBounces=9 }));
+            Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.All) with { ShadowSamples=0 }));
+            var dense=Frame(MeshVisibility.Reflection,mesh:2,mirror:true);
+            var instances=dense.Draws.ToArray().ToList();
+            instances[1]=instances[1] with { Model=Matrix4x4.CreateScale(.2f)*Matrix4x4.CreateTranslation(0,0,.75f) };
+            for(int i=0;i<48;i++)
+                instances.Add(new(1,0,Matrix4x4.CreateTranslation(3+i,0,0)){Visibility=MeshVisibility.All});
+            var large=renderer.SubmitFrame(dense with { Draws=instances.ToArray() });
+            var empty=renderer.SubmitFrame(Frame(MeshVisibility.None,mirror:true));
+            True(Pixel(renderer.Collect(empty))>100);
+            True(Pixel(renderer.Collect(large),2)>100);
+
+            var path=Frame(MeshVisibility.Reflection,mirror:true);
+            var surfaces=path.Draws.ToArray().ToList();
+            surfaces[1]=surfaces[1] with { Model=Matrix4x4.CreateRotationY(-MathF.PI/4)*Matrix4x4.CreateTranslation(0,0,.75f),
+                Material=new(.05f,1) };
+            surfaces.Add(new(0,0,Matrix4x4.CreateRotationY(MathF.PI/2)*Matrix4x4.CreateTranslation(.7f,0,.75f))
+                { Visibility=MeshVisibility.Reflection, ReflectionColor=Vector3.UnitY });
+            path=path with { Draws=surfaces.ToArray() };
+            True(Pixel(renderer.Render(path),2)>100);
+            True(Pixel(renderer.Render(path with { ReflectionBounces=2 }),1)>100);
             Throws<ArgumentException>(()=>renderer.SubmitFrame(Frame(MeshVisibility.None,3)));
             var a=renderer.SubmitFrame(Frame(MeshVisibility.None,1,mirror:true));
             var b=renderer.SubmitFrame(Frame(MeshVisibility.None,2,mirror:true));
@@ -174,6 +229,8 @@ var tests = new (string Name, Func<Task> Run)[]
             True(Pixel(blue,2)>100 && Pixel(blue,1)<10);
             var dark=renderer.Render(Frame(MeshVisibility.Shadow));
             var moved=renderer.Render(Frame(MeshVisibility.Shadow,x:1.5f));
+            var soft=renderer.Render(Frame(MeshVisibility.Shadow,x:.145f) with { ShadowSamples=16 });
+            True(Pixel(soft)>Pixel(dark) && Pixel(soft)<Pixel(moved));
             var hidden=renderer.Render(Frame(MeshVisibility.None));
             // Inside the blocker bounds but beyond its sloping edge.
             var edge=renderer.Render(Frame(MeshVisibility.Shadow,x:.23f));

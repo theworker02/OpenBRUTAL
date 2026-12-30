@@ -1,5 +1,8 @@
 # OpenBRUTAL 0.1.0-alpha.5-dev (unreleased)
 
+- Remove the fixed ray geometry caps with growable per-slot Vulkan storage and stackless BVH traversal.
+- Add Eclipse, torus generation, up to eight reflection bounces and up to sixteen triangle shadow samples per light.
+- Add torque-limited motors, reordered snapshot insertion and script functions `approachAngle` and `brakeSpeed`.
 - Add Solstice with per-frame mesh visibility, camera culling, hard triangle shadows, single-bounce triangle colors and equirectangular environments.
 - Add angular springs, planar snapshot sampling and script functions `angleWrap`, `panoramaU`, `panoramaV` and `meshMask`.
 - Shade textured Vulkan meshes with point lights, per-draw materials, soft proxy shadows and one-bounce sphere reflections.

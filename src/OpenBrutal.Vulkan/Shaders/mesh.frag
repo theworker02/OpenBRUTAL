@@ -12,17 +12,17 @@ layout(push_constant) uniform Draw {
 } drawData;
 layout(location=2) in vec3 worldPosition;
 layout(set=0,binding=2) uniform sampler2D panorama;
-struct Group { vec4 lowFirst; vec4 highCount; vec4 tintFlags; };
+struct Hit { float t; vec3 normal; vec3 tint; float mirror; float rough; };
 struct Light { vec4 centerRadius; vec4 power; };
 struct Proxy { vec4 centerRadius; vec4 colorEmitter; };
-layout(std140,set=0,binding=1) uniform Lighting {
+layout(std430,set=0,binding=1) readonly buffer Lighting {
     vec4 eyeExposure;
     vec4 ambientCount;
     vec4 counts;
     Light lights[8];
     Proxy spheres[16];
-    Group groups[32];
-    vec4 vertices[864];
+    vec4 settings;
+    vec4 tree[];
 } scene;
 
 vec3 environment(vec3 ray, float rough) {
@@ -37,21 +37,24 @@ vec3 environment(vec3 ray, float rough) {
 }
 
 // Two-sided Moller-Trumbore intersections after a world-space slab test.
-bool traceMeshes(vec3 p, vec3 ray, int flag, float limit, out vec3 tint) {
+bool traceMeshes(vec3 p, vec3 ray, int flag, inout Hit hit) {
     bool found = false;
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
-    for (int i=0; i<int(scene.counts.y); ++i) {
-        Group g = scene.groups[i];
-        if ((int(g.tintFlags.w) & flag) == 0) continue;
-        vec3 a = (g.lowFirst.xyz-0.00001-p)*inv;
-        vec3 b = (g.highCount.xyz+0.00001-p)*inv;
+    int index = 0;
+    while (index < floatBitsToInt(scene.counts.y)) {
+        vec4 low = scene.tree[index], high = scene.tree[index+1];
+        vec3 a = (low.xyz-0.00001-p)*inv;
+        vec3 b = (high.xyz+0.00001-p)*inv;
         vec3 lo = min(a,b), hi = max(a,b);
-        if (max(max(lo.x,lo.y),max(lo.z,0.0)) > min(min(hi.x,hi.y),min(hi.z,limit))) continue;
-        int start = 3*int(g.lowFirst.w);
-        for (int j=start; j<start+3*int(g.highCount.w); j+=3) {
-            vec3 origin = scene.vertices[j].xyz;
-            vec3 e = scene.vertices[j+1].xyz-origin;
-            vec3 f = scene.vertices[j+2].xyz-origin;
+        int first = index+2;
+        index = floatBitsToInt(low.w);
+        if (max(max(lo.x,lo.y),max(lo.z,0.0)) > min(min(hi.x,hi.y),min(hi.z,hit.t))) continue;
+        if (high.w == 0) { index = first; continue; }
+        for (int j=first; j<index; j+=4) {
+            vec3 origin = scene.tree[j].xyz;
+            if ((int(scene.tree[j].w) & flag) == 0) continue;
+            vec3 e = scene.tree[j+1].xyz-origin;
+            vec3 f = scene.tree[j+2].xyz-origin;
             vec3 h = cross(ray,f);
             float det = dot(e,h);
             if (abs(det)<1e-8) continue;
@@ -62,10 +65,9 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, float limit, out vec3 tint) {
             float v = dot(ray,q)/det;
             if (v<0 || u+v>1) continue;
             float t = dot(f,q)/det;
-            if (t<=0.001 || t>=limit) continue;
-            tint = g.tintFlags.rgb;
+            if (t<=0.001 || t>=hit.t) continue;
             if (flag == 2) return true;
-            limit = t;
+            hit = Hit(t,normalize(cross(e,f)),scene.tree[j+3].rgb,scene.tree[j+1].w,scene.tree[j+2].w);
             found = true;
         }
     }
@@ -73,9 +75,23 @@ bool traceMeshes(vec3 p, vec3 ray, int flag, float limit, out vec3 tint) {
 }
 
 float visibility(vec3 p, vec3 l, float distanceToLight, Light source, int self) {
-    vec3 ignored;
-    if (traceMeshes(p,l,2,distanceToLight,ignored)) return 0;
     float visible = 1.0;
+    if (floatBitsToInt(scene.counts.y) != 0) {
+        int taps = source.centerRadius.w > 0 ? int(scene.settings.y) : 1;
+        vec3 u = normalize(cross(l,abs(l.y)<0.9 ? vec3(0,1,0) : vec3(1,0,0)));
+        vec3 v = cross(l,u);
+        int blocked = 0;
+        for (int k=0; k<taps; ++k) {
+            float theta = 2.399963*k;
+            float radius = taps==1 ? 0 : source.centerRadius.w*sqrt((k+0.5)/taps);
+            vec3 delta = distanceToLight*l + radius*(u*cos(theta)+v*sin(theta));
+            Hit shadow;
+            shadow.t = length(delta);
+            if (traceMeshes(p,delta/shadow.t,2,shadow)) ++blocked;
+        }
+        if (blocked == taps) return 0;
+        visible = 1.0-float(blocked)/taps;
+    }
     for (int i=0; i<int(scene.counts.x); ++i) {
         if (i == self) continue;
         Proxy s = scene.spheres[i];
@@ -93,40 +109,58 @@ float visibility(vec3 p, vec3 l, float distanceToLight, Light source, int self) 
 }
 
 vec3 reflection(vec3 p, vec3 ray, float rough, int self) {
-    vec3 sky = environment(ray,rough);
-    vec3 result = sky;
-    float nearest = 1e20;
-    for (int i=0; i<int(scene.counts.x); ++i) {
-        if (i == self) continue;
-        Proxy s = scene.spheres[i];
-        vec3 offset = s.centerRadius.xyz - p;
-        float t = dot(offset,ray);
-        float r = s.centerRadius.w;
-        vec3 side = offset-t*ray;
-        float disc = r*r-dot(side,side);
-        if (disc <= 0) continue;
-        float hit = t-sqrt(disc);
-        if (hit <= 0.001 || hit >= nearest) continue;
-        nearest = hit;
-        vec3 n = (hit*ray-offset)/r;
-        vec3 bounce = s.colorEmitter.rgb;
-        if (s.colorEmitter.a == 0) {
+    vec3 sum = vec3(0);
+    float weight = 1;
+    for (int depth=0; depth<int(scene.settings.x); ++depth) {
+        vec3 sky = environment(ray,rough);
+        Hit hit;
+        hit.t = 1e20;
+        int sphere = -1;
+        float coverage = 1;
+        for (int i=0; i<int(scene.counts.x); ++i) {
+            if (i == self) continue;
+            Proxy s = scene.spheres[i];
+            vec3 offset = s.centerRadius.xyz-p;
+            float along = dot(offset,ray);
+            float r = s.centerRadius.w;
+            vec3 side = offset-along*ray;
+            float disc = r*r-dot(side,side);
+            if (disc <= 0) continue;
+            float t = along-sqrt(disc);
+            if (t <= 0.001 || t >= hit.t) continue;
+            hit = Hit(t,(t*ray-offset)/r,s.colorEmitter.rgb,max(0,-s.colorEmitter.a),0.1);
+            sphere = i;
+            coverage = smoothstep(0.0,rough,disc/(r*r));
+        }
+        if (traceMeshes(p,ray,4,hit)) {
+            sphere = -1;
+            coverage = 1;
+        } else if (sphere == -1) {
+            sum += weight*sky;
+            break;
+        }
+        p += hit.t*ray;
+        if (sphere >= 0 && scene.spheres[sphere].colorEmitter.a <= 0) {
             vec3 incoming = scene.ambientCount.rgb;
-            vec3 at = p + hit*ray;
             for (int j=0; j<int(scene.ambientCount.w); ++j) {
                 Light source = scene.lights[j];
-                vec3 delta = source.centerRadius.xyz - at;
+                vec3 delta = source.centerRadius.xyz-p;
                 float d2 = max(dot(delta,delta),0.001);
-                float diffuse = max(dot(n,delta*inversesqrt(d2)),0.0);
+                float diffuse = max(dot(hit.normal,delta*inversesqrt(d2)),0.0);
                 incoming += source.power.rgb * diffuse/(3.14159265*d2);
             }
-            bounce *= incoming;
+            hit.tint *= incoming;
         }
-        result = mix(sky,bounce,smoothstep(0.0,rough,disc/(r*r)));
+        float factor = coverage*(1-rough*rough);
+        float onward = depth+1 < int(scene.settings.x) ? hit.mirror : 0;
+        sum += weight*((1-factor)*sky + factor*(1-onward)*hit.tint);
+        weight *= factor*onward;
+        if (weight < 0.001) break;
+        ray = reflect(ray,hit.normal);
+        rough = min(1,rough+hit.rough*0.35);
+        self = sphere;
     }
-    vec3 tint;
-    if (traceMeshes(p,ray,4,nearest,tint)) result = tint;
-    return mix(result,sky,rough*rough);
+    return sum;
 }
 
 vec3 fresnel(vec3 f0, float cosine) {

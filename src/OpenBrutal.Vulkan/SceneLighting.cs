@@ -6,7 +6,7 @@ namespace OpenBrutal.Vulkan;
 /// <summary>Linear material applied to the draw's sampled texture. Proxy is one-based, zero for none.</summary>
 public readonly record struct SurfaceMaterial(float Roughness, float Metallic, float Emission = 0, int Proxy = 0);
 
-/// <summary>Immutable lighting data copied into the selected frame slot. Mirrors mesh.frag's std140 layout.</summary>
+/// <summary>Immutable lighting data copied into the selected frame slot. Mirrors mesh.frag's std430 layout.</summary>
 public sealed class SceneLighting
 {
     public const int MaxLights = 8, MaxProxies = 16;
@@ -37,11 +37,12 @@ public sealed class SceneLighting
         {
             var proxy = proxies[i];
             if (!Valid(proxy.Center) || !(proxy.Radius is >= .001f and <= 1000) ||
-                !Positive(proxy.Color) || !Positive(proxy.Emission))
+                !Positive(proxy.Color) || !Positive(proxy.Emission) ||
+                !(proxy.Metal is >= 0 and <= 1) || !(proxy.Roughness is >= 0 and <= 1))
                 throw new ArgumentException("Invalid sphere proxy.", nameof(proxies));
             int index = 3 + 2 * MaxLights + 2*i;
             Data[index] = new(proxy.Center, proxy.Radius);
-            Data[index+1] = new(proxy.Color + proxy.Emission, proxy.Emission == default ? 0 : 1);
+            Data[index+1] = new(proxy.Color + proxy.Emission, proxy.Emission == default ? -proxy.Metal*(1-proxy.Roughness) : 1);
         }
     }
 

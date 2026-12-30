@@ -20,7 +20,7 @@ internal static class SolsticeDemo
             var center = new Vector2((i%2==0 ? -1 : 1)*(3.5f-.18f*row),2-2.25f*row);
             world.AddBox(new(center),new(.72f,1.4f));
         }
-        var (history,sent) = await LumenDemo.Simulate(tick =>
+        var (history,sent) = await ScenePlayback.Simulate(tick =>
         {
             var poses = new Pose[count];
             for (int i=0; i<count; i++)
@@ -43,7 +43,7 @@ internal static class SolsticeDemo
             new(new(1.49f,.29f,1.82f),.29f,new(1,.32f,.08f),.2f,.74f)];
         var lighting = new SceneLighting(eye,new(.025f,.034f,.07f),1.45f,
             [new(new(-3,5,-5),new(230,80,35),.55f),new(new(4,4,3),new(34,75,128),.4f)],orbs);
-        var textures = new List<TextureData> { Panorama(script), TextureData.Solid(120,130,160),
+        var textures = new List<TextureData> { ScenePlayback.Panorama(script), TextureData.Solid(120,130,160),
             TextureData.Solid(42,60,98), TextureData.Solid(255,112,32) };
         var draws = new List<MeshDraw>
         {
@@ -84,20 +84,5 @@ internal static class SolsticeDemo
             int triangles = 12*draws.Count(d => (d.Visibility & (MeshVisibility.Shadow|MeshVisibility.Reflection)) != 0);
             Console.WriteLine($"Solstice on {renderer.DeviceName}: 120 snapshots, {sent-120} retries, {triangles} ray triangles.");
         }
-    }
-
-    private static TextureData Panorama(BrutalScript script)
-    {
-        const int w=1536,h=w/2;
-        var bytes = new byte[w*h*4];
-        for (int y=0; y<h; y++)
-        for (int x=0; x<w; x++)
-        {
-            double value = script.Run((x+.5)/w,(y+.5)/h);
-            if (!(value >= 0 && value <= uint.MaxValue && double.IsInteger(value)))
-                throw new ArgumentException("Expected packed RGBA.");
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(4*(y*w+x)),(uint)value);
-        }
-        return new TextureData(w,h,bytes,true).WithMipmaps();
     }
 }

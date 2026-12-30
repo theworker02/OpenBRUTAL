@@ -16,12 +16,28 @@ public sealed class SnapshotTimeline
         _entries = new Snapshot[capacity];
     }
 
-    private Snapshot At(int age) => _entries[(_next - 1 - age + Capacity) % Capacity];
+    private int Slot(int age) => (_next - 1 - age + Capacity) % Capacity;
+    private Snapshot At(int age) => _entries[Slot(age)];
 
     public void Append(Snapshot snapshot)
     {
         if (Count != 0 && snapshot.Tick <= At(0).Tick)
             throw new ArgumentException("Expected a newer tick.", nameof(snapshot));
+        Insert(snapshot,0);
+    }
+
+    /// <summary>Accept a reordered update once. Reject duplicates and ticks older than a full history.</summary>
+    public bool TryInsert(Snapshot snapshot)
+    {
+        int age = 0;
+        while (age < Count && At(age).Tick > snapshot.Tick) age++;
+        if (age == Capacity || (age < Count && At(age).Tick == snapshot.Tick)) return false;
+        Insert(snapshot,age);
+        return true;
+    }
+
+    private void Insert(Snapshot snapshot, int age)
+    {
         ArgumentNullException.ThrowIfNull(snapshot.Poses);
         if (snapshot.Poses.Length > 74) throw new ArgumentException("Too many poses.", nameof(snapshot));
         var poses = (Pose[])snapshot.Poses.Clone();
@@ -30,8 +46,9 @@ public sealed class SnapshotTimeline
             if (!seen.Add(pose.Id) || !float.IsFinite(pose.Position.X) ||
                 !float.IsFinite(pose.Position.Y) || !float.IsFinite(pose.Position.Z))
                 throw new ArgumentException("Duplicate ID or invalid position.", nameof(snapshot));
-        _entries[_next] = new(snapshot.Tick, poses);
         _next = (_next + 1) % Capacity;
+        for (int i=0; i<age; i++) _entries[Slot(i)] = At(i+1);
+        _entries[Slot(age)] = new(snapshot.Tick, poses);
         Count = Math.Min(Count + 1, Capacity);
     }
 

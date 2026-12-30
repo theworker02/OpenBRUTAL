@@ -1,4 +1,3 @@
-using System.Net;
 using System.Numerics;
 using OpenBrutal.Graphics;
 using OpenBrutal.Networking;
@@ -7,56 +6,8 @@ using OpenBrutal.Scripting;
 
 internal static class LumenDemo
 {
-    private const int Frames = 120, Batch = 24;
+    private const int Frames = ScenePlayback.Frames, Batch = ScenePlayback.Batch;
     private static readonly float[] Radii = [.48f,.56f,.36f,1.04f,1.26f,.74f,.62f];
-
-    internal static async Task<(SnapshotTimeline Timeline,int Sent)> Simulate(Func<int,Snapshot> simulate, bool compact)
-    {
-        using var tx = new SnapshotChannel(new(IPAddress.Loopback,0));
-        using var rx = new SnapshotChannel(new(IPAddress.Loopback,0));
-        tx.Connect(rx.LocalEndpoint);
-        rx.Connect(tx.LocalEndpoint);
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var inbox = new Snapshot?[Frames];
-        async Task Receive()
-        {
-            try
-            {
-                while (true)
-                {
-                    var message = await rx.ReceiveWindowAsync(stop.Token);
-                    if (message.Update is { } frame) inbox[frame.Tick] = frame;
-                }
-            }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        }
-
-        int sent = 0;
-        var receiver = Receive();
-        try
-        {
-            for (int start=0;start<Frames;start+=Batch)
-            {
-                var batch = new Snapshot[Batch];
-                for (int j=0;j<Batch;j++)
-                {
-                    batch[j] = simulate(start+j);
-                }
-                var interval = TimeSpan.FromMilliseconds(150);
-                sent += compact ? await tx.SendCompactWindowAsync(batch,interval,8,stop.Token)
-                    : await tx.SendWindowAsync(batch,interval,8,stop.Token);
-            }
-        }
-        finally
-        {
-            stop.Cancel();
-            await receiver;
-        }
-        var timeline = new SnapshotTimeline();
-        foreach (var item in inbox)
-            timeline.Append(item ?? throw new InvalidDataException("Missing frame."));
-        return (timeline,sent);
-    }
 
     public static async Task Run(string file, string output, int workers, bool vulkan = false)
     {
@@ -79,7 +30,7 @@ internal static class LumenDemo
         }
 
         int pairs = 0;
-        var (timeline,sent) = await Simulate(start =>
+        var (timeline,sent) = await ScenePlayback.Simulate(start =>
         {
             if (vulkan)
             {

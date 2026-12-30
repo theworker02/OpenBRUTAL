@@ -306,6 +306,13 @@ jobs:
           if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/solstice.log"; then exit 1; fi
           grep -F 'ray triangles.' "$RUNNER_TEMP/solstice.log"
           test -s "$RUNNER_TEMP/solstice.png"
+      - name: Render Eclipse with multi-bounce reflections and dynamic shadows
+        run: |
+          set -euo pipefail
+          dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --eclipse samples/scripts/eclipse.obr "$RUNNER_TEMP/eclipse.png" 2>&1 | tee "$RUNNER_TEMP/eclipse.log"
+          if grep -Ei 'Validation Error|VUID-[A-Za-z0-9]' "$RUNNER_TEMP/eclipse.log"; then exit 1; fi
+          grep -F '5100 ray triangles.' "$RUNNER_TEMP/eclipse.log"
+          test -s "$RUNNER_TEMP/eclipse.png"
       - name: Render received Relay snapshots with trilinear filtering
         run: |
           set -euo pipefail
@@ -328,6 +335,8 @@ jobs:
           path: |
             ${{ runner.temp }}/forge.png
             ${{ runner.temp }}/solstice.png
+            ${{ runner.temp }}/eclipse.png
+            ${{ runner.temp }}/eclipse.log
             ${{ runner.temp }}/solstice.log
             ${{ runner.temp }}/forge.log
             ${{ runner.temp }}/relay.png

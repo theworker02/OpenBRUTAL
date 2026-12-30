@@ -20,6 +20,8 @@ public readonly record struct MeshDraw(int Mesh, int Texture, Matrix4x4 Model)
 }
 public readonly record struct SceneFrame(Matrix4x4 ViewProjection, Vector3 LightDirection, float Ambient, ReadOnlyMemory<MeshDraw> Draws)
 {
+    public int ReflectionBounces { get; init; } = 1;
+    public int ShadowSamples { get; init; } = 1;
     public int? EnvironmentTexture { get; init; }
     public float EnvironmentRotation { get; init; }
     public SceneLighting? Lighting { get; init; }
@@ -179,6 +181,7 @@ public static unsafe partial class VulkanRuntime
             VkFormatProperties dp=new();formatQuery(physical,VK_FORMAT_D32_SFLOAT,&dp);
             depthFormat=(dp.optimalTilingFeatures&VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)!=0?VK_FORMAT_D32_SFLOAT:VK_FORMAT_D16_UNORM;
             VkPhysicalDeviceProperties physicalProps=new();deviceProps(physical,&physicalProps);timestampPeriod=physicalProps.limits.timestampPeriod;
+            MaxRayBufferBytes = Math.Min(physicalProps.limits.maxStorageBufferRange, (uint)int.MaxValue);
             var qprops=I<vkGetPhysicalDeviceQueueFamilyProperties>();uint qcount=0;qprops(physical,&qcount,null);
             if(qcount>MaxEnumeration||family>=qcount)throw new InvalidOperationException("Invalid queue family count.");
             var qarray=new VkQueueFamilyProperties[qcount];fixed(VkQueueFamilyProperties* ptr=qarray)qprops(physical,&qcount,ptr);
@@ -288,7 +291,7 @@ public static unsafe partial class VulkanRuntime
             VkDescriptorSetLayoutBinding* bindings=stackalloc VkDescriptorSetLayoutBinding[3];
             bindings[0]=b;
             bindings[2]=b; bindings[2].binding=2;
-            bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
+            bindings[1]=new(){binding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT};
             VkDescriptorSetLayoutCreateInfo li=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,bindingCount=3,pBindings=bindings};
             ulong dl=0;Check(D<vkCreateDescriptorSetLayout>()(device,&li,null,&dl),"vkCreateDescriptorSetLayout");descriptorLayout=Own(dl,h=>D<vkDestroyDescriptorSetLayout>()(device,h,null));
             int texel = Filter == TextureFilter.Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
@@ -303,10 +306,14 @@ public static unsafe partial class VulkanRuntime
             int count = textures.Length * slots.Length;
             lightBuffers = new BufferResource[slots.Length];
             for (int i=0; i<slots.Length; i++)
-                lightBuffers[i] = Own(CreateBuffer(FrameWords*16, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), DestroyBuffer);
+            {
+                int index = i;
+                lightBuffers[i] = CreateBuffer(HeaderWords*16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                cleanup.Push(() => DestroyBuffer(lightBuffers[index]));
+            }
             VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[2];
             sizes[0]=new(){type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,descriptorCount=2*(uint)count};
-            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,descriptorCount=(uint)count};
+            sizes[1]=new(){type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,descriptorCount=(uint)count};
             VkDescriptorPoolCreateInfo pi=new(){sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,maxSets=(uint)count,poolSizeCount=2,pPoolSizes=sizes};
             ulong p=0;Check(D<vkCreateDescriptorPool>()(device,&pi,null,&p),"vkCreateDescriptorPool");descriptorPool=Own(p,h=>D<vkDestroyDescriptorPool>()(device,h,null));
             descriptorSets=new ulong[count];ulong[] layouts=Enumerable.Repeat(descriptorLayout,count).ToArray();
@@ -322,7 +329,7 @@ public static unsafe partial class VulkanRuntime
                 VkDescriptorBufferInfo info=new(){buffer=lighting.Buffer,range=lighting.Size};
                 VkDescriptorImageInfo image=new(){sampler=sampler,imageView=images[i%textures.Length].View,imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
                 writes[0]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,pImageInfo=&image};
-                writes[1]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],dstBinding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,pBufferInfo=&info};
+                writes[1]=new(){sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,dstSet=descriptorSets[i],dstBinding=1,descriptorCount=1,descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,pBufferInfo=&info};
                 D<vkUpdateDescriptorSets>()(device,2,writes,0,null);
                 image.imageView=views[0];
                 writes[0].dstBinding=2;
@@ -485,15 +492,19 @@ public static unsafe partial class VulkanRuntime
             if ((uint)env >= views.Length || !float.IsFinite(frame.EnvironmentRotation) ||
                 (frame.EnvironmentTexture.HasValue && frame.Lighting == null))
                 throw new ArgumentException("Invalid environment or missing scene lighting.");
+            if (frame.ReflectionBounces is < 1 or > 8 || frame.ShadowSamples is < 1 or > 16)
+                throw new ArgumentException("Expected 1-8 reflection bounces and 1-16 shadow samples.");
             Vector4[]? data = null;
+            RayTriangle[] triangles = [];
             if (frame.Lighting != null)
             {
-                data = new Vector4[FrameWords];
+                (data,triangles) = AllocateTree(frame.Draws.Span);
+                data[SceneLighting.Words] = new(frame.ReflectionBounces,frame.ShadowSamples,0,0);
                 frame.Lighting.Data.CopyTo(data,0);
                 data[2].Z = frame.EnvironmentTexture.HasValue ? mipCounts[env] : 0;
                 data[2].W = frame.EnvironmentRotation;
             }
-            int visible = 0, triangles = 0;
+            int visible = 0, cursor = 0;
             var draws=new (MeshDraw,Push)[frame.Draws.Length];
             for(int i=0;i<draws.Length;i++)
             {
@@ -514,12 +525,16 @@ public static unsafe partial class VulkanRuntime
                     packed.W = -100;
                 }
                 if ((draw.Visibility & (MeshVisibility.Shadow | MeshVisibility.Reflection)) != 0)
-                    PackTriangles(data ?? throw new ArgumentException("Ray visibility requires SceneLighting."), draw, ref triangles);
+                {
+                    if (data == null) throw new ArgumentException("Ray visibility requires SceneLighting.");
+                    PackTriangles(triangles,draw,ref cursor);
+                }
                 if ((draw.Visibility & MeshVisibility.Camera) == 0 || Outside(draw.Mesh,mvp)) continue;
                 draws[visible++]=(draw,new Push{Mvp=mvp,N0=new(normal.M11,normal.M12,normal.M13,m.M41),
                     N1=new(normal.M21,normal.M22,normal.M23,m.M42),N2=new(normal.M31,normal.M32,normal.M33,m.M43),
                     Light=packed});
             }
+            if (cursor != 0) BuildTree(data!,triangles,0,cursor,0);
             Array.Resize(ref draws,visible);
             return new(draws,data,env);
         }
@@ -527,6 +542,7 @@ public static unsafe partial class VulkanRuntime
         {
             if (prepared.Data is { } data)
             {
+                EnsureCapacity(s,(uint)data.Length*16);
                 BindEnvironment(s,prepared.Environment);
                 WriteBuffer(lightBuffers[s.Index],MemoryMarshal.AsBytes(data.AsSpan()));
             }

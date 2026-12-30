@@ -17,7 +17,7 @@ OpenBRUTAL is a collection of independent .NET 10 libraries for games and engine
 
 The project draws inspiration from [Ahwoo’s BRUTAL framework](https://github.com/ahwootech/BRUTAL). OpenBRUTAL has its own implementation and APIs. The **OpenBRUTAL Script** language and `.obr` format are original to this project. See the [compatibility table](COMPATIBILITY.md) for coverage and gaps.
 
-> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Solstice from source](#solstice). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
+> **Experimental alpha** · The source on `main` targets `0.1.0-alpha.5-dev`. The downloads below are the earlier `alpha.4` preview. [Try Eclipse from source](#eclipse). The framework includes a scriptable simulation, audio, TCP and UDP snapshots, GLB import and UI controls. APIs may change. Review native memory ownership and driver requirements before deploying.
 
 ## Downloads
 
@@ -118,6 +118,29 @@ dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
 ```
 
 The test suite uses an executable runner. Check the final count, process exit code and any platform skip messages. A green run can include optional tests whose hardware prerequisites were absent.
+
+## Eclipse
+
+Three rings turn around a mirror sphere. A fourth motor sweeps a light over the floor. Compare the ring silhouettes, the shadow beneath the sphere and the reflected pillars at two points in the same simulation.
+
+| Tick 30.5 | Tick 118.5 |
+| --- | --- |
+| ![Nearly concentric rings with a shadow extending left](docs/gallery/eclipse-30.png) | ![Crossed gold and silver rings reflected in the floor](docs/gallery/eclipse.png) |
+
+From the repository root, use .NET 10, a Vulkan driver and local UDP. Each command creates a new PNG. Use a fresh filename when repeating a render.
+
+```sh
+dotnet run --project samples/OpenBrutal.Playground -c Release -- --eclipse samples/scripts/eclipse.obr early.png 30
+dotnet run --project samples/OpenBrutal.Playground -c Release --no-build -- --eclipse samples/scripts/eclipse.obr late.png 118
+```
+
+The optional tick ranges from 0 through 118 and defaults to 118. Both runs simulate 120 steps at 60 Hz and sample halfway to the next tick. Expect **5,100 ray triangles** across 44 draws, three reflection bounces and eight shadow samples per area light. The center sphere uses an analytic proxy.
+
+1. Edit [eclipse.obr](samples/scripts/eclipse.obr). Negative inputs −1 through −3 control the rings. Set the −4 result to zero to stop the moving key light. Positive inputs paint the panorama.
+2. The physics solver limits each change in angular velocity by available torque and inertia. The sender packs the four angles into UDP snapshots. The receiver restores tick order before sampling each angle along the shorter arc.
+3. [EclipseDemo](samples/OpenBrutal.Playground/EclipseDemo.cs) builds transforms and lighting from those samples. The renderer rebuilds a bounding volume hierarchy (BVH) for the current transforms and traces the same geometry for shadows and reflections.
+
+For a faster preview, set `ShadowSamples` and `ReflectionBounces` to 1 in the demo and rebuild. The [renderer guide](docs/specifications/persistent-renderer.md#triangle-visibility-and-environments) explains storage, quality settings and limits.
 
 ## Solstice
 

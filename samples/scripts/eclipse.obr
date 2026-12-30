@@ -1,0 +1,14 @@
+input u;
+input v;
+# Three gimbal speeds and a rotating key light. v measures seconds.
+if (u == -1) { return approach(0, 1.45, 2 * v); }
+if (u == -2) { return -brakeSpeed(2.4 - v, 0.75, 1.08); }
+if (u == -3) { return approachAngle(0, 0.42, v); }
+if (u == -4) { return 1.46; }
+
+# Twilight panorama with a luminous horizon.
+let y = abs(v - 0.5);
+let sky = mixColor(0x09536DFF, 0x04091FFF, smoothstep(0.01, 0.09, y));
+let sun = hypot((u - 0.20) * 2, v - 0.489);
+let haze = mixColor(sky, 0xFFA461FF, 1 - smoothstep(0.0, 0.115, sun));
+return mixColor(haze, 0xFFEEB2FF, 1 - smoothstep(0.016, 0.017, sun));

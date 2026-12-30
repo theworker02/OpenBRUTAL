@@ -9,10 +9,18 @@ using OpenBrutal.Scripting;
 using OpenBrutal.Audio;
 using System.Globalization;
 
-if (args is ["--relay" or "--lumen" or "--forge" or "--solstice", ..])
+if (args is ["--relay" or "--lumen" or "--forge" or "--solstice" or "--eclipse", ..])
 {
     try
     {
+        if (args[0] == "--eclipse")
+        {
+            int tick = 118;
+            if (args.Length is < 3 or > 4 || (args.Length == 4 && !int.TryParse(args[3],out tick)) || tick is < 0 or > 118)
+                throw new ArgumentException("Usage: --eclipse file.obr new.png [tick 0..118]");
+            await EclipseDemo.Run(args[1], args[2],(ulong)tick);
+            return 0;
+        }
         if (args[0] == "--solstice")
         {
             if (args.Length != 3) throw new ArgumentException("Usage: --solstice file.obr new.png");

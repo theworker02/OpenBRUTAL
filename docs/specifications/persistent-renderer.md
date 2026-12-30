@@ -20,8 +20,8 @@ var image = renderer.Render(frame);
 - `SceneLighting` copies up to eight lights and sixteen sphere proxies. Power, ambient, proxy color and emission use linear RGB. Exposure is a positive multiplier up to 64.
 - `SurfaceMaterial` accepts roughness from 0.04 to 1, metallic fraction from 0 to 1 and emission from 0 to 1,000. The optional one-based proxy index suppresses self-intersections. Zero means no associated proxy. Omitted materials use roughness 0.5 and zero metallic fraction and emission.
 - The sampled texture supplies base color. An emissive surface needs an explicit light to illuminate nearby objects. Use a matching emissive proxy to make it appear in reflections. Proxy color and emission are independent of the draw texture.
-- Direct lighting uses GGX highlights, Smith masking and Schlick Fresnel. Light radius controls sphere penumbra and highlight spread. The shader compares sphere and triangle distances for one reflection bounce. Sphere hits approximate diffuse illumination.
-- The frame uses a 16,144-byte std140 uniform buffer per slot. Descriptor sets pair each texture with a slot buffer. Slot fences protect uploads across simultaneous frames. The 128-byte push block retains the MVP, stores translation in the normal matrix padding and reuses the final vector for material controls. The vertex shader recovers world positions from the inverse-transpose normal transform.
+- Direct lighting uses GGX highlights, Smith masking and Schlick Fresnel. Light radius controls sphere penumbra and highlight spread. The shader compares sphere and triangle distances at each reflection bounce. Sphere hits approximate diffuse illumination.
+- The frame uses a growable std430 storage buffer per slot. Descriptor sets pair each texture with a slot buffer. Slot fences protect uploads across simultaneous frames. The 128-byte push block retains the MVP, stores translation in the normal matrix padding and reuses the final vector for material controls. The vertex shader recovers world positions from the inverse-transpose normal transform.
 - The fragment shader tone maps into linear UNORM. For PNG export, resolve supersampling in linear space before `TextureData.ToSrgb()`. It preserves alpha and mip levels and leaves tagged textures unchanged.
 
 ## Triangle visibility and environments
@@ -36,6 +36,8 @@ var lit = new SceneFrame(vp, default, 0, new[] { panel })
 {
     Lighting = lighting,
     EnvironmentTexture = sunsetTexture,
+    ReflectionBounces = 3,
+    ShadowSamples = 8,
     EnvironmentRotation = MathF.PI / 4
 };
 var result = renderer.Render(lit);
@@ -43,9 +45,19 @@ var result = renderer.Render(lit);
 
 Use texture and mesh indices from renderer creation. Change flags or matrices on each submission. Camera visibility defaults on. The CPU tests eight transformed bounds corners against the Vulkan clip volume and skips fully outside camera draws. Shadow and reflection membership survive camera culling. Use `None` to suppress all three paths.
 
-With `SceneLighting`, combine `Camera` (1), `Shadow` (2) and `Reflection` (4). A shadow-only draw can supply simplified geometry for a detailed camera draw. Each instance with either ray flag consumes one of 32 groups and its indexed triangle count once, up to 288 triangles total. Excess geometry fails before submission. The renderer retains CPU meshes and packs transformed vertices, bounds, flags and linear reflection colors into the slot buffer.
+With `SceneLighting`, combine `Camera` (1), `Shadow` (2) and `Reflection` (4). A shadow-only draw can supply simplified geometry for a detailed camera draw. Each instance with either ray flag contributes its indexed triangles once. Camera-only meshes consume no ray storage.
 
-The fragment shader rejects groups by bounds, then intersects two-sided triangles. Shadow rays end at the point light center and produce hard edges. Intersections within 0.001 world units are ignored. A reflected triangle uses the supplied constant `ReflectionColor` including any desired glow. Texture alpha, recursive lighting and hardware ray tracing are outside this path.
+### Storage and traversal
+
+The CPU rebuilds a world-space BVH on every lit submission. Each split sorts triangle centers along the longest bounds axis and divides at the median. Leaves hold up to six triangles. An escape offset points beyond each subtree so a missed bounding box skips all its descendants without a GPU traversal stack. The shader accepts two-sided intersections farther than 0.001 world units.
+
+The frame uses an 800-byte header, 32 bytes per node and 64 bytes per triangle. The former 32-group and 288-triangle caps are gone. `renderer.MaxRayBufferBytes` reports the smaller of the device storage range and the managed span byte limit. A frame exceeding this range fails during preparation. Available host and device memory, mesh import limits and the existing 16,384-draw limit still apply. The renderer keeps CPU mesh data and temporary build arrays. Each slot grows its own buffer as needed and reuses it after its fence completes.
+
+### Controlling quality
+
+- `ShadowSamples` accepts 1–16. One casts a hard center ray. Higher counts distribute triangle rays across a disk facing the shaded point. Zero-radius lights always use one ray. Sphere proxies retain analytic penumbrae.
+- `ReflectionBounces` accepts 1–8. At each hit the shader chooses the nearest sphere or triangle. Triangle hits use linear `ReflectionColor` for local color. Metallic fraction times one minus roughness controls how much energy continues along the reflected ray. The path stops on an environment miss, low remaining weight or the requested depth. This is an approximation without secondary texture lookup or indirect diffuse lighting.
+- Both settings default to 1. Larger values cost more fragment work. For a dense scene, first reduce shadow samples, then restrict ray membership with visibility flags.
 
 Supply an equirectangular texture with mipmaps for rough reflections. Longitude wraps horizontally, +Y is at the top, and positive rotation adds radians to sampled longitude. A missing map selects the sky gradient. For a visible background, draw a camera-centered sphere inside the far plane with `Sky = true` and camera-only flags. The background displays the map directly. Reflections pass through the material and tone mapper. Each slot switches its environment descriptor only after its previous work completes.
 

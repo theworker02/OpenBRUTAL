@@ -989,7 +989,7 @@ public sealed partial class BrutalScript
                 "tick" => 0,
                 "every" or "random" => 1,
                 "chance" or "step" or "noise2" or "over" => 2,
-                "meshMask" or "rgb" or "mixColor" or "hsv" => 3,
+                "brakeSpeed" or "approachAngle" or "meshMask" or "rgb" or "mixColor" or "hsv" => 3,
                 "expose" or "addLight" or "fresnel" or "falloff" or "iorFresnel" => 2,
                 "panoramaV" or "angleWrap" or "roughness" or "reflectance" => 1,
                 "oscillate" => 4,
@@ -1045,6 +1045,11 @@ public sealed partial class BrutalScript
                             ? b + (1-b) * Math.Pow(1-a, 5) : throw new ArgumentException("Expected cosine and reflectance in [0,1]."),
                         "falloff" => a >= 0 && b > 0 ? 1 / (1 + (a/b)*(a/b))
                             : throw new ArgumentException("Expected nonnegative distance and positive half-power radius."),
+                        "brakeSpeed" => a >= 0 && b >= 0 && c >= 0
+                            ? Math.Min(c,Math.Sqrt(a)*Math.Sqrt(b)*Math.Sqrt(2))
+                            : throw new ArgumentException("Expected nonnegative distance, deceleration and speed limit."),
+                        "approachAngle" => c >= 0 ? Math.IEEERemainder(a+Math.Clamp(DeltaAngle(a,b),-c,c),Math.Tau)
+                            : throw new ArgumentException("Expected a nonnegative angular step."),
                         "meshMask" => (a != 0 ? 1 : 0) | (b != 0 ? 2 : 0) | (c != 0 ? 4 : 0),
                         "mixColor" => Blend(Color(a), Color(b), c),
                         "over" => Blend(Color(a), Color(b), null),

@@ -149,6 +149,20 @@ public sealed partial class RigidWorld2D
         body.State = body.State with { AngularVelocity = spin };
     }
 
+    /// <summary>Drive a body toward radians per second, capped by torque and rotational inertia.</summary>
+    public void ApplyMotor(int id, float speed, float maxTorque, float seconds)
+    {
+        var body = _bodies[id];
+        if (body.InvInertia == 0) throw new ArgumentException("Motor requires a dynamic body.",nameof(id));
+        if (!float.IsFinite(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
+        if (!(maxTorque >= 0 && float.IsFinite(maxTorque))) throw new ArgumentOutOfRangeException(nameof(maxTorque));
+        if (!(seconds > 0 && float.IsFinite(seconds))) throw new ArgumentOutOfRangeException(nameof(seconds));
+        double limit = (double)maxTorque*seconds*body.InvInertia;
+        double current = body.State.AngularVelocity;
+        float spin = (float)Math.Clamp((double)speed,current-limit,current+limit);
+        body.State = body.State with { AngularVelocity = spin };
+    }
+
     /// <summary>Apply a world-space impulse. Omitting the point applies it at the center.</summary>
     public void ApplyImpulse(int id, Vector2 impulse, Vector2? point = null)
     {

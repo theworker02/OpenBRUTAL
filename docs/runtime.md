@@ -262,6 +262,17 @@ The OBS1 datagram contains four ASCII magic bytes, an unsigned 64-bit tick, then
 
 ### Spring control
 
+### Motors and reordered playback
+
+Use `world.ApplyMotor(id, speed, maxTorque, seconds)` before each step to target signed radians per second. The allowed change in angular velocity is torque × timestep × inverse inertia. A zero torque budget lets the shaft coast. Zero-mass bodies reject motor commands.
+
+For UDP playback, `SnapshotTimeline.TryInsert(snapshot)` copies unique updates into tick order. It returns false for duplicates and for ticks older than the oldest tick of a full history. Newer accepted updates evict the oldest when full. Keep the timeline on a single owner and use `Append` for strictly ordered streams. Interpolation still requires both bounding samples and respects the configured gap limit.
+
+| Script call | Result |
+| --- | --- |
+| `approachAngle(current, target, step)` | Move along the shortest arc by at most step radians, then wrap to ±π. |
+| `brakeSpeed(distance, deceleration, limit)` | Lesser of limit and √(2 × distance × deceleration). All three inputs must be nonnegative. |
+
 ### Planar motion and environment scripts
 
 Call `world.ApplyAngularSpring(id, target, hertz, dampingRatio, seconds)` before each step. Use radians and a dynamic body. A damping ratio of one gives critical damping. The implicit update takes the shortest arc and preserves linear velocity.

@@ -34,6 +34,36 @@ public sealed class MeshData
     }
     private static bool Finite(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
     /// <summary>Unit radius UV sphere with a duplicated texture seam and nondegenerate polar triangles.</summary>
+    /// <summary>Unit major radius around the Y axis with a separate UV seam on each circle.</summary>
+    public static MeshData Torus(float tube = .08f, int segments = 64, int sides = 12)
+    {
+        if (!(tube > 0 && tube < 1)) throw new ArgumentOutOfRangeException(nameof(tube));
+        if (segments is < 3 or > 512) throw new ArgumentOutOfRangeException(nameof(segments));
+        if (sides is < 3 or > 256) throw new ArgumentOutOfRangeException(nameof(sides));
+        var vertices = new MeshVertex[(segments+1)*(sides+1)];
+        var indices = new uint[6*segments*sides];
+        int cursor = 0;
+        for (int i=0; i<=segments; i++)
+        {
+            float u = (float)i/segments;
+            var (z,x) = MathF.SinCos(i == segments ? 0 : u*MathF.Tau);
+            var radial = new Vector3(x,0,z);
+            for (int j=0; j<=sides; j++)
+            {
+                float v = (float)j/sides;
+                var (y,r) = MathF.SinCos(j == sides ? 0 : v*MathF.Tau);
+                var normal = radial*r+Vector3.UnitY*y;
+                uint a = (uint)(i*(sides+1)+j);
+                vertices[a] = new(radial+normal*tube,normal,new(u,v));
+                if (i == segments || j == sides) continue;
+                uint b = a+(uint)sides+1;
+                indices[cursor++]=a; indices[cursor++]=a+1; indices[cursor++]=b;
+                indices[cursor++]=b; indices[cursor++]=a+1; indices[cursor++]=b+1;
+            }
+        }
+        return new(vertices,indices);
+    }
+
     public static MeshData Sphere(int segments = 48, int rings = 24)
     {
         if (segments is < 3 or > 512) throw new ArgumentOutOfRangeException(nameof(segments));

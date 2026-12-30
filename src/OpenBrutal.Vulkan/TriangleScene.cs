@@ -9,10 +9,15 @@ public static unsafe partial class VulkanRuntime
 {
     public sealed unsafe partial class SceneRenderer
     {
-        // std140 groups and triangle triples fit the Vulkan 1.0 minimum 16 KiB uniform range.
-        public const int MaxRayMeshes = 32, MaxRayTriangles = 288;
-        private const int TriangleStart = SceneLighting.Words + 3 * MaxRayMeshes;
-        private const int FrameWords = TriangleStart + 3 * MaxRayTriangles;
+        private const int HeaderWords = SceneLighting.Words + 1, LeafSize = 6;
+        public uint MaxRayBufferBytes { get; private set; }
+
+        private readonly record struct RayTriangle(Vector3 A, Vector3 B, Vector3 C,
+            Vector3 Tint, MeshVisibility Flags, float Mirror, float Roughness)
+        {
+            public Vector3 Center => (A+B+C)/3;
+        }
+
         private MeshData[] geometrySources = [];
         private (Vector3 Min,Vector3 Max)[] bounds = [];
         private ulong[] views = [];
@@ -44,31 +49,103 @@ public static unsafe partial class VulkanRuntime
             return common != 0;
         }
 
-        private void PackTriangles(Vector4[] data, MeshDraw draw, ref int first)
+        private static long TreeWords(int count)
+        {
+            if (count == 0) return 0;
+            if (count <= LeafSize) return 2 + 4*count;
+            int half = count/2;
+            return 2 + TreeWords(half) + TreeWords(count-half);
+        }
+
+        private (Vector4[],RayTriangle[]) AllocateTree(ReadOnlySpan<MeshDraw> draws)
+        {
+            long count = 0;
+            foreach (var draw in draws)
+            {
+                if ((uint)draw.Mesh >= geometrySources.Length) throw new ArgumentException("Invalid mesh.");
+                if ((draw.Visibility & (MeshVisibility.Shadow|MeshVisibility.Reflection)) != 0)
+                    count += geometrySources[draw.Mesh].Indices.Length/3;
+            }
+            long words = count > MaxRayBufferBytes/64 ? long.MaxValue : HeaderWords+TreeWords((int)count);
+            if (words > MaxRayBufferBytes/16)
+                throw new ArgumentException($"Ray scene exceeds the {MaxRayBufferBytes} byte storage range.");
+            var data = new Vector4[words];
+            return (data,new RayTriangle[count]);
+        }
+
+        private void PackTriangles(RayTriangle[] triangles, MeshDraw draw, ref int cursor)
         {
             var mesh = geometrySources[draw.Mesh];
-            int group = (int)data[2].Y, count = mesh.Indices.Length/3;
-            if (group >= MaxRayMeshes || count > MaxRayTriangles-first)
-                throw new ArgumentException("Ray geometry exceeds 32 meshes or 288 triangles.");
             var tint = draw.ReflectionColor;
             if (!(tint.LengthSquared() <= 1e10f) || Vector3.Min(tint,Vector3.Zero) != Vector3.Zero)
                 throw new ArgumentException("Invalid linear reflection color.");
-            Vector3 min = new(float.MaxValue), max = new(float.MinValue);
-            int cursor = TriangleStart + first*3;
-            foreach (var index in mesh.Indices)
+            Vector3 World(int i)
             {
-                var v = Vector3.Transform(mesh.Vertices[(int)index].Position,draw.Model);
+                var v = Vector3.Transform(mesh.Vertices[(int)mesh.Indices[i]].Position,draw.Model);
                 if (!float.IsFinite(v.LengthSquared())) throw new ArgumentException("Ray transform overflow.");
-                min = Vector3.Min(min,v);
-                max = Vector3.Max(max,v);
-                data[cursor++] = new(v,0);
+                return v;
             }
-            int header = SceneLighting.Words + 3*group;
-            data[header] = new(min,first);
-            data[header+1] = new(max,count);
-            data[header+2] = new(tint,(int)draw.Visibility);
-            data[2].Y++;
-            first += count;
+            var m = draw.Material ?? new SurfaceMaterial(.5f,0);
+            for (int i=0; i<mesh.Indices.Length; i+=3)
+                triangles[cursor++] = new(World(i),World(i+1),World(i+2),tint,draw.Visibility,
+                    m.Metallic*(1-m.Roughness),m.Roughness);
+        }
+
+        // Preorder layout. Each node points just past its subtree, so the shader needs no stack.
+        private static int BuildTree(Vector4[] data, RayTriangle[] triangles, int start, int count, int offset)
+        {
+            int node = HeaderWords+offset;
+            if (offset == 0) data[2].Y = BitConverter.Int32BitsToSingle(data.Length-HeaderWords);
+            Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
+            var span = triangles.AsSpan(start,count);
+            foreach (ref readonly var t in span)
+            {
+                lo = Vector3.Min(lo,Vector3.Min(t.A,Vector3.Min(t.B,t.C)));
+                hi = Vector3.Max(hi,Vector3.Max(t.A,Vector3.Max(t.B,t.C)));
+            }
+            int next = offset+2;
+            if (count > LeafSize)
+            {
+                var size = hi-lo;
+                int axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
+                span.Sort((a,b) => a.Center[axis].CompareTo(b.Center[axis]));
+                int half = count/2;
+                next = BuildTree(data,triangles,start,half,next);
+                next = BuildTree(data,triangles,start+half,count-half,next);
+            }
+            else
+            {
+                foreach (ref readonly var t in span)
+                {
+                    data[HeaderWords+next++] = new(t.A,(int)t.Flags);
+                    data[HeaderWords+next++] = new(t.B,t.Mirror);
+                    data[HeaderWords+next++] = new(t.C,t.Roughness);
+                    data[HeaderWords+next++] = new(t.Tint,0);
+                }
+            }
+            data[node] = new(lo,BitConverter.Int32BitsToSingle(next));
+            data[node+1] = new(hi,count <= LeafSize ? count : 0);
+            return next;
+        }
+
+        // Only replace descriptors for a slot whose fence has completed.
+        private void EnsureCapacity(Slot slot, uint bytes)
+        {
+            var old = lightBuffers[slot.Index];
+            if (old.Size >= bytes) return;
+            var size = Math.Min(MaxRayBufferBytes,Math.Max(old.Size*2,bytes));
+            var current = CreateBuffer(size,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            lightBuffers[slot.Index] = current;
+            DestroyBuffer(old);
+            VkDescriptorBufferInfo info = new() { buffer=current.Buffer,range=current.Size };
+            VkWriteDescriptorSet write = new() { sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                dstBinding=1, descriptorCount=1, descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                pBufferInfo=&info };
+            for (int i=0; i<views.Length; i++)
+            {
+                write.dstSet = descriptorSets[slot.Index*views.Length+i];
+                D<vkUpdateDescriptorSets>()(device,1,&write,0,null);
+            }
         }
 
         // The caller has waited for this slot. Other slots can still sample their previous maps.

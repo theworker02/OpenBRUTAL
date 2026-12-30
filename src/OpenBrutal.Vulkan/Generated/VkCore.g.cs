@@ -135,6 +135,7 @@ internal static class VkConstants
     internal const uint VK_IMAGE_USAGE_TRANSFER_DST_BIT = 2;
     internal const uint VK_IMAGE_ASPECT_DEPTH_BIT = 2;
     internal const uint VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = 128;
+    internal const uint VK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 32;
     internal const uint VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT = 16;
     internal const uint VK_BUFFER_USAGE_INDEX_BUFFER_BIT = 64;
     internal const uint VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 1;
@@ -153,6 +154,7 @@ internal static class VkConstants
     internal const int VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO = 34;
     internal const int VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET = 35;
     internal const int VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1;
+    internal const int VK_DESCRIPTOR_TYPE_STORAGE_BUFFER = 7;
     internal const int VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER = 6;
     internal const uint VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT = 8192;
     internal const int VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO = 11;
