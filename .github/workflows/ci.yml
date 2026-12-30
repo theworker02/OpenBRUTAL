@@ -48,6 +48,7 @@ jobs:
           "OPENBRUTAL_VULKAN_ABI_FIXTURE=$fixture" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: dotnet build OpenBrutal.sln -c Release
       - run: dotnet run --project tests/OpenBrutal.Tests -c Release --no-build
+      - run: dotnet run --project tests/OpenBrutal.CompilerTests -c Release --no-build
       - name: Build C interop probe and run compatibility contracts
         shell: pwsh
         run: |

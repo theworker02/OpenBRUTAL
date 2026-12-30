@@ -6,16 +6,10 @@ using Brutal;
 using Brutal.Interop;
 
 [InteropHandle]
-internal readonly record struct ProbeToken(uint Pointer) : IInteropHandle<uint,ProbeToken>
-{
-    public bool IsNull() => Pointer==0;
-}
+internal readonly partial record struct ProbeToken : IInteropHandle<uint,ProbeToken>;
 
 [InteropHandle]
-internal readonly record struct ProbePointer(nuint Pointer) : IInteropHandle<nuint,ProbePointer>
-{
-    public bool IsNull() => Pointer==0;
-}
+internal readonly partial record struct ProbePointer(nuint Pointer) : IInteropHandle<nuint,ProbePointer>;
 
 static partial class Checks
 {
