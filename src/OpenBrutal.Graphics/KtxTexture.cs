@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 
 namespace OpenBrutal.Graphics;
-/// <summary>Reads 2D uncompressed unsigned-byte R, RG, RGB, BGR, RGBA, BGRA, alpha, luminance and luminance-alpha, plus packed RGB565 KTX 1 textures into RGBA8. Legacy alpha and luminance use OpenGL expansion semantics. Missing color channels are zero and missing alpha is opaque. Metadata is not retained; pixel order is preserved. KTX 2, arrays, cubemaps, 3D and compressed formats are unsupported.</summary>
+/// <summary>Reads 2D uncompressed unsigned-byte R, RG, RGB, BGR, RGBA, BGRA, alpha, luminance and luminance-alpha, plus packed RGB565, RGBA4 and RGB5_A1 KTX 1 textures into RGBA8. Legacy alpha and luminance use OpenGL expansion semantics. Missing color channels are zero and missing alpha is opaque. Metadata is not retained; pixel order is preserved. KTX 2, arrays, cubemaps, 3D and compressed formats are unsupported.</summary>
 public static class KtxTexture
 {
     private const int MaxDimension = 4096, MaxMetadataBytes = 16 * 1024 * 1024;
@@ -18,6 +18,8 @@ public static class KtxTexture
         uint format = U32(header[24..28], little), internalFormat = U32(header[28..32], little);
         uint baseFormat = U32(header[32..36], little);
         bool rgb565 = type == 0x8363 && typeSize == 2 && format == 0x1907;
+        bool rgba4444 = type == 0x8033 && typeSize == 2 && format == 0x1908 && (internalFormat is 0x1908 or 0x8056);
+        bool rgba5551 = type == 0x8034 && typeSize == 2 && format == 0x1908 && (internalFormat is 0x1908 or 0x8057);
         int channels = format switch { 0x1903 or 0x1906 or 0x1909 => 1, 0x8227 or 0x190A => 2, 0x1907 or 0x80E0 => 3, 0x1908 or 0x80E1 => 4, _ => 0 };
         bool bgr = format is 0x80E0 or 0x80E1;
         bool legacy = format is 0x1906 or 0x1909 or 0x190A;
@@ -29,9 +31,9 @@ public static class KtxTexture
             (format == 0x1906 && (internalFormat is 0x1906 or 0x803C)) ||
             (format == 0x1909 && (internalFormat is 0x1909 or 0x8040)) ||
             (format == 0x190A && (internalFormat is 0x190A or 0x8045));
-        supported |= rgb565 && internalFormat == 0x8D62;
-        if ((!rgb565 && (type != 0x1401 || typeSize != 1)) || baseFormat != format || !supported)
-            throw new InvalidDataException("Only supported uncompressed unsigned-byte or RGB565 KTX 1 formats are accepted.");
+        supported |= (rgb565 && internalFormat == 0x8D62) || rgba4444 || rgba5551;
+        if ((!rgb565 && !rgba4444 && !rgba5551 && (type != 0x1401 || typeSize != 1)) || baseFormat != format || !supported)
+            throw new InvalidDataException("Only supported uncompressed KTX 1 formats are accepted.");
         uint width = U32(header[36..40], little), height = U32(header[40..44], little);
         if (width is 0 or > MaxDimension || height is 0 or > MaxDimension ||
             U32(header[44..48], little) != 0 || U32(header[48..52], little) != 0 || U32(header[52..56], little) != 1)
@@ -52,16 +54,34 @@ public static class KtxTexture
         for (int i = 0; i < count; i++)
         {
             int w = (int)Math.Max(1u, width >> i), h = (int)Math.Max(1u, height >> i);
-            int size = ((w * (rgb565 ? 2 : channels) + 3) & ~3) * h;
+            int size = ((w * (rgb565 || rgba4444 || rgba5551 ? 2 : channels) + 3) & ~3) * h;
             ReadExactly(input, sizeBytes);
             if (U32(sizeBytes, little) != size) throw new InvalidDataException("Invalid KTX image size.");
             levels[i] = new byte[w * h * 4];
             if (rgb565) ReadRgb565(input, levels[i], w, h, little);
+            else if (rgba4444 || rgba5551) ReadPackedRgba(input, levels[i], w, h, little, rgba4444);
             else if (channels < 4 || bgr) ReadComponents(input, levels[i], w, h, channels, bgr, format);
             else ReadExactly(input, levels[i]);
                 }
         var result = TextureData.FromArchive((int)width, (int)height, levels, internalFormat is 0x8C43 or 0x8C41, 0);
         return declaredLevels == 0 ? result.WithMipmaps() : result;
+    }
+    private static void ReadPackedRgba(Stream input, byte[] rgba, int width, int height, bool little, bool rgba4444)
+    {
+        byte[] row = new byte[(width * 2 + 3) & ~3];
+        for (int y = 0; y < height; y++)
+        {
+            ReadExactly(input, row);
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = little ? BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(x * 2, 2)) : BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(x * 2, 2));
+                int target = (y * width + x) * 4;
+                rgba[target] = (byte)(rgba4444 ? ((pixel >> 12) & 15) * 17 : (((pixel >> 11) & 31) * 255 + 15) / 31);
+                rgba[target + 1] = (byte)(rgba4444 ? ((pixel >> 8) & 15) * 17 : (((pixel >> 6) & 31) * 255 + 15) / 31);
+                rgba[target + 2] = (byte)(rgba4444 ? ((pixel >> 4) & 15) * 17 : (((pixel >> 1) & 31) * 255 + 15) / 31);
+                rgba[target + 3] = (byte)(rgba4444 ? (pixel & 15) * 17 : (pixel & 1) * 255);
+            }
+        }
     }
     private static void ReadRgb565(Stream input, byte[] rgba, int width, int height, bool little)
     {
