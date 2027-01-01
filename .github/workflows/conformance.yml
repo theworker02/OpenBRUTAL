@@ -25,3 +25,20 @@ jobs:
           ./build/openbrutal --script samples/health.obr 100 40 0.25
           ./build/openbrutal --scene samples/photon.obr 360 replay.svg
           cmp preview.svg replay.svg
+      - name: Check Pulse UDP, audio and shader inputs
+        shell: bash
+        run: |
+          ./build/pulse 192
+          sha256sum -c pulse/checksums.txt
+      - name: Smoke test Pulse with Mesa when FFmpeg includes libplacebo
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg mesa-vulkan-drivers libvulkan1
+          if ffmpeg -hide_banner -filters 2>&1 | grep -w libplacebo; then
+            ./build/pulse 192 --render
+            test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 pulse.png)" = '960,540'
+          else
+            echo "::notice::FFmpeg lacks libplacebo. Pulse GPU smoke test skipped."
+          fi

@@ -1,10 +1,32 @@
 #pragma once
 #include "openbrutal.hpp"
 #include <array>
+#include <optional>
 #include <span>
 #include <sstream>
 
 namespace openbrutal {
+struct Hit {
+  double fraction, nx, ny;
+};
+// Relative position, relative displacement, sum of radii.
+inline std::optional<Hit> sweep(double x, double y, double u, double v,
+                                double radius) {
+  double a = u * u + v * v, b = x * u + y * v,
+         c = x * x + y * y - radius * radius;
+  double det = b * b - a * c;
+  if (!std::isfinite(det) || radius <= 0)
+    throw std::invalid_argument("invalid sweep");
+  if (b >= 0 || det <= 0)
+    return {};
+  double t = c <= 0 ? 0 : c / (-b + std::sqrt(det));
+  if (t > 1)
+    return {};
+  double nx = x + t * u, ny = y + t * v, len = std::hypot(nx, ny);
+  if (!len)
+    return {};
+  return Hit{t, nx / len, ny / len};
+}
 struct Disk {
   double x, y, vx, vy;
 };

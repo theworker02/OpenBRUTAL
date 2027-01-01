@@ -36,17 +36,41 @@ let taken = damage - absorbed(damage, armor);
 return max(0, health - max(0, taken));
 ~~~
 
-Inputs follow declaration order. Each run starts fresh. Try changing armor to 0.5 to get 80. The [camera](samples/camera.obr) uses an expression function. The [recovery](samples/regeneration.obr) sample uses a counted loop, and [waypoints](samples/route.obr) combines block functions with indexed arrays.
+Inputs follow declaration order. Single runs start fresh. A session retains state across successful steps. Try changing armor to 0.5 to get 80. The [camera](samples/camera.obr) uses an expression function. The [recovery](samples/regeneration.obr) sample uses a counted loop, and [waypoints](samples/route.obr) combines block functions with indexed arrays.
 
 The evaluator accepts decimal numbers, # comments, let, const, scalar inputs, arithmetic, comparisons, short-circuit logic, ternaries, zero-based numeric arrays, len, if/else, repeat and return. Functions take positional numeric arguments. Built-ins include clamp, lerp, min, max, sin, cos, floor, sqrt, abs, pow, pingPong, decay, hermite, smootherstep, remapClamped, halton, tileEdge and checker2.
 
 Use trusted scripts. Evaluation is bounded to 100,000 token reads and 10,000 iterations per repeat. These limits are not a security sandbox. The evaluator skips untaken blocks and may report a syntax error only when a path executes.
 
+## Persistent sessions
+
+Use the text of [docking.obr](samples/docking.obr) as `source`. A successful step commits scalar and array state. Failed steps discard their writes. Use `get` to inspect a state slot and `reset` to clear the session. Index arrays from zero, including in Lua.
+
+```cpp
+auto lift = openbrutal::Script(source).session();
+double first = lift.step({8});  // 2
+double next = lift.step({8});   // 4
+lift.reset();
+```
+
+The ports now support top-level state declarations, numeric assertions, ascending integer `for (i in range(start, end))` loops with an exclusive end, while, do/while, else if, approach, hypot and round. The loop cap is 10,000 iterations per loop. Tests cover the eight-step docking and [steering](samples/steering.obr) sequences, reset, one-time initialization and rollback.
+
+## Pulse · UDP, sound and Vulkan
+
+Run the [Pulse demo](pulse/README.md) to send 300 snapshots over UDP loopback, mix 24 kHz stereo impact audio and optionally render a frame or a video with FFmpeg and libplacebo. Build with CMake from the repository root first. On Visual Studio multi-configuration builds use `build/Release/pulse.exe` instead of `./build/pulse`. Windows uses Winsock and Linux uses POSIX sockets.
+
+```sh
+./build/pulse 192
+./build/pulse --video
+```
+
+![Pulse Vulkan frame](pulse/preview.png)
+
 ## Simulate and inspect
 
 The scene runner calls a script with the zero-based disk index and elapsed seconds at 120 Hz. Its return value changes horizontal speed by up to four pixels per second each tick. Equal-mass disks use normal impulses with 0.92 restitution and position correction. Wall restitution is 0.94. The renderer records trails every third tick and draws the final positions. Run from 0 through 3,600 ticks. [photon.obr](samples/photon.obr) and [radiance.obr](samples/radiance.obr) both work as controllers.
 
-This scene is a shared port demonstration. It does not reproduce the main branch's full Photon renderer. The solver uses discrete contact tests, so very fast bodies can tunnel.
+This scene is a shared port demonstration. It does not reproduce the main branch's full Photon renderer. The solver uses discrete contact tests, so very fast bodies can tunnel. Use the separate `sweep` query to find the first approaching circle contact over one relative displacement. Supply the difference of centers, the difference of displacements and the sum of radii. A hit returns the travel fraction and outward normal. Tangent and separating motion miss. The scene solver does not automatically apply the query.
 
 ## Reuse entity indices
 
@@ -66,6 +90,6 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Coverage and provenance
 
-This is an early independent port. Outstanding work includes persistent state, named and default parameters, full syntax diagnostics, debugger tooling, asset import, native windowing, Vulkan and path tracing, 3D physics, audio, network transports and the larger engine API. Roslyn tools and C# source adapters remain specific to main. Passing the fixtures establishes compatibility only for the tested cases.
+This is an early independent port. Outstanding work includes named and default parameters, full syntax diagnostics, debugger tooling, asset import, native windowing, native Vulkan and path tracing, general 3D physics, streaming audio, reliable and remote transports and the larger engine API. Roslyn tools and C# source adapters remain specific to main. Passing the fixtures establishes compatibility only for the tested cases.
 
 OpenBRUTAL is independent of Ahwoo. See [NOTICE](NOTICE) and [LICENSE](LICENSE). Report a discrepancy with the branch name, command, input and expected result.

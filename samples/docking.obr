@@ -1,0 +1,17 @@
+# Move a cargo lift toward the requested floor in four substeps per tick.
+input destination;
+state position = 0;
+fn speed(gap) {
+    if (gap > 4) { return 2; }
+    else if (gap > 1) { return 1; }
+    else if (gap == 0) { return 0; }
+    return 0.5;
+}
+let parts = 0;
+do {
+    let gap = abs(destination - position);
+    let limit = speed(gap) / 4;
+    position = approach(position, destination, limit);
+    parts += 1;
+} while (parts < 4 && position != destination);
+return position;

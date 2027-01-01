@@ -69,6 +69,8 @@ inline double apply(const string &k, double a, double b) {
 inline double math(const string &k, const Values &v) {
   const double a = v.at(0);
   if (v.size() == 1) {
+    if (k == "round")
+      return std::nearbyint(a);
     if (k == "sin")
       return std::sin(a);
     if (k == "cos")
@@ -82,6 +84,8 @@ inline double math(const string &k, const Values &v) {
   }
   const double b = v.at(1);
   if (v.size() == 2) {
+    if (k == "hypot")
+      return std::hypot(a, b);
     if (k == "min")
       return std::min(a, b);
     if (k == "max")
@@ -108,6 +112,8 @@ inline double math(const string &k, const Values &v) {
   }
   const double c = v.at(2);
   if (v.size() == 3) {
+    if (k == "approach" && c >= 0)
+      return a + std::clamp(b - a, -c, c);
     if (k == "clamp" && b <= c)
       return std::clamp(a, b, c);
     if (k == "lerp")
@@ -184,6 +190,7 @@ struct VM {
   using Scope = std::map<string, Slot>;
   const Code &code;
   const Values &inputs;
+  Scope saved;
   std::vector<Scope> scopes{Scope{}};
   std::map<string, Function> functions;
   size_t pos = 0, steps = 0, depth = 0, input = 0;
@@ -320,6 +327,34 @@ struct VM {
         need(";");
         return true;
       }
+      if (k == "do" || k == "while") {
+        auto start = pos;
+        for (int i = 0;; i++) {
+          pos = start;
+          if (k == "while") {
+            need("(");
+            auto test = expr();
+            need(")");
+            if (test == 0) {
+              body(false, out);
+              break;
+            }
+          }
+          require(i < 10000, "loop limit");
+          if (body(true, out))
+            return true;
+          if (k == "do") {
+            need("while");
+            need("(");
+            auto test = expr();
+            need(")");
+            need(";");
+            if (test == 0)
+              break;
+          }
+        }
+        continue;
+      }
       if (k == "if" || k == "repeat") {
         need("(");
         double x = expr();
@@ -327,8 +362,20 @@ struct VM {
         if (k == "if") {
           if (body(x != 0, out))
             return true;
-          if (eat("else") && body(x == 0, out))
-            return true;
+          bool taken = x != 0;
+          while (eat("else")) {
+            if (!eat("if")) {
+              if (body(!taken, out))
+                return true;
+              break;
+            }
+            need("(");
+            double test = expr(0, !taken);
+            need(")");
+            if (body(!taken && test != 0, out))
+              return true;
+            taken = taken || test != 0;
+          }
         } else {
           require(x >= 0 && x <= 10000 && std::floor(x) == x, "repeat count");
           auto start = pos;
@@ -361,11 +408,52 @@ struct VM {
           body(false, out);
         continue;
       }
-      if (k == "let" || k == "const" || k == "input") {
+      if (k == "assert") {
+        need("(");
+        require(expr() != 0, "assertion failed");
+        need(")");
+        need(";");
+        continue;
+      }
+      if (k == "for") {
+        need("(");
+        auto id = take();
+        need("in");
+        need("range");
+        need("(");
+        double lo = expr();
+        need(",");
+        double hi = expr();
+        need(")");
+        need(")");
+        require(std::floor(lo) == lo && std::floor(hi) == hi &&
+                    std::abs(lo) <= 2147483647 && std::abs(hi) <= 2147483647 &&
+                    hi - lo <= 10000,
+                "range bounds");
+        auto begin = pos;
+        if (lo >= hi)
+          body(false, out);
+        for (double i = lo; i < hi; i++) {
+          pos = begin;
+          scopes.emplace_back();
+          scopes.back()[id] = {{i}, false, true};
+          bool done = body(true, out);
+          scopes.pop_back();
+          if (done)
+            return true;
+        }
+        continue;
+      }
+      if (k == "state" || k == "let" || k == "const" || k == "input") {
         auto name = take();
         Slot value;
         value.constant = k == "const";
-        if (k == "input")
+        if (k == "state" && saved.count(name)) {
+          need("=");
+          while (peek() != ";")
+            take();
+          value = saved.at(name);
+        } else if (k == "input")
           value.data.push_back(checked(inputs.at(input++)));
         else {
           need("=");
@@ -377,6 +465,10 @@ struct VM {
             need("]");
           } else
             value.data.push_back(expr());
+        }
+        if (k == "state") {
+          require(scopes.size() == 1 && depth == 0, "state must be global");
+          value = saved.emplace(name, value).first->second;
         }
         require(scopes.back().emplace(name, std::move(value)).second,
                 "duplicate name");
@@ -407,12 +499,32 @@ class Script {
 
 public:
   explicit Script(const std::string &source) : code(source) {}
+  class Session {
+    detail::Code code;
+    detail::VM::Scope state;
+
+  public:
+    explicit Session(const detail::Code &program) : code(program) {}
+    void reset() { state.clear(); }
+    double get(const std::string &name, size_t i = 0) const {
+      return state.at(name).data.at(i);
+    }
+    double step(const std::vector<double> &args = {}) {
+      detail::VM vm(code, args);
+      vm.saved = state;
+      double result = 0;
+      detail::require(vm.block(result), "missing return");
+      detail::require(vm.input == args.size(), "unexpected inputs");
+      for (auto &entry : vm.saved)
+        if (vm.scopes.front().count(entry.first))
+          entry.second = vm.scopes.front().at(entry.first);
+      state = std::move(vm.saved);
+      return result;
+    }
+  };
+  Session session() const { return Session(code); }
   double run(const std::vector<double> &args = {}) const {
-    detail::VM vm(code, args);
-    double result = 0;
-    detail::require(vm.block(result), "missing return");
-    detail::require(vm.input == args.size(), "unexpected inputs");
-    return result;
+    return session().step(args);
   }
 };
 } // namespace openbrutal

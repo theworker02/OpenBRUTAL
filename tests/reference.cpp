@@ -4,6 +4,20 @@
 #include <sstream>
 using openbrutal::Script;
 int main() {
+  using openbrutal::sweep;
+  auto hit = sweep(-10, 0, 20, 0, 2);
+  if (!hit || hit->fraction != 0.4 || hit->nx != -1 || hit->ny != 0)
+    return 1;
+  if (sweep(1, 0, -5, 0, 2).value().fraction != 0)
+    return 1;
+  if (sweep(1, 0, 2, 0, 2) || sweep(-10, 2, 20, 0, 2) ||
+      sweep(-5, 0, 1, 0, 2) || sweep(1, 0, 0, 0, 2))
+    return 1;
+  try {
+    sweep(0, 0, 1, 0, 0);
+    return 1;
+  } catch (const std::invalid_argument &) {
+  }
   std::ifstream data("tests/reference.txt");
   int count = 0;
   for (std::string row; std::getline(data, row);) {
