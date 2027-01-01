@@ -55,7 +55,7 @@ lift.reset();
 
 The ports now support top-level state declarations, numeric assertions, ascending integer `for (i in range(start, end))` loops with an exclusive end, while, do/while, else if, approach, hypot and round. The loop cap is 10,000 iterations per loop. Tests cover the eight-step docking and [steering](samples/steering.obr) sequences, reset, one-time initialization and rollback.
 
-## Pulse · UDP, sound and Vulkan
+## Pulse Â· UDP, sound and Vulkan
 
 Run the [Pulse demo](pulse/README.md) to send 300 snapshots over UDP loopback, mix 24 kHz stereo impact audio and optionally render a frame or a video with FFmpeg and libplacebo. Build with CMake from the repository root first. On Visual Studio multi-configuration builds use `build/Release/pulse.exe` instead of `./build/pulse`. Windows uses Winsock and Linux uses POSIX sockets.
 

@@ -1,4 +1,4 @@
-# Pulse · A shared Vulkan scene
+# Pulse Â· A shared Vulkan scene
 
 ![Three simulated spheres over a reflective stage](preview.png)
 
@@ -10,7 +10,7 @@ Run these commands from the repository root. Build with CMake from the repositor
 ./build/pulse --video
 ```
 
-The optional render commands require FFmpeg on PATH with Vulkan, the libplacebo filter and a Vulkan driver. The video command also requires the libx264 and AAC encoders. Check `ffmpeg -hide_banner -filters` for libplacebo. Use a trusted build. The renderer runs the shared [GLSL hook](pulse.glsl) through FFmpeg. It is an offscreen shader backend. It does not create a native window, load arbitrary meshes or implement the main edition’s Vulkan path tracer.
+The optional render commands require FFmpeg on PATH with Vulkan, the libplacebo filter and a Vulkan driver. The video command also requires the libx264 and AAC encoders. Check `ffmpeg -hide_banner -filters` for libplacebo. Use a trusted build. The renderer runs the shared [GLSL hook](pulse.glsl) through FFmpeg. It is an offscreen shader backend. It does not create a native window, load arbitrary meshes or implement the main editionâ€™s Vulkan path tracer.
 
 ## Outputs
 
@@ -22,7 +22,7 @@ Running Pulse overwrites the following files in the current directory. Existing 
 | `pulse.wav` | 60,000 stereo sample frames at 24 kHz, signed PCM16 |
 | `pulse.hook` | Shader for one tick from 1 to 300, default 192 |
 | `pulse-motion.hook` | Shader containing the even ticks for a 60 fps replay |
-| `pulse.png` | 960 × 540 frame when using `--render` |
+| `pulse.png` | 960 Ã— 540 frame when using `--render` |
 | `pulse.mp4` | 2.5 seconds of H.264 video and AAC audio when using `--video` |
 
 ## From script to frame
