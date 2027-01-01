@@ -60,4 +60,17 @@ function M.render(drive,ticks)
   out[#out+1]="</svg>"
   return table.concat(out,"\n").."\n",bodies
 end
+-- Relative position, relative displacement and combined radius.
+function M.sweep(x,y,u,v,radius)
+  x,y,u,v,radius=x+0.0,y+0.0,u+0.0,v+0.0,radius+0.0
+  local a,b,c=u*u+v*v,x*u+y*v,x*x+y*y-radius*radius
+  local det=b*b-a*c
+  assert(radius>0 and math.abs(det)<math.huge,"invalid sweep")
+  if b>=0 or det<=0 then return nil end
+  local t=c<=0 and 0 or c/(-b+math.sqrt(det))
+  if t>1 then return nil end
+  local nx,ny=x+t*u,y+t*v
+  local len=math.sqrt(nx*nx+ny*ny)
+  if len>0 then return t,nx/len,ny/len end
+end
 return M

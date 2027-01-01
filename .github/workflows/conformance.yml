@@ -16,10 +16,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4 lua-socket
       - name: Test runtime, collision replay and packet compatibility
         shell: bash
         run: |
+          lua5.4 tests/session.lua
           lua5.4 tests/run.lua
           lua5.4 tests/physics.lua
           lua5.4 tests/wire.lua
@@ -27,3 +28,20 @@ jobs:
           lua5.4 main.lua --script samples/health.obr 100 40 0.25
           lua5.4 main.lua --scene samples/photon.obr 360 replay.svg
           cmp preview.svg replay.svg
+      - name: Check Pulse UDP, audio and shader inputs
+        shell: bash
+        run: |
+          lua5.4 pulse/main.lua 192
+          sha256sum -c pulse/checksums.txt
+      - name: Smoke test Pulse with Mesa when FFmpeg includes libplacebo
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg mesa-vulkan-drivers libvulkan1
+          if ffmpeg -hide_banner -filters 2>&1 | grep -w libplacebo; then
+            lua5.4 pulse/main.lua 192 --render
+            test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 pulse.png)" = '960,540'
+          else
+            echo "::notice::FFmpeg lacks libplacebo. Pulse GPU smoke test skipped."
+          fi

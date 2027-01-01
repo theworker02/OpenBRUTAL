@@ -4,6 +4,13 @@ local function clamp(x,lo,hi) assert(lo<=hi,"inverted bounds"); return math.max(
 local function blend(a,b,t) return a+(b-a)*t end
 local function edge(a) return math.abs(a-math.floor(a+0.5)) end
 local functions = {
+  approach=function(x,y,d) assert(d>=0); return x+clamp(y-x,-d,d) end,
+  hypot=function(x,y) return math.sqrt(x*x+y*y) end,
+  round=function(x)
+    local n=math.floor(x)
+    if x-n>0.5 or (x-n==0.5 and n%2~=0) then return n+1 end
+    return n
+  end,
   abs=math.abs, sin=math.sin, cos=math.cos, floor=math.floor, sqrt=math.sqrt,
   min=math.min, max=math.max, pow=function(a,b) return a^b end,
   clamp=clamp, lerp=blend,
@@ -66,7 +73,8 @@ end
 
 function M.compile(source)
   local tokens,ends=tokenize(source)
-  return function(inputs)
+  return function(inputs,state)
+    local staged={}
     local pos,steps,input,depth=1,0,0,0
     local scopes,fn={{}},{}
     local function take()
@@ -153,12 +161,51 @@ function M.compile(source)
       while tokens[pos] and tokens[pos]~="}" do
         local k=take()
         if k=="return" then local v=expr(0,true); need(";"); return v
+        elseif k=="assert" then
+          need("("); assert(expr(0,true)~=0,"assertion failed"); need(")"); need(";")
+        elseif k=="for" then
+          need("("); local id=take(); need("in"); need("range"); need("(")
+          local lo=expr(0,true); need(","); local hi=expr(0,true); need(")"); need(")")
+          assert(lo%1==0 and hi%1==0 and math.abs(lo)<=2147483647 and math.abs(hi)<=2147483647 and hi-lo<=10000,"range bounds")
+          local start=pos
+          if hi<=lo then body(false) end
+          for i=lo,hi-1 do
+            pos=start
+            scopes[#scopes+1]={[id]={value=i,constant=true}}
+            local result=body(true)
+            table.remove(scopes)
+            if result then return result end
+          end
+        elseif k=="while" or k=="do" then
+          local start=pos
+          for i=0,10000 do
+            pos=start
+            if k=="while" then
+              need("(");local test=expr(0,true);need(")")
+              if test==0 then body(false);break end
+            end
+            assert(i<10000,"loop limit")
+            local v=body(true);if v then return v end
+            if k=="do" then
+              need("while");need("(");local test=expr(0,true);need(")");need(";")
+              if test==0 then break end
+            end
+          end
         elseif k=="if" or k=="repeat" then
           need("("); local n=expr(0,true); need(")")
           if k=="if" then
             local v=body(n~=0)
             if v then return v end
-            if eat("else") then v=body(n==0); if v then return v end end
+            local taken=n~=0
+            while eat("else") do
+              if not eat("if") then
+                v=body(not taken); if v then return v end
+                break
+              end
+              need("(");local test=expr(0,not taken);need(")")
+              v=body(not taken and test~=0);if v then return v end
+              taken=taken or test~=0
+            end
           else
             assert(n%1==0 and n>=0 and n<=10000,"repeat count")
             local start=pos
@@ -172,15 +219,28 @@ function M.compile(source)
           fn[name]={names=names,simple=simple,start=pos}
           if simple then while not eat(";") do take() end else body(false) end
         else
-          if k=="let" or k=="const" or k=="input" then
+          if k=="state" or k=="let" or k=="const" or k=="input" then
             local name,v=take()
             assert(not scopes[#scopes][name],"duplicate name")
             if k=="input" then input=input+1; v=finite(inputs[input])
             else
               need("=")
-              if eat("[") then
+              if k=="state" and state and state[name] then
+                while tokens[pos]~=";" do take() end
+              elseif eat("[") then
                 v={}; repeat v[#v+1]=expr(0,true) until not eat(","); need("]")
               else v=expr(0,true) end
+            end
+            if k=="state" then
+              assert(#scopes==1 and depth==0,"state must be global")
+              if state and state[name] then
+                local previous=state[name]
+                if type(previous)=="table" then
+                  v={}
+                  for i,x in ipairs(previous) do v[i]=x end
+                else v=previous end
+              end
+              staged[name]=true
             end
             scopes[#scopes][name]={value=v,constant=k=="const"}
           else
@@ -197,7 +257,23 @@ function M.compile(source)
     end
     local value=assert(block(),"missing return")
     assert(input==#inputs,"unexpected inputs")
+    if state then
+      for name in pairs(staged) do state[name]=scopes[1][name].value end
+    end
     return value
   end
+end
+function M.session(source)
+  local run,state=M.compile(source),{}
+  return {
+    step=function(_,inputs) return run(inputs,state) end,
+    reset=function() state={} end,
+    get=function(_,name,index)
+      local v=assert(state[name],"missing state")
+      if type(v)=="table" then return assert(v[(index or 0)+1],"invalid state index") end
+      assert(not index or index==0,"invalid state index")
+      return v
+    end
+  }
 end
 return M
