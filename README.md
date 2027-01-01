@@ -53,7 +53,7 @@ lift:reset()
 
 The ports now support top-level state declarations, numeric assertions, ascending integer `for (i in range(start, end))` loops with an exclusive end, while, do/while, else if, approach, hypot and round. The loop cap is 10,000 iterations per loop. Tests cover the eight-step docking and [steering](samples/steering.obr) sequences, reset, one-time initialization and rollback.
 
-## Pulse · UDP, sound and Vulkan
+## Pulse Â· UDP, sound and Vulkan
 
 Run the [Pulse demo](pulse/README.md) to send 300 snapshots over UDP loopback, mix 24 kHz stereo impact audio and optionally render a frame or a video with FFmpeg and libplacebo. Use Lua 5.4 and LuaSocket with IPv4 support. On Ubuntu, install `lua5.4 lua-socket`. The other script and SVG examples do not require LuaSocket.
 
