@@ -23,7 +23,17 @@
 
 To keep your main checkout intact, clone a separate directory with `git clone --single-branch --branch rust https://github.com/theworker02/OpenBRUTAL.git OpenBRUTAL-rust`. Substitute `cpp` or `lua` in the branch and directory names for the other editions.
 
-All three ports evaluate eight original scripts against 30 numeric results from main. They include reusable entity indices, a 120 Hz disk simulation, an [SVG replay](https://github.com/theworker02/OpenBRUTAL/blob/rust/preview.svg) and OBQ1 snapshot encoding and decoding. The scene illustrates the shared interpreter and physics behavior. Full script syntax, the Vulkan renderer, asset pipeline, audio, networking transports and most engine APIs remain on main. See each branch README for tested coverage and limitations.
+The ports share 30 numeric reference cases, stateful steering and docking scripts, reusable indices, circle sweeps, an [SVG replay](https://github.com/theworker02/OpenBRUTAL/blob/rust/preview.svg) and the Pulse demo. The larger engine, direct Vulkan renderer and asset pipeline remain on main.
+
+## Run Pulse on any edition
+
+[Pulse](pulse/README.md) runs three scripted bodies through 300 UDP snapshots, mixes their impacts into stereo PCM and uses the decoded positions to render a reflective stage. The same shader runs on all four editions through FFmpeg’s libplacebo Vulkan backend. The following command uses .NET 10 and exports the replay with sound.
+
+```sh
+dotnet run --project pulse/Pulse.csproj -c Release -- --video
+```
+
+![Pulse Vulkan frame](pulse/preview.png)
 
 ## About OpenBRUTAL
 
