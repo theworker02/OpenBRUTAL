@@ -14,6 +14,9 @@ fn builtin(name: &str, args: &[f64]) -> Result<f64> {
         ("sin", [a]) => a.sin(),
         ("cos", [a]) => a.cos(),
         ("abs", [a]) => a.abs(),
+        ("round", [a]) => a.round_ties_even(),
+        ("hypot", [a, b]) => a.hypot(*b),
+        ("approach", [a, b, d]) if *d >= 0. => a + (b - a).clamp(-d, *d),
         ("floor", [a]) => a.floor(),
         ("sqrt", [a]) => a.sqrt(),
         ("min", [a, b]) => a.min(*b),
@@ -126,8 +129,31 @@ impl<'a> Script<'a> {
         Ok(Self { tokens, ends })
     }
     pub fn run(&self, inputs: &[f64]) -> Result<f64> {
+        self.session().step(inputs)
+    }
+    pub fn session(&self) -> Session<'a, '_> {
+        Session {
+            script: self,
+            state: HashMap::new(),
+        }
+    }
+}
+/// Staged updates commit only after a successful return.
+pub struct Session<'a, 's> {
+    script: &'s Script<'a>,
+    state: Scope<'a>,
+}
+impl Session<'_, '_> {
+    pub fn reset(&mut self) {
+        self.state.clear();
+    }
+    pub fn get(&self, name: &str, index: usize) -> Option<f64> {
+        self.state.get(name)?.data.get(index).copied()
+    }
+    pub fn step(&mut self, inputs: &[f64]) -> Result<f64> {
         let mut vm = Vm {
-            code: self,
+            code: self.script,
+            saved: self.state.clone(),
             inputs,
             pos: 0,
             steps: 0,
@@ -140,9 +166,16 @@ impl<'a> Script<'a> {
         if vm.input != inputs.len() {
             return Err("extra inputs".into());
         }
+        for (name, slot) in &mut vm.saved {
+            if let Some(value) = vm.scopes[0].get(name) {
+                *slot = value.clone();
+            }
+        }
+        self.state = vm.saved;
         Ok(v)
     }
 }
+#[derive(Clone)]
 struct Slot {
     data: Vec<f64>,
     array: bool,
@@ -172,6 +205,7 @@ struct Vm<'a, 'b> {
     steps: usize,
     depth: usize,
     scopes: Vec<Scope<'a>>,
+    saved: Scope<'a>,
     functions: HashMap<&'a str, Function<'a>>,
 }
 impl<'a> Vm<'a, '_> {
@@ -363,6 +397,38 @@ impl<'a> Vm<'a, '_> {
                     self.need(";")?;
                     return Ok(Some(v));
                 }
+                "do" | "while" => {
+                    let start = self.pos;
+                    for step in 0..=10000 {
+                        self.pos = start;
+                        if k == "while" {
+                            self.need("(")?;
+                            let test = self.expr(0, true)?;
+                            self.need(")")?;
+                            if test == 0. {
+                                self.body(false)?;
+                                break;
+                            }
+                        }
+                        if step == 10000 {
+                            return Err("loop limit".into());
+                        }
+                        if let Some(v) = self.body(true)? {
+                            return Ok(Some(v));
+                        }
+                        if k == "do" {
+                            self.need("while")?;
+                            self.need("(")?;
+                            let test = self.expr(0, true)?;
+                            self.need(")")?;
+                            self.need(";")?;
+                            if test == 0. {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 "if" | "repeat" => {
                     self.need("(")?;
                     let x = self.expr(0, true)?;
@@ -371,10 +437,21 @@ impl<'a> Vm<'a, '_> {
                         if let Some(v) = self.body(x != 0.)? {
                             return Ok(Some(v));
                         }
-                        if self.eat("else")? {
-                            if let Some(v) = self.body(x == 0.)? {
+                        let mut taken = x != 0.;
+                        while self.eat("else")? {
+                            if !self.eat("if")? {
+                                if let Some(v) = self.body(!taken)? {
+                                    return Ok(Some(v));
+                                }
+                                break;
+                            }
+                            self.need("(")?;
+                            let test = self.expr(0, !taken)?;
+                            self.need(")")?;
+                            if let Some(v) = self.body(!taken && test != 0.)? {
                                 return Ok(Some(v));
                             }
+                            taken |= test != 0.;
                         }
                     } else {
                         if !(0.0..=10000.).contains(&x) || x.fract() != 0. {
@@ -424,9 +501,58 @@ impl<'a> Vm<'a, '_> {
                     }
                     continue;
                 }
-                "input" | "const" | "let" => {
+                "assert" => {
+                    self.need("(")?;
+                    if self.expr(0, true)? == 0. {
+                        return Err("assertion failed".into());
+                    }
+                    self.need(")")?;
+                }
+                "for" => {
+                    self.need("(")?;
+                    let id = self.take()?;
+                    self.need("in")?;
+                    self.need("range")?;
+                    self.need("(")?;
+                    let lo = self.expr(0, true)?;
+                    self.need(",")?;
+                    let hi = self.expr(0, true)?;
+                    self.need(")")?;
+                    self.need(")")?;
+                    if lo.fract() != 0.
+                        || hi.fract() != 0.
+                        || lo.abs() > 2147483647.
+                        || hi.abs() > 2147483647.
+                        || hi - lo > 10000.
+                    {
+                        return Err("range bounds".into());
+                    }
+                    let start = self.pos;
+                    if lo >= hi {
+                        self.body(false)?;
+                    }
+                    for i in lo as i64..hi as i64 {
+                        self.pos = start;
+                        let mut item = Slot::scalar(i as f64);
+                        item.constant = true;
+                        self.scopes.push(HashMap::from([(id, item)]));
+                        let answer = self.body(true)?;
+                        self.scopes.pop();
+                        if answer.is_some() {
+                            return Ok(answer);
+                        }
+                    }
+                    continue;
+                }
+                "input" | "const" | "let" | "state" => {
                     let name = self.take()?;
-                    let mut value = if k == "input" {
+                    let mut value = if k == "state" && self.saved.contains_key(name) {
+                        self.need("=")?;
+                        while self.peek() != ";" {
+                            self.take()?;
+                        }
+                        self.saved[name].clone()
+                    } else if k == "input" {
                         let x = *self.inputs.get(self.input).ok_or("missing input")?;
                         self.input += 1;
                         Slot::scalar(finite(x)?)
@@ -450,6 +576,12 @@ impl<'a> Vm<'a, '_> {
                             Slot::scalar(self.expr(0, true)?)
                         }
                     };
+                    if k == "state" {
+                        if self.scopes.len() != 1 || self.depth != 0 {
+                            return Err("state must be global".into());
+                        }
+                        value = self.saved.entry(name).or_insert(value).clone();
+                    }
                     value.constant = k == "const";
                     if self
                         .scopes
@@ -482,6 +614,7 @@ impl<'a> Vm<'a, '_> {
         Ok(None)
     }
 }
+pub mod audio;
 pub mod physics;
 pub mod pool;
 pub mod snapshot;

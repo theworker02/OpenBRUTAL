@@ -93,3 +93,32 @@ pub fn render(drive: &Script, ticks: u32) -> Result<String> {
     out.push_str("</svg>\n");
     Ok(out)
 }
+/// Sweep two circles in relative coordinates over one normalized time interval.
+/// Return the approaching fraction and outward normal. Tangent contacts miss.
+pub fn sweep(offset: [f64; 2], travel: [f64; 2], radius: f64) -> Result<Option<(f64, [f64; 2])>> {
+    if !radius.is_finite() || radius <= 0. || !offset.iter().chain(&travel).all(|v| v.is_finite()) {
+        return Err("invalid sweep".into());
+    }
+    let [x, y] = offset;
+    let [u, v] = travel;
+    let a = u * u + v * v;
+    let b = x * u + y * v;
+    let c = x * x + y * y - radius * radius;
+    let det = b * b - a * c;
+    if !det.is_finite() {
+        return Err("sweep overflow".into());
+    }
+    if b >= 0. || det <= 0. {
+        return Ok(None);
+    }
+    let t = if c <= 0. { 0. } else { c / (-b + det.sqrt()) };
+    if t > 1. {
+        return Ok(None);
+    }
+    let (nx, ny) = (x + t * u, y + t * v);
+    let len = nx.hypot(ny);
+    if len == 0. {
+        return Ok(None);
+    }
+    Ok(Some((t, [nx / len, ny / len])))
+}

@@ -33,3 +33,24 @@ fn head_on() {
     .unwrap();
     assert!((disks[0].vx + 92.).abs() < 1e-8 && (disks[1].vx - 92.).abs() < 1e-8);
 }
+#[test]
+fn sweep() {
+    use openbrutal::physics::sweep;
+    assert_eq!(
+        sweep([-10., 0.], [20., 0.], 2.).unwrap(),
+        Some((0.4, [-1., 0.]))
+    );
+    assert_eq!(
+        sweep([1., 0.], [-5., 0.], 2.).unwrap(),
+        Some((0., [1., 0.]))
+    );
+    for (p, v) in [
+        ([1., 0.], [2., 0.]),
+        ([-10., 2.], [20., 0.]),
+        ([-5., 0.], [1., 0.]),
+        ([1., 0.], [0., 0.]),
+    ] {
+        assert!(sweep(p, v, 2.).unwrap().is_none());
+    }
+    assert!(sweep([0., 0.], [1., 0.], 0.).is_err());
+}

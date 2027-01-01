@@ -1,0 +1,32 @@
+# One fixed tick. Inputs are horizontal thrust, vertical thrust and brake.
+input horizontal;
+input vertical;
+input brake;
+
+state position = [480, 310];
+state velocity = [0, 0];
+state distance = 0;
+const dt = 1 / 60;
+const thrust = 720;
+const maximum = 245;
+const lower = [58, 136];
+const upper = [902, 478];
+let axis = [horizontal, vertical];
+let delta = [0, 0];
+assert(abs(horizontal) <= 1 && abs(vertical) <= 1);
+
+for (i in range(0, 2)) {
+    let target = brake ? 0 : axis[i] * maximum;
+    let rate = brake ? 1800 : (axis[i] == 0 ? 165 : thrust);
+    velocity[i] = approach(velocity[i], target, rate * dt);
+    let next = position[i] + velocity[i] * dt;
+    if (next < lower[i] || next > upper[i]) {
+        velocity[i] *= -0.65;
+    }
+    let bounded = clamp(next, lower[i], upper[i]);
+    delta[i] = bounded - position[i];
+    position[i] = bounded;
+}
+let speed = hypot(velocity[0], velocity[1]);
+distance += hypot(delta[0], delta[1]);
+return round(speed);
