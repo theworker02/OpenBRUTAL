@@ -27,7 +27,7 @@ The ports share 30 numeric reference cases, stateful steering and docking script
 
 ## Run Pulse on any edition
 
-[Pulse](pulse/README.md) runs three scripted bodies through 300 UDP snapshots, mixes their impacts into stereo PCM and uses the decoded positions to render a reflective stage. The same shader runs on all four editions through FFmpeg’s libplacebo Vulkan backend. The following command uses .NET 10 and exports the replay with sound.
+[Pulse](pulse/README.md) runs three scripted bodies through 300 UDP snapshots, mixes their impacts into stereo PCM and uses the decoded positions to render a reflective stage. The same shader runs on all four editions through FFmpegâ€™s libplacebo Vulkan backend. The following command uses .NET 10 and exports the replay with sound.
 
 ```sh
 dotnet run --project pulse/Pulse.csproj -c Release -- --video
